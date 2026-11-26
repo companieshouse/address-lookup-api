@@ -3,6 +3,8 @@ package uk.gov.companieshouse.addresslookup.mapper;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -88,29 +90,69 @@ class LegacyAddressMapperTest {
     }
 
     @Test
-    void legacyAddressMappingJoinsThoroughfareAndLocalityLinesWithSpaces() {
-        when(address.getDependentThoroughfare()).thenReturn("MILL LANE");
+    void legacyAddressMappingIgnoresDependentThoroughfareAndDoubleDependentLocality() {
         when(address.getThoroughfare()).thenReturn("HIGH STREET");
-        when(address.getDoubleDependentLocality()).thenReturn("OLD TOWN");
         when(address.getDependentLocality()).thenReturn("RIVERSIDE");
 
         LegacyAddress legacy = mapper.toLegacyAddress(address);
         LegacyAddress withoutPremise = mapper.toLegacyAddressWithoutPremise(address);
 
         assertAll(
-                () -> assertEquals("MILL LANE HIGH STREET", legacy.addressLine1()),
-                () -> assertEquals("OLD TOWN RIVERSIDE", legacy.addressLine2()),
-                () -> assertEquals("MILL LANE HIGH STREET", withoutPremise.addressLine1()),
-                () -> assertEquals("OLD TOWN RIVERSIDE", withoutPremise.addressLine2()));
+                () -> assertEquals("HIGH STREET", legacy.addressLine1()),
+                () -> assertEquals("RIVERSIDE", legacy.addressLine2()),
+                () -> assertEquals("HIGH STREET", withoutPremise.addressLine1()),
+                () -> assertEquals("RIVERSIDE", withoutPremise.addressLine2()));
+        verify(address, never()).getDependentThoroughfare();
+        verify(address, never()).getDoubleDependentLocality();
+    }
+
+    static Stream<Arguments> noStreetLayouts() {
+        return Stream.of(
+                // name, number, dependent locality, expected line 1, expected line 2
+                Arguments.of(null, 5, "KINGS NORTON", "KINGS NORTON", ""),
+                Arguments.of("ROSE COTTAGE", 5, "KINGS NORTON", "5 KINGS NORTON", ""),
+                Arguments.of("ROSE COTTAGE", null, "KINGS NORTON", "KINGS NORTON", ""),
+                Arguments.of("ROSE COTTAGE", null, null, "", ""));
+    }
+
+    @ParameterizedTest
+    @MethodSource("noStreetLayouts")
+    void legacyAddressMappingUsesDependentLocalityWhenStreetIsBlank(
+            String name, Integer number, String locality, String line1, String line2) {
+        when(address.getBuildingName()).thenReturn(name);
+        when(address.getBuildingNumber()).thenReturn(number);
+        when(address.getThoroughfare()).thenReturn(" ");
+        when(address.getDependentLocality()).thenReturn(locality);
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address);
+
+        assertAll(
+                () -> assertEquals(line1, legacy.addressLine1()),
+                () -> assertEquals(line2, legacy.addressLine2()));
+    }
+
+    @Test
+    void legacyAddressMappingWithoutPremiseUsesDependentLocalityWhenStreetIsBlank() {
+        when(address.getThoroughfare()).thenReturn(null);
+        when(address.getDependentLocality()).thenReturn("KINGS NORTON");
+
+        LegacyAddress withoutPremise = mapper.toLegacyAddressWithoutPremise(address);
+
+        assertAll(
+                () -> assertEquals("KINGS NORTON", withoutPremise.addressLine1()),
+                () -> assertEquals("", withoutPremise.addressLine2()));
     }
 
     @Test
     void legacyAddressLinesAreEmptyWhenComponentsAreAbsent() {
         LegacyAddress legacy = mapper.toLegacyAddress(address);
+        LegacyAddress withoutPremise = mapper.toLegacyAddressWithoutPremise(address);
 
         assertAll(
                 () -> assertEquals("", legacy.addressLine1()),
-                () -> assertEquals("", legacy.addressLine2()));
+                () -> assertEquals("", legacy.addressLine2()),
+                () -> assertEquals("", withoutPremise.addressLine1()),
+                () -> assertEquals("", withoutPremise.addressLine2()));
     }
 
     @Test

@@ -15,24 +15,13 @@ public interface LegacyAddressMapper {
 
     @Mapping(target = "premise", expression = "java(toPremise(address))")
     @Mapping(target = "addressLine1", expression = "java(toAddressLine1(address))")
-    @Mapping(
-            target = "addressLine2",
-            expression =
-                    "java(join(address.getDoubleDependentLocality(),"
-                        + " address.getDependentLocality()))")
+    @Mapping(target = "addressLine2", expression = "java(toAddressLine2(address))")
     @Mapping(target = "country", expression = "java(toLegacyCountry(address.getCountry()))")
     LegacyAddress toLegacyAddress(RoyalMailAddressLookup address);
 
     @Mapping(target = "premise", expression = "java((String) null)")
-    @Mapping(
-            target = "addressLine1",
-            expression =
-                    "java(join(address.getDependentThoroughfare(), address.getThoroughfare()))")
-    @Mapping(
-            target = "addressLine2",
-            expression =
-                    "java(join(address.getDoubleDependentLocality(),"
-                        + " address.getDependentLocality()))")
+    @Mapping(target = "addressLine1", expression = "java(toStreetOrLocality(address))")
+    @Mapping(target = "addressLine2", expression = "java(toAddressLine2(address))")
     @Mapping(target = "country", expression = "java(toLegacyCountry(address.getCountry()))")
     LegacyAddress toLegacyAddressWithoutPremise(RoyalMailAddressLookup address);
 
@@ -48,6 +37,14 @@ public interface LegacyAddressMapper {
 
     default String toAddressLine1(RoyalMailAddressLookup address) {
         return LegacyAddressLayout.addressLine1(address);
+    }
+
+    default String toStreetOrLocality(RoyalMailAddressLookup address) {
+        return LegacyAddressLayout.streetOrLocality(address);
+    }
+
+    default String toAddressLine2(RoyalMailAddressLookup address) {
+        return LegacyAddressLayout.addressLine2(address);
     }
 
     default String join(String... parts) {

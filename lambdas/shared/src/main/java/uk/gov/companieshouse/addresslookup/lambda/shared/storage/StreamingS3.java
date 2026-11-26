@@ -99,7 +99,8 @@ public final class StreamingS3 {
                 new ObjectTarget(bucket, key),
                 limit,
                 verifier,
-                ExistingObjectPolicy.failOnConflict());
+                ExistingObjectPolicy.failOnConflict(),
+                null, null);
     }
 
     public Uploaded putIdempotent(InputStream in, String bucket, String key, long limit)
@@ -248,6 +249,9 @@ public final class StreamingS3 {
             }
             // Complete the multipart upload only after proving the supplier checksum matches.
             verifier.verify(streamed.md5());
+            if (beforeCompletion != null) {
+                beforeCompletion.run();
+            }
             String version = completeUpload(target, uploadId, streamed, policy);
 
             var uploaded =

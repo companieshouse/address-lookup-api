@@ -40,6 +40,7 @@ public class AddressLookupService {
         String country = LegacyCountry.forMultipleAddresses(normalizePostcode(postcode));
         return findByPostcode(postcode).stream()
                 .map(address -> legacyAddressMapper.toLegacyAddress(address, country))
+                .filter(address -> address.premise() != null && !address.premise().isBlank())
                 .toList();
     }
 

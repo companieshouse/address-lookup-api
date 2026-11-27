@@ -63,6 +63,19 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                 .andExpect(jsonPath("$[0].country").value(expectedCountry));
     }
 
+    /** LL13 7TD has one organisation-only address with no premise, so the list is empty. */
+    @Test
+    void shouldLeaveOutAddressesWithoutAPremise() throws Exception {
+        this.mockMvc
+                .perform(
+                        get("/address-lookup-api/multiple-addresses")
+                                .queryParam("postcode", "LL137TD")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
     @ParameterizedTest
     @MethodSource("addresses")
     void shouldReturnMultipleAddressesIslPostcode(

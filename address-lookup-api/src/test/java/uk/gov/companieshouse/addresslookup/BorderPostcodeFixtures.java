@@ -40,8 +40,10 @@ final class BorderPostcodeFixtures {
 
     private BorderPostcodeFixtures() {}
 
+    /** Leaves out LL137TD. Its only address has no premise, so /multiple-addresses drops it. */
     static Stream<Arguments> multipleAddressesCases() {
         return CASES.stream()
+                .filter(postcode -> !"LL137TD".equals(postcode.query()))
                 .map(
                         postcode ->
                                 Arguments.of(

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -127,13 +128,17 @@ class AddressLookupServiceTest {
     @Test
     void lookupLegacyAddressMapsTheFirstResult() {
         RoyalMailAddressLookup address = mock(RoyalMailAddressLookup.class);
+        RoyalMailAddressLookup secondAddress = mock(RoyalMailAddressLookup.class);
         LegacyAddress expected =
                 new LegacyAddress("AB1 2CD", "Address", null, null, "Town", "GB-ENG");
-        when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of(address));
+        when(repository.findByNormalizedPostcode("AB12CD"))
+                .thenReturn(List.of(address, secondAddress));
         when(legacyAddressMapper.toLegacyAddressWithoutPremise(address, "GB-SCT"))
                 .thenReturn(expected);
 
         assertEquals(Optional.of(expected), service.lookupLegacyAddressByPostcode("AB12CD"));
+
+        verify(legacyAddressMapper, never()).toLegacyAddressWithoutPremise(secondAddress, "GB-SCT");
     }
 
     @Test

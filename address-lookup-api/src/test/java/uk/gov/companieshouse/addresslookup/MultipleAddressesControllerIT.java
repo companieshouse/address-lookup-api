@@ -1,5 +1,6 @@
 package uk.gov.companieshouse.addresslookup;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -74,6 +75,24 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    /**
+     * Pins the current order: building number as a number, then rows with no number, then
+     * building name. Legacy does not sort, so this order is our own and must not change by accident.
+     * By udprn alone, 9 would come first.
+     */
+    @Test
+    void shouldReturnAddressesInTheCurrentSortOrder() throws Exception {
+        this.mockMvc
+                .perform(
+                        get("/address-lookup-api/multiple-addresses")
+                                .queryParam("postcode", "SY11EB")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$[*].premise")
+                                .value(contains("5", "6", "9", "10", "7-8", "7A", "7B")));
     }
 
     @ParameterizedTest

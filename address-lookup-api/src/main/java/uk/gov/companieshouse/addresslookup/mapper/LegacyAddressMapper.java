@@ -13,17 +13,31 @@ import java.util.stream.Stream;
 @Mapper(componentModel = "spring")
 public interface LegacyAddressMapper {
 
+    /**
+     * Maps an address for /multiple-addresses.
+     *
+     * @param address address to map
+     * @param country country worked out once from the request postcode, see {@link LegacyCountry}
+     * @return the legacy address with a premise
+     */
     @Mapping(target = "premise", expression = "java(toPremise(address))")
     @Mapping(target = "addressLine1", expression = "java(toAddressLine1(address))")
     @Mapping(target = "addressLine2", expression = "java(toAddressLine2(address))")
-    @Mapping(target = "country", expression = "java(toLegacyCountry(address.getCountry()))")
-    LegacyAddress toLegacyAddress(RoyalMailAddressLookup address);
+    @Mapping(target = "country", source = "country")
+    LegacyAddress toLegacyAddress(RoyalMailAddressLookup address, String country);
 
+    /**
+     * Maps an address for /postcode.
+     *
+     * @param address address to map
+     * @param country country worked out once from the request postcode, see {@link LegacyCountry}
+     * @return the legacy address without a premise
+     */
     @Mapping(target = "premise", expression = "java((String) null)")
     @Mapping(target = "addressLine1", expression = "java(toStreetOrLocality(address))")
     @Mapping(target = "addressLine2", expression = "java(toAddressLine2(address))")
-    @Mapping(target = "country", expression = "java(toLegacyCountry(address.getCountry()))")
-    LegacyAddress toLegacyAddressWithoutPremise(RoyalMailAddressLookup address);
+    @Mapping(target = "country", source = "country")
+    LegacyAddress toLegacyAddressWithoutPremise(RoyalMailAddressLookup address, String country);
 
     /**
      * Builds the legacy premise using the rule table in {@link LegacyAddressLayout}.
@@ -56,19 +70,5 @@ public interface LegacyAddressMapper {
                         .collect(Collectors.joining(" "));
 
         return value.isBlank() ? "" : value;
-    }
-
-    default String toLegacyCountry(String country) {
-        if (country == null || country.isBlank()) {
-            return "United Kingdom";
-        }
-
-        return switch (country) {
-            case "England" -> "GB-ENG";
-            case "Scotland" -> "GB-SCT";
-            case "Wales" -> "GB-WLS";
-            case "Northern Ireland" -> "GB-NIR";
-            default -> country;
-        };
     }
 }

@@ -24,6 +24,8 @@ import java.util.stream.Stream;
 @ExtendWith(MockitoExtension.class)
 class LegacyAddressMapperTest {
 
+    private static final String ENGLAND = "GB-ENG";
+
     private final LegacyAddressMapper mapper = Mappers.getMapper(LegacyAddressMapper.class);
 
     @Mock private RoyalMailAddressLookup address;
@@ -55,7 +57,7 @@ class LegacyAddressMapperTest {
         when(address.getBuildingNumber()).thenReturn(number);
         when(address.getThoroughfare()).thenReturn("HIGH STREET");
 
-        LegacyAddress legacy = mapper.toLegacyAddress(address);
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
 
         assertAll(
                 () -> assertEquals(premise, legacy.premise()),
@@ -74,19 +76,19 @@ class LegacyAddressMapperTest {
     void legacyAddressMappingIncludesPremise() {
         when(address.getBuildingName()).thenReturn("SOVEREIGN HOUSE");
 
-        assertEquals("SOVEREIGN HOUSE", mapper.toLegacyAddress(address).premise());
+        assertEquals("SOVEREIGN HOUSE", mapper.toLegacyAddress(address, ENGLAND).premise());
     }
 
     @Test
     void legacyAddressMappingWithoutPremiseLeavesItNull() {
-        assertNull(mapper.toLegacyAddressWithoutPremise(address).premise());
+        assertNull(mapper.toLegacyAddressWithoutPremise(address, ENGLAND).premise());
     }
 
     @Test
     void legacyAddressMappingReturnsNullForNullInput() {
         assertAll(
-                () -> assertNull(mapper.toLegacyAddress(null)),
-                () -> assertNull(mapper.toLegacyAddressWithoutPremise(null)));
+                () -> assertNull(mapper.toLegacyAddress(null, null)),
+                () -> assertNull(mapper.toLegacyAddressWithoutPremise(null, null)));
     }
 
     @Test
@@ -94,8 +96,8 @@ class LegacyAddressMapperTest {
         when(address.getThoroughfare()).thenReturn("HIGH STREET");
         when(address.getDependentLocality()).thenReturn("RIVERSIDE");
 
-        LegacyAddress legacy = mapper.toLegacyAddress(address);
-        LegacyAddress withoutPremise = mapper.toLegacyAddressWithoutPremise(address);
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+        LegacyAddress withoutPremise = mapper.toLegacyAddressWithoutPremise(address, ENGLAND);
 
         assertAll(
                 () -> assertEquals("HIGH STREET", legacy.addressLine1()),
@@ -124,7 +126,7 @@ class LegacyAddressMapperTest {
         when(address.getThoroughfare()).thenReturn(" ");
         when(address.getDependentLocality()).thenReturn(locality);
 
-        LegacyAddress legacy = mapper.toLegacyAddress(address);
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
 
         assertAll(
                 () -> assertEquals(line1, legacy.addressLine1()),
@@ -136,7 +138,7 @@ class LegacyAddressMapperTest {
         when(address.getThoroughfare()).thenReturn(null);
         when(address.getDependentLocality()).thenReturn("KINGS NORTON");
 
-        LegacyAddress withoutPremise = mapper.toLegacyAddressWithoutPremise(address);
+        LegacyAddress withoutPremise = mapper.toLegacyAddressWithoutPremise(address, ENGLAND);
 
         assertAll(
                 () -> assertEquals("KINGS NORTON", withoutPremise.addressLine1()),
@@ -145,8 +147,8 @@ class LegacyAddressMapperTest {
 
     @Test
     void legacyAddressLinesAreEmptyWhenComponentsAreAbsent() {
-        LegacyAddress legacy = mapper.toLegacyAddress(address);
-        LegacyAddress withoutPremise = mapper.toLegacyAddressWithoutPremise(address);
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+        LegacyAddress withoutPremise = mapper.toLegacyAddressWithoutPremise(address, ENGLAND);
 
         assertAll(
                 () -> assertEquals("", legacy.addressLine1()),
@@ -176,14 +178,13 @@ class LegacyAddressMapperTest {
     }
 
     @Test
-    void countryMappingsPreserveLegacyCodesAndFallbacks() {
+    void legacyAddressMappingUsesTheGivenCountryAndNotTheOsCountryColumn() {
+        LegacyAddress legacy = mapper.toLegacyAddress(address, "GB-SCT");
+        LegacyAddress withoutPremise = mapper.toLegacyAddressWithoutPremise(address, null);
+
         assertAll(
-                () -> assertEquals("GB-ENG", mapper.toLegacyCountry("England")),
-                () -> assertEquals("GB-SCT", mapper.toLegacyCountry("Scotland")),
-                () -> assertEquals("GB-WLS", mapper.toLegacyCountry("Wales")),
-                () -> assertEquals("GB-NIR", mapper.toLegacyCountry("Northern Ireland")),
-                () -> assertEquals("United Kingdom", mapper.toLegacyCountry(null)),
-                () -> assertEquals("United Kingdom", mapper.toLegacyCountry(" ")),
-                () -> assertEquals("Canada", mapper.toLegacyCountry("Canada")));
+                () -> assertEquals("GB-SCT", legacy.country()),
+                () -> assertNull(withoutPremise.country()));
+        verify(address, never()).getCountry();
     }
 }

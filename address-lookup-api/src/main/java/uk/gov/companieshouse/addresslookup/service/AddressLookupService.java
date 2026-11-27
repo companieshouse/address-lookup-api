@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 
 import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
 import uk.gov.companieshouse.addresslookup.mapper.LegacyAddressMapper;
+import uk.gov.companieshouse.addresslookup.mapper.LegacyCountry;
 import uk.gov.companieshouse.addresslookup.mapper.RoyalMailAddressMapper;
 import uk.gov.companieshouse.addresslookup.model.LegacyAddress;
 import uk.gov.companieshouse.addresslookup.model.RoyalMailAddressDto;
@@ -36,13 +37,17 @@ public class AddressLookupService {
     }
 
     public List<LegacyAddress> lookupLegacyAddressesByPostcode(String postcode) {
-        return findByPostcode(postcode).stream().map(legacyAddressMapper::toLegacyAddress).toList();
+        String country = LegacyCountry.forMultipleAddresses(normalizePostcode(postcode));
+        return findByPostcode(postcode).stream()
+                .map(address -> legacyAddressMapper.toLegacyAddress(address, country))
+                .toList();
     }
 
     public Optional<LegacyAddress> lookupLegacyAddressByPostcode(String postcode) {
+        String country = LegacyCountry.forPostcode(normalizePostcode(postcode));
         return findByPostcode(postcode).stream()
                 .findFirst()
-                .map(legacyAddressMapper::toLegacyAddressWithoutPremise);
+                .map(address -> legacyAddressMapper.toLegacyAddressWithoutPremise(address, country));
     }
 
     /**

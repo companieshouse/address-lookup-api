@@ -62,9 +62,32 @@ class AddressLookupServiceTest {
         LegacyAddress expected =
                 new LegacyAddress("AB1 2CD", "Address", null, null, "Town", "GB-ENG");
         when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of(address));
-        when(legacyAddressMapper.toLegacyAddress(address)).thenReturn(expected);
+        when(legacyAddressMapper.toLegacyAddress(address, "GB-SCT")).thenReturn(expected);
 
         assertEquals(List.of(expected), service.lookupLegacyAddressesByPostcode("AB12CD"));
+    }
+
+    @Test
+    void lookupLegacyAddressesPassesOneCountryFromTheUpperCasedRequestPostcode() {
+        RoyalMailAddressLookup firstAddress = mock(RoyalMailAddressLookup.class);
+        RoyalMailAddressLookup secondAddress = mock(RoyalMailAddressLookup.class);
+        when(repository.findByNormalizedPostcode("DG89JA"))
+                .thenReturn(List.of(firstAddress, secondAddress));
+
+        service.lookupLegacyAddressesByPostcode("dg89ja");
+
+        verify(legacyAddressMapper).toLegacyAddress(firstAddress, "");
+        verify(legacyAddressMapper).toLegacyAddress(secondAddress, "");
+    }
+
+    @Test
+    void lookupLegacyAddressPassesNullCountryForABorderAreaPostcode() {
+        RoyalMailAddressLookup address = mock(RoyalMailAddressLookup.class);
+        when(repository.findByNormalizedPostcode("DG89JA")).thenReturn(List.of(address));
+
+        service.lookupLegacyAddressByPostcode("dg89ja");
+
+        verify(legacyAddressMapper).toLegacyAddressWithoutPremise(address, null);
     }
 
     @Test
@@ -73,7 +96,8 @@ class AddressLookupServiceTest {
         LegacyAddress expected =
                 new LegacyAddress("AB1 2CD", "Address", null, null, "Town", "GB-ENG");
         when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of(address));
-        when(legacyAddressMapper.toLegacyAddressWithoutPremise(address)).thenReturn(expected);
+        when(legacyAddressMapper.toLegacyAddressWithoutPremise(address, "GB-SCT"))
+                .thenReturn(expected);
 
         assertEquals(Optional.of(expected), service.lookupLegacyAddressByPostcode("AB12CD"));
     }

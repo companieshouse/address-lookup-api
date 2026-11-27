@@ -1,0 +1,71 @@
+package uk.gov.companieshouse.addresslookup.mapper;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class LegacyCountryTest {
+
+    /**
+     * Every prefix from legacy helpers/postcode.go, plus prefixes that fall back to England. An
+     * empty value is null. A quoted empty value ('') is an empty string.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        // postcode, /multiple-addresses country, /postcode country
+        "AB101AU, GB-SCT, GB-SCT",
+        "DD11AA, GB-SCT, GB-SCT",
+        "EH11AA, GB-SCT, GB-SCT",
+        "FK11AA, GB-SCT, GB-SCT",
+        "G11AA, GB-SCT, GB-SCT",
+        "G21AA, GB-SCT, GB-SCT",
+        "G31AA, GB-SCT, GB-SCT",
+        "G41AA, GB-SCT, GB-SCT",
+        "G51AA, GB-SCT, GB-SCT",
+        "G61AA, GB-SCT, GB-SCT",
+        "G71AA, GB-SCT, GB-SCT",
+        "G81AA, GB-SCT, GB-SCT",
+        "G91AA, GB-SCT, GB-SCT",
+        "HS85JT, GB-SCT, GB-SCT",
+        "IV11AA, GB-SCT, GB-SCT",
+        "KA11AA, GB-SCT, GB-SCT",
+        "KW11AA, GB-SCT, GB-SCT",
+        "KY11AA, GB-SCT, GB-SCT",
+        "ML11AA, GB-SCT, GB-SCT",
+        "PA11AA, GB-SCT, GB-SCT",
+        "PH11AA, GB-SCT, GB-SCT",
+        "ZE11AA, GB-SCT, GB-SCT",
+        "LL137TD, GB-WLS, GB-WLS",
+        "NP253EQ, GB-WLS, GB-WLS",
+        "LD11AA, GB-WLS, GB-WLS",
+        "CF101AA, GB-WLS, GB-WLS",
+        "SA11AA, GB-WLS, GB-WLS",
+        "BT100EQ, GB-NIR, GB-NIR",
+        "GY79AD, Channel Island, Channel Island",
+        "JE27NA, Channel Island, Channel Island",
+        "IM11BD, Isle of Man, Isle of Man",
+        "DG89JA, '', ",
+        "NE119NU, '', ",
+        "CA11AA, '', ",
+        "TD12SJ, '', ",
+        "CH11DF, '', ",
+        "SY217BL, '', ",
+        "HR11AD, '', ",
+        "WF27QD, GB-ENG, GB-ENG",
+        "GL517EG, GB-ENG, GB-ENG",
+        "B790JR, GB-ENG, GB-ENG",
+        "A, GB-ENG, GB-ENG"
+    })
+    void countryComesFromThePostcodePrefix(
+            String postcode, String multipleAddressesCountry, String postcodeCountry) {
+        assertAll(
+                () ->
+                        assertEquals(
+                                multipleAddressesCountry,
+                                LegacyCountry.forMultipleAddresses(postcode)),
+                () -> assertEquals(postcodeCountry, LegacyCountry.forPostcode(postcode)));
+    }
+}
+

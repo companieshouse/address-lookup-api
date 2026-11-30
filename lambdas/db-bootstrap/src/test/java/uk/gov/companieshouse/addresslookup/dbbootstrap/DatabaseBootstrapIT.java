@@ -58,7 +58,7 @@ class DatabaseBootstrapIT {
                         .baselineOnMigrate(false)
                         .createSchemas(false)
                         .load();
-        assertEquals(18, flyway.migrate().migrationsExecuted);
+        assertEquals(19, flyway.migrate().migrationsExecuted);
         flyway.validate();
         assertEquals(
                 List.of(
@@ -79,7 +79,8 @@ class DatabaseBootstrapIT {
                         "2026.015",
                         "2026.016",
                         "2026.017",
-                        "2026.018"),
+                        "2026.018",
+                        "2026.019"),
                 List.of(flyway.info().applied()).stream()
                         .map(migration -> migration.getVersion().getVersion())
                         .toList());

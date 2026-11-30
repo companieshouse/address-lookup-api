@@ -22,7 +22,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "acquisition" {
-  bucket = "${local.bucket_prefix}-${local.account_id}-landing"
+  bucket = "${local.bucket_prefix}-acquisition"
   tags   = merge(module.iac_tags.tags, module.owner_tags.tags, { Purpose = "landing" })
 
   lifecycle {
@@ -30,10 +30,17 @@ resource "aws_s3_bucket" "acquisition" {
   }
 }
 
-resource "aws_s3_bucket_logging" "acquisition" {
-  bucket        = aws_s3_bucket.acquisition.id
-  target_bucket = "${trimsuffix(var.aws_profile, "-${var.aws_region}")}-${var.aws_region}-s3-access-logs.ch.gov.uk"
-  target_prefix = "${local.account_id}/${var.aws_region}/${aws_s3_bucket.acquisition.id}/"
+module "s3_access_logging" {
+  source = "git@github.com:companieshouse/terraform-modules//aws/s3_access_logging?ref=1.0.453"
+
+  aws_account           = trimsuffix(var.aws_profile, "-${var.aws_region}")
+  aws_region            = var.aws_region
+  source_s3_bucket_name = aws_s3_bucket.acquisition.id
+}
+
+moved {
+  from = aws_s3_bucket_logging.acquisition
+  to   = module.s3_access_logging.aws_s3_bucket_logging.access_logging
 }
 
 resource "aws_s3_bucket_versioning" "acquisition" {
@@ -83,14 +90,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "acquisition" {
   bucket = aws_s3_bucket.acquisition.id
 
   rule {
-    id     = "expire-landing-downloads"
+    id     = "expire-landing-objects"
     status = "Enabled"
 
     filter {
-      and {
-        prefix = local.landing_prefix
-        tags   = { retention = "download" }
-      }
+      prefix = local.landing_prefix
     }
 
     expiration {
@@ -99,6 +103,19 @@ resource "aws_s3_bucket_lifecycle_configuration" "acquisition" {
 
     noncurrent_version_expiration {
       noncurrent_days = var.noncurrent_retention_days
+    }
+  }
+
+  rule {
+    id     = "remove-landing-delete-markers"
+    status = "Enabled"
+
+    filter {
+      prefix = local.landing_prefix
+    }
+
+    expiration {
+      expired_object_delete_marker = true
     }
   }
 
@@ -136,14 +153,14 @@ resource "aws_s3_bucket_lifecycle_configuration" "acquisition" {
 }
 
 module "iac_tags" {
-  source = "git@github.com:companieshouse/terraform-modules//aws/tagging/iac?ref=1.0.442"
+  source = "git@github.com:companieshouse/terraform-modules//aws/tagging/iac?ref=1.0.453"
 
   group           = "s3"
   source_code_url = "https://github.com/companieshouse/address-lookup-api.git"
 }
 
 module "owner_tags" {
-  source = "git@github.com:companieshouse/terraform-modules//aws/tagging/owner?ref=1.0.442"
+  source = "git@github.com:companieshouse/terraform-modules//aws/tagging/owner?ref=1.0.453"
 
   platform_owner = "development"
 }

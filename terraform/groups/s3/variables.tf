@@ -12,12 +12,12 @@ variable "environment" {
 
 variable "acquisition_root_prefix" {
   type        = string
-  description = "Optional namespace before control/ and landing/; no leading or trailing slash"
+  description = "Reserved namespace before control/ and landing/; the current Lambda key layout requires an empty value"
   default     = ""
 
   validation {
-    condition     = var.acquisition_root_prefix == "" || can(regex("^[a-zA-Z0-9._-]+(/[a-zA-Z0-9._-]+)*$", var.acquisition_root_prefix))
-    error_message = "Use an empty prefix or slash-separated literal path segments without leading or trailing slashes."
+    condition     = var.acquisition_root_prefix == ""
+    error_message = "The current Lambda key layout requires an empty acquisition_root_prefix."
   }
 }
 
@@ -41,13 +41,13 @@ variable "kms_key_id" {
 
 variable "landing_retention_days" {
   type        = number
-  description = "Days before Landing objects tagged retention=download expire"
+  description = "Days before all current Landing objects expire, including manifests and archives"
   default     = 30
 }
 
 variable "noncurrent_retention_days" {
   type        = number
-  description = "Days before noncurrent Landing object versions tagged retention=download expire"
+  description = "Days before all noncurrent Landing object versions expire"
   default     = 30
 }
 

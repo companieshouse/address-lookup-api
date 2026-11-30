@@ -1,16 +1,16 @@
 # s3
 
 Each environment creates an acquisition bucket in its own AWS account and region,
-named `address-lookup-<environment>-<account-id>-landing`. The account ID
-distinguishes these new buckets from the earlier `address-lookup-<environment>-landing`
-names. S3 names are globally unique, so availability must still be confirmed.
+named `address-lookup-<environment>-acquisition`, distinct from the earlier
+`address-lookup-<environment>-landing` names. S3 names are globally unique,
+so availability must still be confirmed.
 No shared-services bucket is created or modified.
 
 | Environment | Control prefix | Landing prefix |
 | --- | --- | --- |
-| Development (`cidev`) | `address-lookup/cidev/control/` | `address-lookup/cidev/landing/` |
-| Staging | `address-lookup/staging/control/` | `address-lookup/staging/landing/` |
-| Live | `address-lookup/live/control/` | `address-lookup/live/landing/` |
+| Development (`cidev`) | `control/` | `landing/` |
+| Staging | `control/` | `landing/` |
+| Live | `control/` | `landing/` |
 
 Prefixes are S3 object keys, not directories; no empty folder objects are created.
 The `source_bucket`, `bucket_names` and `bucket_arns` outputs identify the new
@@ -26,7 +26,7 @@ set `kms_key_id` to another key ARN, ID or alias if needed. The key must exist
 in the account and region, and its policy must permit the relevant roles through
 IAM or directly. `kms_key_arn` exposes the selected key.
 
-Server access logs go to the existing
+The shared `s3_access_logging` module sends server access logs to the existing
 `<account>-<region>-s3-access-logs.ch.gov.uk` bucket under
 `<account-id>/<region>/<source-bucket>/`. The destination must already exist in
 the same account and region and permit S3 log delivery. This group does not
@@ -34,14 +34,13 @@ create the log destination.
 
 | Prefix | Lifecycle |
 | --- | --- |
-| `<environment root>control/` | Retain current plans, cursors and receipts; expire noncurrent versions after `audit_retention_days` (365). |
-| `<environment root>landing/` tagged `retention=download` | Expire current objects after `landing_retention_days` (30); expire noncurrent versions after `noncurrent_retention_days` (30). |
+| `control/` | Retain current plans, cursors and receipts; expire noncurrent versions after `audit_retention_days` (365). |
+| `landing/` | Expire all current objects after `landing_retention_days` (30); expire all noncurrent versions after `noncurrent_retention_days` (30); remove expired delete markers. |
 
 Incomplete multipart uploads are aborted after one day under Landing and seven
-days under Control. Untagged Landing objects, including manifests and archives,
-have no expiry configured. The application does not yet add the download tag,
-so download expiry will not work until uploading and tagging are integrated.
-Manifest and archive retention periods remain to be agreed.
+days under Control. Landing expiry includes manifests and archives and does not
+depend on upload tags, so Download does not need `s3:PutObjectTagging` for retention.
+Current Control objects are not expired.
 
 ## Database import
 
@@ -74,6 +73,12 @@ plan before applying; do not assume previously deployed resources or state are
 absent. The new bucket is protected by `prevent_destroy`; changing or retiring
 it requires an explicit migration decision.
 
+If `aws_s3_bucket.acquisition` already exists with the previous account-ID-based
+name, this naming change requires a replacement that `prevent_destroy` will block.
+Coordinate a separate bucket and data migration before applying; do not remove
+that protection to force a rename. The `moved` block preserves an existing logging
+resource when moving it into the shared logging module.
+
 Terraform 1.3 cannot use `removed` blocks. Before applying, inspect each
 environment's remote state and, if it contains any of the former bucket resource
 addresses below, back up the state and remove those addresses from state using
@@ -104,10 +109,9 @@ destruction; coordinate any state transfer and scanning transition before applyi
 Apply with the `<env>-s3-plan` / `<env>-s3-apply` Concourse jobs after confirming
 the bucket name, key, logging destination and state transition.
 
-This is infrastructure preparation only. Java handlers currently use separate
-Control and Landing buckets with keys such as `cursors/` and
-`daily_cou/<package>/<version>/`. They do not prepend the environment-specific
-prefixes above. Their bucket settings and key handling must be adapted before
-running acquisition: the current prefix-scoped permissions, lifecycle rules and
-planned GuardDuty scans do not cover those keys. Changing the infrastructure
-does not migrate state.
+This is infrastructure preparation only. The empty `acquisition_root_prefix`
+matches the root-level `control/` and `landing/` layout used by the Lambdas and
+the ALS-104 GuardDuty branch; non-empty roots are rejected. Configure both
+`CONTROL_BUCKET` and `LANDING_BUCKET` to the acquisition bucket when deploying
+those Lambdas. Changing bucket names or prefixes does not migrate existing
+objects or state.

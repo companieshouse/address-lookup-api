@@ -70,6 +70,8 @@ resource "aws_iam_role_policy" "aurora_import" {
   policy = data.aws_iam_policy_document.aurora_import.json
 }
 
+# Standalone: terraform-modules aws/aurora role_associations declares feature_service but reads
+# feature_name (1.0.453). Move into the module when fixed.
 resource "aws_rds_cluster_role_association" "aurora_import" {
   db_cluster_identifier = data.aws_rds_cluster.acquisition_import.cluster_identifier
   feature_name          = "s3Import"

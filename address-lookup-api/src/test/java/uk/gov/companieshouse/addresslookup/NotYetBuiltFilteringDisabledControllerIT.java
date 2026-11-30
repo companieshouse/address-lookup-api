@@ -44,6 +44,6 @@ class NotYetBuiltFilteringDisabledControllerIT extends AddressTestBaseIT {
                                 .queryParam("postcode", "ZZ999ZZ")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.addressLine1").value("1 TEST ROAD"));
+                .andExpect(jsonPath("$.addressLine1").value("NUB ROAD"));
     }
 }

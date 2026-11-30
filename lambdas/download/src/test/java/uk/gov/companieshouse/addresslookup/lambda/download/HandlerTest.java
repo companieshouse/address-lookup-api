@@ -68,10 +68,10 @@ class HandlerTest {
 
     private static final String TEST_RESPONSE = "ZIP_SCAN";
 
-    private static String TEST_MANIFEST_JSON;
+    private static String testManifestJson;
     @BeforeEach
     void setup() throws Exception {
-        TEST_MANIFEST_JSON = TestUtils.readFileFromClasspath("output/output-manifest-Full.json");
+        testManifestJson = TestUtils.readFileFromClasspath("output/output-manifest-Full.json");
 
         try (MockedStatic<AcquisitionApplication> mockApp =
                 Mockito.mockStatic(AcquisitionApplication.class)) {
@@ -85,10 +85,9 @@ class HandlerTest {
 
     @Test
     void shouldReturnResponseForSuccessfulDownload() throws Exception {
-        //final String TEST_MANIFEST_JSON = TestUtils.readFileFromClasspath("output/output-manifest-Full.json");
-        Map<String, Object> downloadRequest = Map.of("manifest", TEST_MANIFEST_JSON);
+        Map<String, Object> downloadRequest = Map.of("manifest", testManifestJson);
 
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(TEST_MANIFEST_JSON);
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifestJson);
         when(downloadService.download(downloadRequest, context)).thenReturn(TEST_RESPONSE);
 
         String response = handler.handleRequest(TEST_FULL_UPDATE_CURSOR_JSON, context);
@@ -100,9 +99,9 @@ class HandlerTest {
     void shouldThrowExceptionForTransientFailureException() throws Exception {
 
         final String EXCEPTION_TEXT = "Something went wrong!!";
-        Map<String, Object> downloadRequest = Map.of("manifest", TEST_MANIFEST_JSON);
+        Map<String, Object> downloadRequest = Map.of("manifest", testManifestJson);
 
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(TEST_MANIFEST_JSON);
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifestJson);
         when(downloadService.download(downloadRequest, context))
                 .thenThrow(TransientFailureException.builder().description(EXCEPTION_TEXT).build());
 
@@ -135,8 +134,8 @@ class HandlerTest {
     }
 
     private void doTestForExceptionFailingInvocation(Exception exception) throws Exception {
-        Map<String, Object> downloadRequest = Map.of("manifest", TEST_MANIFEST_JSON);
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(TEST_MANIFEST_JSON);
+        Map<String, Object> downloadRequest = Map.of("manifest", testManifestJson);
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifestJson);
         when(downloadService.download(downloadRequest, context)).thenThrow(exception);
 
         Exception failure =
@@ -172,8 +171,8 @@ class HandlerTest {
     @MethodSource("failuresAndExpectedOutcomes")
     void failureLogHasOutcomeReasonCodeReleaseIdAndDataset(
             AbstractLambdaFailureException failure, String expectedOutcome) throws Exception {
-        Map<String, Object> downloadRequest = Map.of("manifest", TEST_MANIFEST_JSON);
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(TEST_MANIFEST_JSON);
+        Map<String, Object> downloadRequest = Map.of("manifest", testManifestJson);
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifestJson);
         when(downloadService.download(downloadRequest, context)).thenThrow(failure);
         var appender = captureStructuredLogs();
 
@@ -198,8 +197,8 @@ class HandlerTest {
                         .description("Failed to read manifest")
                         .reasonCode("FAILED_TO_READ_MANIFEST")
                         .build();
-        Map<String, Object> downloadRequest = Map.of("manifest", TEST_MANIFEST_JSON);
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(TEST_MANIFEST_JSON);
+        Map<String, Object> downloadRequest = Map.of("manifest", testManifestJson);
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifestJson);
         when(downloadService.download(downloadRequest, context)).thenThrow(failure);
         var appender = captureStructuredLogs();
 

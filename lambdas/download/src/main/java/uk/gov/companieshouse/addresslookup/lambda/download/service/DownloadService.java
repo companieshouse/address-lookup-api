@@ -166,8 +166,7 @@ public final class DownloadService {
         check(event.containsKey(MANIFEST_EVENT_FIELD) &&
                 event.get(MANIFEST_EVENT_FIELD) != null, "Missing manifest entry");
 
-        var input =  deriveManifestFromEvent(event);
-        return input;
+        return deriveManifestFromEvent(event);
     }
 
     private StreamingS3.Uploaded getUpload(

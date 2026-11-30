@@ -29,7 +29,7 @@ public class AddressLookupService {
             RoyalMailAddressLookupRepository royalMailAddressLookupRepository,
             LegacyAddressMapper legacyAddressMapper,
             RoyalMailAddressMapper royalMailAddressMapper,
-            @Value("${exclude.not_yet_built:true}") boolean excludeNotYetBuilt) {
+            @Value("${exclude.not-yet-built}") boolean excludeNotYetBuilt) {
         this.royalMailAddressLookupRepository = royalMailAddressLookupRepository;
         this.legacyAddressMapper = legacyAddressMapper;
         this.royalMailAddressMapper = royalMailAddressMapper;

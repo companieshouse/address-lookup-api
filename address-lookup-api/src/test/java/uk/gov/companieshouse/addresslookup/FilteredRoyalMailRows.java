@@ -9,6 +9,9 @@ final class FilteredRoyalMailRows {
     private FilteredRoyalMailRows() {}
 
     static void insertInto(JdbcTemplate jdbcTemplate) {
+        jdbcTemplate.update(
+                "DELETE FROM os_data.add_gb_royalmailaddress_v2 WHERE release_id = ?",
+                "als-179-test");
         insert(
                 jdbcTemplate,
                 900000001,
@@ -22,25 +25,17 @@ final class FilteredRoyalMailRows {
                 900000002,
                 "Postcode Address File",
                 "Prebuild Address",
-                "2 PREBUILD",
+                "4 PREBUILD",
                 "PREBUILD ROAD",
-                2);
+                4);
         insert(
                 jdbcTemplate,
                 900000003,
-                "Not Yet Built",
-                "Prebuild Address",
-                "3 BOTH FLAGS",
-                "BOTH ROAD",
-                3);
-        insert(
-                jdbcTemplate,
-                900000004,
                 "Postcode Address File",
                 "Built Address",
-                "4 BUILT",
+                "2 BUILT",
                 "BUILT ROAD",
-                4);
+                2);
     }
 
     private static void insert(

@@ -63,7 +63,8 @@ class MigrationServiceIT {
                     "V2026.004__create_staging_manifest_and_import_ledger.sql",
                     "V2026.005__create_release_functions_and_active_indexes.sql",
                     "V2026.006__create_upload_lambda_role.sql",
-                    "V2026.007__create_address_lookup_view.sql");
+                    "V2026.007__create_address_lookup_view.sql",
+                    "V2026.019__expose_royalmail_filter_columns.sql");
 
     private String database;
 
@@ -94,7 +95,7 @@ class MigrationServiceIT {
         var first = run(snapshot, Command.MIGRATE);
         assertEquals("SUCCESS", first.get("status"));
         assertEquals(BASELINE, first.get("applied"));
-        assertEquals("2026.007", first.get("schemaVersion"));
+        assertEquals("2026.019", first.get("schemaVersion"));
         assertTrue(viewExists("address_lookup", "address_lookup"));
         assertEquals(
                 0,
@@ -106,7 +107,7 @@ class MigrationServiceIT {
         var validate = run(snapshot, Command.VALIDATE);
         assertEquals(true, validate.get("valid"));
         assertEquals(List.of(), validate.get("pending"));
-        assertEquals("2026.007", validate.get("schemaVersion"));
+        assertEquals("2026.019", validate.get("schemaVersion"));
     }
 
     @Test

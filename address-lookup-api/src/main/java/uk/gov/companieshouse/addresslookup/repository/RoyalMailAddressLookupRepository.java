@@ -14,7 +14,7 @@ public interface RoyalMailAddressLookupRepository
      * Finds ordered address lookup rows for the supplied normalized postcode.
      *
      * @param postcode postcode in uppercase without spaces
-     * @param excludeNotYetBuilt whether Not Yet Built and Prebuild Address rows are excluded
+     * @param excludeNotYetBuilt whether Not Yet Built rows are excluded
      * @return matching address rows in the API's stable order
      */
     @Query(
@@ -24,10 +24,7 @@ public interface RoyalMailAddressLookupRepository
                     WHERE upper(replace(postcode, ' ', '')) = :postcode
                       AND (
                           :excludeNotYetBuilt = false
-                          OR (
-                              description <> 'Not Yet Built'
-                              AND matchedaddressfeaturetype IS DISTINCT FROM 'Prebuild Address'
-                          )
+                          OR description <> 'Not Yet Built'
                       )
                     ORDER BY buildingnumber, buildingname, organisationname, udprn, address_source
                     """,

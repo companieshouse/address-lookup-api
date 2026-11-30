@@ -1,5 +1,7 @@
 -- Jira: ALS-179
--- Purpose: Expose Royal Mail row classifications for API response filtering.
+-- Purpose: Expose the Royal Mail description used for API response filtering.
+-- Author/team: Address Lookup Service
+-- Date: 2026-11-30
 CREATE OR REPLACE VIEW address_lookup.address_lookup AS
 SELECT
     'GB-' || gb.udprn::text AS id,
@@ -22,8 +24,7 @@ SELECT
     gb.latitude,
     gb.longitude,
     gb.country,
-    gb.description,
-    gb.matchedaddressfeaturetype
+    gb.description
 FROM os_data.add_gb_royalmailaddress_v2 gb
 UNION ALL
 SELECT
@@ -47,6 +48,5 @@ SELECT
     isl.latitude,
     isl.longitude,
     isl.country,
-    isl.description,
-    isl.matchedaddressfeaturetype
+    isl.description
 FROM os_data.add_isl_royalmailaddress_v2 isl;

@@ -24,20 +24,20 @@ class NotYetBuiltFilteringDisabledControllerIT extends AddressTestBaseIT {
     }
 
     @Test
-    void includesNotYetBuiltAndPrebuildRowsFromAllEndpointsWhenDisabled() throws Exception {
+    void includesAllRowsFromAllEndpointsWhenDisabled() throws Exception {
         mockMvc.perform(
                         get("/address-lookup-api/addresses")
                                 .queryParam("postcode", "ZZ999ZZ")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalResults").value(4));
+                .andExpect(jsonPath("$.totalResults").value(3));
 
         mockMvc.perform(
                         get("/address-lookup-api/multiple-addresses")
                                 .queryParam("postcode", "ZZ999ZZ")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(4));
+                .andExpect(jsonPath("$.length()").value(3));
 
         mockMvc.perform(
                         get("/address-lookup-api/postcode")

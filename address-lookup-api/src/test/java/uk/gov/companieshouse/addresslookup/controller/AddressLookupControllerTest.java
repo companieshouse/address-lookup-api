@@ -151,13 +151,13 @@ class AddressLookupControllerTest {
         RoyalMailAddressLookup firstAddress = addressWithLocality("FIRST ROW");
         RoyalMailAddressLookup secondAddress = addressWithLocality("SECOND ROW");
         RoyalMailAddressLookupRepository repository = mock(RoyalMailAddressLookupRepository.class);
-        when(repository.findByNormalizedPostcode("SY11EB"))
+        when(repository.findByNormalizedPostcode("SY11EB", false))
                 .thenReturn(List.of(firstAddress, secondAddress));
         AddressLookupService realService =
                 new AddressLookupService(
                         repository,
                         Mappers.getMapper(LegacyAddressMapper.class),
-                        Mappers.getMapper(RoyalMailAddressMapper.class));
+                        Mappers.getMapper(RoyalMailAddressMapper.class), false);
         MockMvc mockMvcWithRealService =
                 MockMvcBuilders.standaloneSetup(new AddressLookupController(realService))
                         .setControllerAdvice(new LegacyLookupExceptionHandler())
@@ -265,13 +265,13 @@ class AddressLookupControllerTest {
     void repositoryErrorReturnsNotFoundWithAnEmptyBodyAndIsLogged(
             String pathPattern, CapturedOutput output) throws Exception {
         RoyalMailAddressLookupRepository repository = mock(RoyalMailAddressLookupRepository.class);
-        when(repository.findByNormalizedPostcode("SW1A1AA"))
+        when(repository.findByNormalizedPostcode("SW1A1AA", false))
                 .thenThrow(new DataAccessResourceFailureException("database is down"));
         AddressLookupService realService =
                 new AddressLookupService(
                         repository,
                         mock(LegacyAddressMapper.class),
-                        mock(RoyalMailAddressMapper.class));
+                        mock(RoyalMailAddressMapper.class), false);
         MockMvc mockMvcWithRealService =
                 MockMvcBuilders.standaloneSetup(new AddressLookupController(realService))
                         .setControllerAdvice(new LegacyLookupExceptionHandler())

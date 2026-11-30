@@ -271,6 +271,11 @@ Discovery attempts every configured daily package, reporting package-specific fa
 after the remaining packages have been attempted. Download skips an existing ZIP only
 when its supplier MD5 and current S3 version match the stored checksum evidence;
 missing or stale artefacts are overwritten at the deterministic key.
+FULL ZIP extraction uploads only the primary `<dataset>.csv`; recognised ancillary CSV
+members are skipped without inflating them. The separate `orderSummary.json` files
+are still copied. Existing in-progress FULL versions with ancillary member checkpoints
+must finish under the old policy before switching to this one; completed outputs are
+not removed automatically.
 
 ### Import and release settings
 

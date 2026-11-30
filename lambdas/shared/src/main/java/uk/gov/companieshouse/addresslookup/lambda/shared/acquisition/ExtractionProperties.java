@@ -18,10 +18,10 @@ public record ExtractionProperties(Feed full, Feed cou) {
           || maxArchiveCompressionRatio <= 0) {
         throw new IllegalArgumentException("Invalid extraction dataset or ZIP limits");
       }
-      if (extractOnly == null || skip == null) {
+      if (skip == null) {
         throw new IllegalArgumentException("Missing extraction entry policy for " + dataset);
       }
-      extractOnly = List.copyOf(extractOnly);
+      extractOnly = extractOnly == null ? List.of() : List.copyOf(extractOnly);
       skip = List.copyOf(skip);
       var suffixes = new HashSet<>(extractOnly);
       if (suffixes.size() != extractOnly.size() || new HashSet<>(skip).size() != skip.size()

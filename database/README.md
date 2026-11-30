@@ -31,11 +31,11 @@ six; deploy those Lambdas before or with V2026.018.
 | `add_isl_builtaddress`, `add_isl_prebuildaddress` | 3.0 | `<dataset>` | 4258 (easting/northing nullable) |
 
 The schema 3.0 tables follow the OS DDL (`OrdnanceSurvey/osngd-resources`) column for column plus
-`release_id`, with primary key `uprn`. Their `_altadd`, `_rltenty` and `_otrclass` sub-tables are
-extract-only and are not created. Each has a `os_stage` and `os_stage_full` staging table, a primary key
-and a postcode index in `os_control.index_definition` (the index list is to be agreed in review), and
-`als_upload` INSERT/SELECT on its `os_stage` table. They are not in the `address_lookup` view and have no
-local seed data.
+`release_id`, with primary key `uprn`. Their `_altadd`, `_rltenty` and `_otrclass` ZIP members are
+skipped; no sub-tables are created. Each main dataset has an `os_stage` and `os_stage_full`
+staging table, a primary key and a postcode index in `os_control.index_definition` (the index
+list is to be agreed in review), and `als_upload` INSERT/SELECT on its `os_stage` table. They are
+not in the `address_lookup` view and have no local seed data.
 
 ## FULL load procedures
 

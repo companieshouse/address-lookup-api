@@ -34,8 +34,17 @@ final class ExtractionPropertiesTest {
     assertEquals(6, policies.size());
     assertEquals(6, policies.stream().map(ExtractionProperties.DatasetPolicy::dataset)
         .distinct().count());
-    assertEquals(List.of("_altadd", "_otrclass"), policies.get(3).extractOnly());
-    assertEquals(List.of("_rltenty"), policies.get(3).skip());
+    for (var policy : policies) {
+      assertEquals(List.of(), policy.extractOnly());
+    }
+    var royalMailSkipped = List.of("_multires", "_dlpalias", "_otralias", "_rltenty");
+    var builtAddressSkipped = List.of("_altadd", "_otrclass", "_rltenty");
+    assertEquals(royalMailSkipped, policies.get(0).skip());
+    assertEquals(builtAddressSkipped, policies.get(1).skip());
+    assertEquals(royalMailSkipped, policies.get(2).skip());
+    assertEquals(builtAddressSkipped, policies.get(3).skip());
+    assertEquals(builtAddressSkipped, policies.get(4).skip());
+    assertEquals(builtAddressSkipped, policies.get(5).skip());
     assertEquals(68719476736L, policies.get(1).maxExtractedBytes());
     for (var policy : policies) {
       assertEquals(99, policy.maxEntries());

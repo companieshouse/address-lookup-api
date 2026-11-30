@@ -1009,8 +1009,8 @@ final class FullVersionExtractionTest {
   }
 
   @Test
-  void uploadsAllowedEntriesAndRecordsSkippedEntries() throws Exception {
-    service = component(List.of(policy(List.of("_multires"), List.of("_rltenty"), 1024 * 1024)));
+  void uploadsOnlyPrimaryCsvAndRecordsSkippedEntries() throws Exception {
+    service = component(List.of(policy(List.of(), List.of("_multires", "_rltenty"), 1024 * 1024)));
     fake.scanStatus.put(ZIP, "NO_THREATS_FOUND");
     fake.scanStatus.put(SUMMARY, "NO_THREATS_FOUND");
     var entries = new LinkedHashMap<String, String>();
@@ -1022,12 +1022,28 @@ final class FullVersionExtractionTest {
         ExtractionResult.Status.COMPLETE,
         service.extract(REQUEST, TestContext.withRemainingMillis(900_000)).status());
     String ancillary = PREFIX + "downloads/" + DATASET + "/" + DATASET + "_multires.csv";
-    assertArrayEquals("a,b\n".getBytes(StandardCharsets.UTF_8), fake.objects.get(ancillary));
+    assertArrayEquals(
+        entries.get(DATASET + ".csv").getBytes(StandardCharsets.UTF_8), fake.objects.get(CSV));
+    assertFalse(fake.objects.containsKey(ancillary));
     assertFalse(
         fake.objects.containsKey(PREFIX + "downloads/" + DATASET + "/" + DATASET + "_rltenty.csv"));
-    assertEquals(2, state().path("files").path(ZIP).path("outputKeys").size());
+    assertEquals(List.of(CSV, OUTPUT_SUMMARY), fake.completedKeys);
+    assertEquals(1, state().path("files").path(ZIP).path("outputKeys").size());
+    assertEquals(CSV, state().path("files").path(ZIP).path("outputKeys").get(0).asText());
     assertEquals(
-        DATASET + "_rltenty.csv", state().path("files").path(ZIP).path("skipped").get(0).asText());
+        List.of(DATASET + "_multires.csv", DATASET + "_rltenty.csv"),
+        state().path("files").path(ZIP).path("skipped").valueStream().map(JsonNode::asText).toList());
+    assertEquals(
+        "SKIP",
+        state()
+            .path("files")
+            .path(ZIP)
+            .path("members")
+            .path(DATASET + "_multires.csv")
+            .path("action")
+            .asText());
+    assertEquals(
+        OUTPUT_SUMMARY, state().path("files").path(SUMMARY).path("outputKeys").get(0).asText());
     assertEquals(0, state().path("files").path(SUMMARY).path("skipped").size());
   }
 
@@ -1183,9 +1199,13 @@ final class FullVersionExtractionTest {
         () -> policy(List.of("_multires"), List.of("_rltenty", "_rltenty"), 1024));
     assertThrows(
         IllegalArgumentException.class, () -> policy(List.of("multires"), List.of(), 1024));
+    assertEquals(
+        List.of(),
+        new ExtractionProperties.DatasetPolicy(DATASET, null, List.of(), 1024, 99, 100, 20)
+            .extractOnly());
     assertThrows(
         IllegalArgumentException.class,
-        () -> new ExtractionProperties.DatasetPolicy(DATASET, null, List.of(), 1024, 99, 100, 20));
+        () -> new ExtractionProperties.DatasetPolicy(DATASET, List.of(), null, 1024, 99, 100, 20));
   }
 
   private JsonNode state() throws Exception {

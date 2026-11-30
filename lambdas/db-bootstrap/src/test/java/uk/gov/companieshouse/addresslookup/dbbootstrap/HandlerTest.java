@@ -82,19 +82,11 @@ class HandlerTest {
     @Test
     void bootstrapFailsWhenS3ImportExtensionsAreMissing() throws Exception {
         FakeDatabase db = FakeDatabase.ready().returns("extname IN", FakeDatabase.row("aws_s3"));
+        Handler handler = handler(db);
+        Map<String, Object> event = Map.of("command", "bootstrap", "enableS3Import", true);
 
         IllegalStateException error =
-                assertThrows(
-                        IllegalStateException.class,
-                        () ->
-                                handler(db)
-                                        .handleRequest(
-                                                Map.of(
-                                                        "command",
-                                                        "bootstrap",
-                                                        "enableS3Import",
-                                                        true),
-                                                null));
+                assertThrows(IllegalStateException.class, () -> handler.handleRequest(event, null));
 
         assertTrue(error.getMessage().contains("S3 import extensions are not installed"));
     }

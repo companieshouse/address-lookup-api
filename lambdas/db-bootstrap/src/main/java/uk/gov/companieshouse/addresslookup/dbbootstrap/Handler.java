@@ -85,7 +85,7 @@ public final class Handler implements RequestHandler<Map<String, Object>, Map<St
                 if (BOOTSTRAP_COMMAND.equals(command)) {
                     DatabaseBootstrap.bootstrap(connection, master.username(), owner);
                     if (enableS3Import) {
-                        DatabaseBootstrap.enableS3Import(connection);
+                        DatabaseBootstrap.enableS3Import(connection, owner.username());
                     }
                 }
                 BootstrapVerifier.Report report =

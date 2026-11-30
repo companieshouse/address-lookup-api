@@ -69,14 +69,46 @@ class HandlerTest {
                         .returns(
                                 "extname IN",
                                 FakeDatabase.row("aws_s3"),
-                                FakeDatabase.row("aws_commons"));
+                                FakeDatabase.row("aws_commons"))
+                        .returns("has_schema_privilege", FakeDatabase.row(true));
 
         Map<String, Object> result =
                 handler(db)
                         .handleRequest(Map.of("command", "bootstrap", "enableS3Import", true), null);
 
         assertTrue(db.executed.contains("CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE"));
+        assertTrue(
+                db.executed.contains(
+                        "GRANT USAGE ON SCHEMA aws_s3, aws_commons TO \"address_lookup_owner\""));
+        assertTrue(
+                db.executed.contains(
+                        "GRANT USAGE ON TYPE aws_commons._s3_uri_1 TO \"address_lookup_owner\""));
+        assertTrue(
+                db.executed.contains(
+                        "GRANT EXECUTE ON FUNCTION"
+                                + " aws_s3.table_import_from_s3(text, text, text, text, text, text),"
+                                + " aws_s3.table_import_from_s3(text, text, text, aws_commons._s3_uri_1),"
+                                + " aws_commons.create_s3_uri(text, text, text) TO"
+                                + " \"address_lookup_owner\""));
         assertEquals(true, result.get("s3ImportReady"));
+    }
+
+    @Test
+    void bootstrapFailsWhenSchemaOwnerLacksS3ImportPrivileges() throws Exception {
+        FakeDatabase db =
+                FakeDatabase.ready()
+                        .returns(
+                                "extname IN",
+                                FakeDatabase.row("aws_s3"),
+                                FakeDatabase.row("aws_commons"))
+                        .returns("has_schema_privilege", FakeDatabase.row(false));
+        Handler handler = handler(db);
+        Map<String, Object> event = Map.of("command", "bootstrap", "enableS3Import", true);
+
+        IllegalStateException error =
+                assertThrows(IllegalStateException.class, () -> handler.handleRequest(event, null));
+
+        assertTrue(error.getMessage().contains("Schema owner lacks S3 import privileges"));
     }
 
     @Test

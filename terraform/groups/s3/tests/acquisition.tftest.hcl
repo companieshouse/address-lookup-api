@@ -84,13 +84,3 @@ run "honours_explicit_landing_retention" {
     error_message = "Landing retention overrides must apply to current and noncurrent versions."
   }
 }
-
-run "rejects_namespaced_root" {
-  command = plan
-
-  variables {
-    acquisition_root_prefix = "address-lookup/cidev"
-  }
-
-  expect_failures = [var.acquisition_root_prefix]
-}

@@ -12,12 +12,12 @@ variable "environment" {
 
 variable "acquisition_root_prefix" {
   type        = string
-  description = "Reserved namespace before control/ and landing/; the current Lambda key layout requires an empty value"
+  description = "Optional namespace before control/ and landing/; no leading or trailing slash"
   default     = ""
 
   validation {
-    condition     = var.acquisition_root_prefix == ""
-    error_message = "The current Lambda key layout requires an empty acquisition_root_prefix."
+    condition     = var.acquisition_root_prefix == "" || can(regex("^[a-zA-Z0-9._-]+(/[a-zA-Z0-9._-]+)*$", var.acquisition_root_prefix))
+    error_message = "Use an empty prefix or slash-separated literal path segments without leading or trailing slashes."
   }
 }
 

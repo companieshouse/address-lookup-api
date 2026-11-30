@@ -20,10 +20,6 @@ data "aws_subnets" "data" {
   }
 }
 
-data "aws_prefix_list" "s3" {
-  name = "com.amazonaws.${var.aws_region}.s3"
-}
-
 data "vault_generic_secret" "aurora" {
   path = "applications/${var.aws_profile}/${var.environment}/${local.stack_name}-stack/${local.service_name}"
 }

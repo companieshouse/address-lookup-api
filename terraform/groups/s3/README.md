@@ -40,18 +40,14 @@ create the log destination.
 Incomplete multipart uploads are aborted after one day under Landing and seven
 days under Control. Landing expiry includes manifests and archives and does not
 depend on upload tags, so Download does not need `s3:PutObjectTagging` for retention.
-Current Control objects are not expired.
+Current Control objects are not expired. The retention periods still need agreement.
 
 ## Database import
 
-This group creates an IAM role associated with the existing
-`<environment>-address-rds` Aurora cluster for `s3Import`. It can read only
-the Landing prefix and decrypt with the selected bucket key; that key's policy
-must allow these permissions through IAM. Apply the Aurora group first.
-The role alone does not enable imports: the database still needs the `aws_s3`
-and `aws_commons` extensions and appropriate database grants. The Aurora group
-adds S3 HTTPS egress, but endpoint routing and policy must also allow access.
-Those prerequisites and an actual import have not yet been verified.
+Database access to Landing is not configured by this group. A database import
+requires an `s3Import` role, access to the bucket and KMS key, network access
+to S3, the `aws_s3` and `aws_commons` extensions, and database grants. These
+prerequisites and an actual import have not yet been verified.
 
 ## Download and GuardDuty
 
@@ -109,9 +105,10 @@ destruction; coordinate any state transfer and scanning transition before applyi
 Apply with the `<env>-s3-plan` / `<env>-s3-apply` Concourse jobs after confirming
 the bucket name, key, logging destination and state transition.
 
-This is infrastructure preparation only. The empty `acquisition_root_prefix`
-matches the root-level `control/` and `landing/` layout used by the Lambdas and
-the ALS-104 GuardDuty branch; non-empty roots are rejected. Configure both
-`CONTROL_BUCKET` and `LANDING_BUCKET` to the acquisition bucket when deploying
-those Lambdas. Changing bucket names or prefixes does not migrate existing
-objects or state.
+This is infrastructure preparation only. The profiles use an empty
+`acquisition_root_prefix` for the root-level `control/` and `landing/` layout
+proposed by ALS-104. The current Lambdas use unprefixed keys and separate bucket
+settings; they must be updated before they can use these prefixes. Configure
+both `CONTROL_BUCKET` and `LANDING_BUCKET` to the acquisition bucket when
+deploying the updated Lambdas. Changing bucket names or prefixes does not
+migrate existing objects or state.

@@ -2,20 +2,20 @@
 GET http://localhost:8080/address-lookup-api/addresses?postcode=AB124NY
 
 ### Lookup multiple legacy addresses by postcode
-GET http://localhost:8080/address-lookup-api/multiple-addresses?postcode=NE119NU
+GET http://localhost:8080/multiple-addresses/NE119NU
 
 ### Lookup multiple legacy addresses by postcode (ISL table)
-GET http://localhost:8080/address-lookup-api/multiple-addresses?postcode=BT100BU
+GET http://localhost:8080/multiple-addresses/BT100BU
 
 ### Lookup single legacy address by postcode
-GET http://localhost:8080/address-lookup-api/postcode?postcode=NE119NU
+GET http://localhost:8080/postcode/NE119NU
 
 ### Lookup multiple addresses by postcode using Postcode API
 GET https://postcode.cidev.aws.chdev.org/multiple-addresses/AB124NY
 
 ### Lookup multiple legacy addresses by postcode
 ### ALS-121 Fix returning empty for premises whereas within the postcode lookup api it returns the complete premise name
-GET http://localhost:8080/address-lookup-api/multiple-addresses?postcode=LU49PJ
+GET http://localhost:8080/multiple-addresses/LU49PJ
 
 # Ordnance Survey API
 # Select the "dev" environment. os_api_key is read from http-client.private.env.json (gitignored).

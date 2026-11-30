@@ -1,6 +1,8 @@
 package uk.gov.companieshouse.addresslookup;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -28,8 +30,7 @@ class PostcodeControllerIT extends AddressTestBaseIT {
     void shouldReturnAddressGBPostcode() throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/postcode")
-                                .queryParam("postcode", "WF27QD")
+                        get("/postcode/{postcode}", "WF27QD")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.postcode").value("WF2 7QD"))
@@ -46,8 +47,7 @@ class PostcodeControllerIT extends AddressTestBaseIT {
             String postcode, String expectedPostcode, String expectedCountry) throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/postcode")
-                                .queryParam("postcode", postcode)
+                        get("/postcode/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.postcode").value(expectedPostcode))
@@ -65,8 +65,7 @@ class PostcodeControllerIT extends AddressTestBaseIT {
             throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/postcode")
-                                .queryParam("postcode", postcode)
+                        get("/postcode/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.postcode").value(expectedPostcode))
@@ -97,8 +96,7 @@ class PostcodeControllerIT extends AddressTestBaseIT {
     void shouldReturnNotFoundForInvalidPostcodes(String postcode) throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/postcode")
-                                .queryParam("postcode", postcode)
+                        get("/postcode/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isNotFound());
     }
@@ -108,8 +106,40 @@ class PostcodeControllerIT extends AddressTestBaseIT {
     void shouldReturnNotFoundForUnknownPostcodes(String postcode) throws Exception {
         this.mockMvc
                 .perform(
+                        get("/postcode/{postcode}", postcode)
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shouldAcceptLowerCasePostcodeWithoutSpace() throws Exception {
+        this.mockMvc
+                .perform(
+                        get("/postcode/{postcode}", "wf27qd")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.postcode").value("WF2 7QD"));
+    }
+
+    /** Legacy has no route for an empty postcode, so Go returns its default plain-text 404. */
+    @Test
+    void shouldReturnNotFoundForEmptyPostcode() throws Exception {
+        this.mockMvc
+                .perform(
+                        get("/postcode/{postcode}", "")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentType("text/plain;charset=UTF-8"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(content().string("404 page not found\n"));
+    }
+
+    @Test
+    void shouldReturnNotFoundForTheRemovedQueryParameterRoute() throws Exception {
+        this.mockMvc
+                .perform(
                         get("/address-lookup-api/postcode")
-                                .queryParam("postcode", postcode)
+                                .queryParam("postcode", "WF27QD")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isNotFound());
     }
@@ -122,8 +152,7 @@ class PostcodeControllerIT extends AddressTestBaseIT {
     void shouldVerifyPremiseFieldDoesNotExist() throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/postcode")
-                                .queryParam("postcode", "WF27QD")
+                        get("/postcode/{postcode}", "WF27QD")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.premise").doesNotExist());

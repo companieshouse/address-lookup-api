@@ -3,6 +3,8 @@ package uk.gov.companieshouse.addresslookup.controller;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -52,18 +54,26 @@ class AddressLookupControllerTest {
                                         "London",
                                         "GB-ENG")));
 
-        mockMvc.perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", "SW1A1AA"))
+        mockMvc.perform(get("/multiple-addresses/{postcode}", "SW1A1AA"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].postcode").value("SW1A 1AA"));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"addresses", "multiple-addresses", "postcode"})
-    void shouldReturnNotFoundForEmptyPostcode(String path) throws Exception {
-        mockMvc.perform(get("/address-lookup-api/" + path).queryParam("postcode", ""))
+    @Test
+    void addresses_shouldReturnNotFoundForEmptyPostcode() throws Exception {
+        mockMvc.perform(get("/address-lookup-api/addresses").queryParam("postcode", ""))
                 .andExpect(status().isNotFound());
+        verifyNoInteractions(addressLookupService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/multiple-addresses/", "/postcode/"})
+    void legacyPathWithEmptyPostcodeReturnsTheGoDefaultNotFound(String path) throws Exception {
+        mockMvc.perform(get(path))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentType("text/plain;charset=UTF-8"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(content().string("404 page not found\n"));
         verifyNoInteractions(addressLookupService);
     }
 
@@ -111,7 +121,7 @@ class AddressLookupControllerTest {
                                         "London",
                                         "GB-ENG")));
 
-        mockMvc.perform(get("/address-lookup-api/postcode").queryParam("postcode", "SW1A1AA"))
+        mockMvc.perform(get("/postcode/{postcode}", "SW1A1AA"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.premise").value("10"))
                 .andExpect(jsonPath("$.country").value("GB-ENG"));
@@ -122,7 +132,7 @@ class AddressLookupControllerTest {
         when(addressLookupService.lookupLegacyAddressByPostcode("ZZ11ZZ"))
                 .thenReturn(Optional.empty());
 
-        mockMvc.perform(get("/address-lookup-api/postcode").queryParam("postcode", "ZZ11ZZ"))
+        mockMvc.perform(get("/postcode/{postcode}", "ZZ11ZZ"))
                 .andExpect(status().isNotFound());
     }
 
@@ -137,7 +147,7 @@ class AddressLookupControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"12345", "SW1A@1AA", " SW1A1AA", "SW1A 1AA", "SW1A1AAX"})
     void postcode_shouldReturnNotFoundForInvalidPostcode(String postcode) throws Exception {
-        mockMvc.perform(get("/address-lookup-api/postcode").queryParam("postcode", postcode))
+        mockMvc.perform(get("/postcode/{postcode}", postcode))
                 .andExpect(status().isNotFound());
         verifyNoInteractions(addressLookupService);
     }
@@ -156,8 +166,7 @@ class AddressLookupControllerTest {
     void multipleAddresses_shouldReturnEmptyListForInvalidPostcode(String postcode)
             throws Exception {
         mockMvc.perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", postcode))
+                        get("/multiple-addresses/{postcode}", postcode))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
         verifyNoInteractions(addressLookupService);

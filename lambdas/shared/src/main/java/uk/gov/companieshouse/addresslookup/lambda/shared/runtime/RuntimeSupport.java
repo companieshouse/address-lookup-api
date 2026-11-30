@@ -54,10 +54,14 @@ public final class RuntimeSupport {
 
     public static JsonNode detail(String e) {
         try {
-            return JSON.readTree(e);
+            return detailNode(JSON.readTree(e));
         } catch (IOException ex) {
             throw new IllegalArgumentException("Invalid event detail", ex);
         }
+    }
+
+    private static JsonNode detailNode(JsonNode node) {
+        return node.has(DETAIL_FIELD) ? node.get(DETAIL_FIELD) : node;
     }
 
     public static String required(JsonNode jsonNode, String field) {

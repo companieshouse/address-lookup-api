@@ -1,8 +1,10 @@
 package uk.gov.companieshouse.addresslookup.lambda.shared.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Constructor;
@@ -61,4 +63,35 @@ final class RuntimeSupportTest {
 
         assertEquals("RuntimeException", exceptionText);
     }
+
+    @Test
+    void testDetail() {
+        String testJson = """
+{
+  "detail": {
+    "mode": "FULL",
+    "versions": {
+      "data_package": "24833",
+      "version_id": "150450"
+    }
+  }
+}
+                """;
+
+        JsonNode detail = RuntimeSupport.detail(testJson);
+
+        assertNotNull(detail);
+        assertEquals("FULL", detail.get("mode").asText());
+    }
+
+    @Test
+    void testDetailInvalidJson() {
+        String testInvalidJson = "invalid json";
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () ->  RuntimeSupport.detail(testInvalidJson));
+
+        assertEquals("Invalid event detail", exception.getMessage());
+    }
+
+
 }

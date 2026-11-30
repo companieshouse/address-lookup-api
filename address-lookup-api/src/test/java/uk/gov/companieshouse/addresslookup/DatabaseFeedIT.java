@@ -430,7 +430,7 @@ class DatabaseFeedIT {
     }
 
     private static void assertProductionMigrationsAreRepeatable(Flyway productionFlyway) {
-        assertEquals(7, productionFlyway.migrate().migrationsExecuted);
+        assertEquals(8, productionFlyway.migrate().migrationsExecuted);
         productionFlyway.validate();
         assertEquals(0, productionFlyway.migrate().migrationsExecuted);
     }

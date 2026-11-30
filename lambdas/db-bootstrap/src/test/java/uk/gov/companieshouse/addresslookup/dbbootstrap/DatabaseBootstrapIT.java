@@ -35,7 +35,7 @@ class DatabaseBootstrapIT {
                     .withCreateContainerCmdModifier(command -> command.withPlatform("linux/amd64"));
 
     @Test
-    void bootstrapsThenMigratesAllFourVersionsAsTheNonMasterOwner() throws Exception {
+    void bootstrapsThenMigratesAllCurrentVersionsAsTheNonMasterOwner() throws Exception {
         DatabaseCredentials master = createDatabase("fresh_bootstrap");
         DatabaseCredentials owner = owner(master);
         BootstrapVerifier verifier = new BootstrapVerifier(null);
@@ -63,7 +63,7 @@ class DatabaseBootstrapIT {
                         .baselineOnMigrate(false)
                         .createSchemas(false)
                         .load();
-        assertEquals(7, flyway.migrate().migrationsExecuted);
+        assertEquals(8, flyway.migrate().migrationsExecuted);
         flyway.validate();
         assertEquals(
                 List.of(
@@ -73,7 +73,8 @@ class DatabaseBootstrapIT {
                         "2026.004",
                         "2026.005",
                         "2026.006",
-                        "2026.007"),
+                        "2026.007",
+                        "2026.019"),
                 List.of(flyway.info().applied()).stream()
                         .map(migration -> migration.getVersion().getVersion())
                         .toList());
@@ -105,7 +106,7 @@ class DatabaseBootstrapIT {
             BootstrapVerifier.Report report =
                     verifier.verify(connection, master, owner.username(), () -> connect(owner));
             assertEquals(BootstrapVerifier.DatabaseState.MIGRATED, report.databaseState());
-            assertEquals("2026.007", report.flywayVersion());
+            assertEquals("2026.019", report.flywayVersion());
             assertEquals(0, report.failedMigrations());
         }
     }

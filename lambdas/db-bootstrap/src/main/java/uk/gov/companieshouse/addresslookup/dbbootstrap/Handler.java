@@ -77,12 +77,16 @@ public final class Handler implements RequestHandler<Map<String, Object>, Map<St
         DatabaseCredentials.require(
                 BOOTSTRAP_COMMAND.equals(command) || "verify".equals(command),
                 "Unknown command " + command + "; expected bootstrap or verify");
+        boolean enableS3Import = event != null && Boolean.TRUE.equals(event.get("enableS3Import"));
         try {
             DatabaseCredentials master = credentials.apply(config.masterParameter());
             DatabaseCredentials owner = credentials.apply(config.schemaOwnerParameter());
             try (Connection connection = connector.connect(master)) {
                 if (BOOTSTRAP_COMMAND.equals(command)) {
                     DatabaseBootstrap.bootstrap(connection, master.username(), owner);
+                    if (enableS3Import) {
+                        DatabaseBootstrap.enableS3Import(connection);
+                    }
                 }
                 BootstrapVerifier.Report report =
                         verifier().verify(connection, master, owner.username());
@@ -92,6 +96,9 @@ public final class Handler implements RequestHandler<Map<String, Object>, Map<St
                                 JSON.getTypeFactory()
                                         .constructMapType(Map.class, String.class, Object.class));
                 result.put("command", command);
+                if (BOOTSTRAP_COMMAND.equals(command) && enableS3Import) {
+                    result.put("s3ImportReady", true);
+                }
                 LOGGER.info("Database ready for Flyway: " + JSON.writeValueAsString(result));
                 return result;
             }

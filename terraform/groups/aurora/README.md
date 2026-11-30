@@ -9,6 +9,7 @@ migration Lambdas read from Parameter Store.
 | What | Details |
 |------|---------|
 | Aurora cluster | `<env>-address-rds`, database `addressdb`, terraform-modules `aws/aurora`. |
+| S3 import network | Aurora security-group egress on TCP 443 to the regional AWS-managed S3 prefix list. Confirm a route to S3 exists from the database subnets and any endpoint policy permits the acquisition bucket. |
 | TLS | Cluster parameter group: `rds.force_ssl=1`, `ssl_min_protocol_version=TLSv1.3` (the agreed post-quantum readiness step). Both the master and schema-owner jdbcUrls use `sslmode=require`: always encrypted, with no CA file in the repo or the Lambda zips. The cluster refuses non-TLS and pre-1.3 connections. |
 | Credentials | SecureStrings `/address-lookup/<env>/db/master` and `/address-lookup/<env>/db/schema-owner` = `{"username","password","jdbcUrl"}` (writer endpoint), written from Vault by `module.credentials` and encrypted with `alias/<aws_profile>/environment-services-kms`. |
 | SSM endpoint | Interface endpoint `address-lookup-<env>-ssm` (private DNS off) and its security group `address-lookup-<env>-ssm-endpoint`. Its policy lets the bootstrap Lambda read both parameters and the db-migrate Lambda's role read only the schema owner's. `terraform/groups/db-migrate` looks both up by Name tag. |
@@ -19,8 +20,8 @@ migration Lambdas read from Parameter Store.
 
 Connected as the master user (the only code that uses it):
 
-1. `CREATE EXTENSION IF NOT EXISTS postgis`, as `rds_superuser`, so the V2026.001 baseline's own
-   `CREATE EXTENSION IF NOT EXISTS postgis` is a no-op.
+1. Creates `postgis` and `aws_s3` as `rds_superuser`; `aws_s3` installs `aws_commons` as a
+   dependency. The bootstrap verifies both S3 import extensions are installed.
 2. Creates the schema-owner role (or, on a re-run, updates it): `LOGIN`, password set with a client-side
    SCRAM-SHA-256 hash so the plaintext never reaches the server's logs, `CONNECT, CREATE` on the database
    (to create the six schemas) and `USAGE, CREATE` on schema `public` (PostgreSQL 15+ no longer grants
@@ -59,12 +60,13 @@ integration test, which requires Docker.
     schema_owner_password="$(openssl rand -base64 33 | tr -d '/+=' | cut -c1-40)"
   ```
 
-* **The db-bootstrap release** `address-lookup-db-bootstrap-<version>.zip` in the release bucket
-  (Concourse `db-bootstrap-lambda-release` job, from a `db-bootstrap-lambda-X.Y.Z` tag).
+* **The updated db-bootstrap release** `address-lookup-db-bootstrap-<version>.zip` in the release
+  bucket (Concourse `db-bootstrap-lambda-release` job, from a `db-bootstrap-lambda-X.Y.Z` tag).
+  It must support the `enableS3Import` bootstrap request before applying this configuration.
 * **No CA bundle.** The master jdbcUrl uses `sslmode=require` (the bootstrap Lambda also accepts
   `verify-ca` and `verify-full`). Only the standard `LibPQFactory` and `DefaultJavaSSLFactory`
   implementations are allowed; `sslfactoryarg` and `sslhostnameverifier` URL options are rejected.
-* **An empty database.** Only `postgis` may be installed beforehand. If the bootstrap reports
+* **An empty database.** Only extensions may be installed beforehand. If the bootstrap reports
   NOT_EMPTY, remove the listed objects (no environment holds address lookup objects yet) and apply again.
 
 ## Deployment

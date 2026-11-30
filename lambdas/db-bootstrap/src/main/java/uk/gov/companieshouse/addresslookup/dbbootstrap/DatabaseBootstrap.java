@@ -74,6 +74,25 @@ public final class DatabaseBootstrap {
         }
     }
 
+    static void enableS3Import(Connection master) throws SQLException {
+        execute(master, "CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE");
+        try (PreparedStatement statement =
+                        master.prepareStatement(
+                                "SELECT extname FROM pg_extension WHERE extname IN"
+                                        + " ('aws_s3', 'aws_commons')");
+                ResultSet rs = statement.executeQuery()) {
+            boolean awsS3 = false;
+            boolean awsCommons = false;
+            while (rs.next()) {
+                awsS3 |= "aws_s3".equals(rs.getString(1));
+                awsCommons |= "aws_commons".equals(rs.getString(1));
+            }
+            if (!awsS3 || !awsCommons) {
+                throw new SQLException("S3 import extensions are not installed");
+            }
+        }
+    }
+
     private static boolean roleExists(Connection connection, String role) throws SQLException {
         try (PreparedStatement statement =
                 connection.prepareStatement("SELECT 1 FROM pg_roles WHERE rolname = ?")) {

@@ -44,10 +44,15 @@ Current Control objects are not expired. The retention periods still need agreem
 
 ## Database import
 
-Database access to Landing is not configured by this group. A database import
-requires an `s3Import` role, access to the bucket and KMS key, network access
-to S3, the `aws_s3` and `aws_commons` extensions, and database grants. These
-prerequisites and an actual import have not yet been verified.
+This group associates an `s3Import` IAM role with the existing
+`<environment>-address-rds` Aurora cluster. The role can read Landing objects
+and decrypt them with the selected bucket key; the key policy must allow this.
+Apply the Aurora group first.
+
+The Aurora group permits HTTPS egress to S3 and its bootstrap installs the
+`aws_s3` and `aws_commons` extensions. The database subnets still need a route
+to S3, and any endpoint policy must permit access to the bucket. Database grants
+and an actual import have not yet been verified.
 
 ## Download and GuardDuty
 

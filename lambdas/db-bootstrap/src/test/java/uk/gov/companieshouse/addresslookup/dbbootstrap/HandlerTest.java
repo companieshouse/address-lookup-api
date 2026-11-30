@@ -63,6 +63,43 @@ class HandlerTest {
     }
 
     @Test
+    void bootstrapInstallsAndVerifiesS3ImportExtensionsWhenRequested() throws Exception {
+        FakeDatabase db =
+                FakeDatabase.ready()
+                        .returns(
+                                "extname IN",
+                                FakeDatabase.row("aws_s3"),
+                                FakeDatabase.row("aws_commons"));
+
+        Map<String, Object> result =
+                handler(db)
+                        .handleRequest(Map.of("command", "bootstrap", "enableS3Import", true), null);
+
+        assertTrue(db.executed.contains("CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE"));
+        assertEquals(true, result.get("s3ImportReady"));
+    }
+
+    @Test
+    void bootstrapFailsWhenS3ImportExtensionsAreMissing() throws Exception {
+        FakeDatabase db = FakeDatabase.ready().returns("extname IN", FakeDatabase.row("aws_s3"));
+
+        IllegalStateException error =
+                assertThrows(
+                        IllegalStateException.class,
+                        () ->
+                                handler(db)
+                                        .handleRequest(
+                                                Map.of(
+                                                        "command",
+                                                        "bootstrap",
+                                                        "enableS3Import",
+                                                        true),
+                                                null));
+
+        assertTrue(error.getMessage().contains("S3 import extensions are not installed"));
+    }
+
+    @Test
     void verifyChangesNothing() throws Exception {
         FakeDatabase db = FakeDatabase.ready();
 

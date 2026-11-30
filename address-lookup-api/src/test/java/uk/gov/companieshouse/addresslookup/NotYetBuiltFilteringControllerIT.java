@@ -23,9 +23,9 @@ class NotYetBuiltFilteringControllerIT extends AddressTestBaseIT {
     }
 
     @Test
-    void excludesNotYetBuiltAndPrebuildRowsFromAllEndpointsByDefault() throws Exception {
+    void excludesNotYetBuiltButKeepsBothPafRowsByDefault() throws Exception {
         assertEquals(
-                4,
+                3,
                 jdbcTemplate.queryForObject(
                         "SELECT count(*) FROM os_data.add_gb_royalmailaddress_v2 WHERE postcode = ?",
                         Integer.class,
@@ -36,16 +36,18 @@ class NotYetBuiltFilteringControllerIT extends AddressTestBaseIT {
                                 .queryParam("postcode", "ZZ999ZZ")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalResults").value(1))
-                .andExpect(jsonPath("$.addresses[0].buildingName").value("4 BUILT"));
+                .andExpect(jsonPath("$.totalResults").value(2))
+                .andExpect(jsonPath("$.addresses[0].buildingName").value("2 BUILT"))
+                .andExpect(jsonPath("$.addresses[1].buildingName").value("4 PREBUILD"));
 
         mockMvc.perform(
                         get("/address-lookup-api/multiple-addresses")
                                 .queryParam("postcode", "ZZ999ZZ")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].premise").value("4 BUILT"));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].premise").value("2 BUILT"))
+                .andExpect(jsonPath("$[1].premise").value("4 PREBUILD"));
 
         mockMvc.perform(
                         get("/address-lookup-api/postcode")

@@ -18,9 +18,7 @@ class RoyalMailAddressLookupRepositoryTest {
         assertTrue(query.value().contains("FROM address_lookup.address_lookup"));
         assertTrue(query.value().contains(":excludeNotYetBuilt = false"));
         assertTrue(query.value().contains("description <> 'Not Yet Built'"));
-        assertTrue(
-                query.value()
-                        .contains("matchedaddressfeaturetype IS DISTINCT FROM 'Prebuild Address'"));
+        assertFalse(query.value().contains("matchedaddressfeaturetype"));
         assertFalse(query.value().contains("FROM royalmail_address_lookup"));
     }
 }

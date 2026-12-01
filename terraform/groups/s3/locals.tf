@@ -5,4 +5,8 @@ locals {
   account_id     = data.aws_caller_identity.current.account_id
   control_prefix = "control/"
   landing_prefix = "landing/"
+
+  guardduty_service_principal = "malware-protection-plan.guardduty.amazonaws.com"
+  guardduty_rule_arn          = "arn:aws:events:${var.aws_region}:${local.account_id}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*"
+  guardduty_object_arn        = "${aws_s3_bucket.acquisition.arn}/${local.landing_prefix}*"
 }

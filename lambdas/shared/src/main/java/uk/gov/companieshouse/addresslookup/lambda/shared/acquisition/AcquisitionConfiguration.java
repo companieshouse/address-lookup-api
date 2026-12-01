@@ -2,6 +2,7 @@ package uk.gov.companieshouse.addresslookup.lambda.shared.acquisition;
 
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -37,4 +38,7 @@ public class AcquisitionConfiguration {
         return new Commands(
                 events, AcquisitionProperties.required(properties.eventBus(), "EVENT_BUS"), JSON);
     }
+
+    @Bean
+    ObjectMapper objectMapper() {return JSON;}
 }

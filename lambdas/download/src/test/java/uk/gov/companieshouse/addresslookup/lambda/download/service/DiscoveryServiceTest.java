@@ -1,27 +1,38 @@
-package uk.gov.companieshouse.addresslookup.lambda.discovery.service;
+package uk.gov.companieshouse.addresslookup.lambda.download.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 import static uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils.jsonFileToJsonNode;
 import static uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils.jsonFileToObject;
 import static uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils.readFileFromClasspath;
 import static uk.gov.companieshouse.release.model.DetailType.DOWNLOAD;
 
+import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,26 +40,24 @@ import org.mockito.ArgumentMatcher;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
-
-import uk.gov.companieshouse.addresslookup.lambda.discovery.model.VersionCursor;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+import uk.gov.companieshouse.addresslookup.lambda.download.model.VersionCursor;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.Commands;
+import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
+import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
+import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
 import uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils;
 import uk.gov.companieshouse.release.model.DatasetDefault;
 import uk.gov.companieshouse.release.model.OrderSummary;
 import uk.gov.companieshouse.release.model.PackageVersionData;
 import uk.gov.companieshouse.release.model.ReleaseJson;
 import uk.gov.companieshouse.release.model.ReleaseManifest;
-
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
 
 @ExtendWith(MockitoExtension.class)
 class DiscoveryServiceTest {
@@ -142,7 +151,7 @@ class DiscoveryServiceTest {
                                         .Feed.DAILY_COU))
                 .thenReturn(List.of("20780"));
 
-        discoveryService = new DiscoveryService(s3Client, osClient, commands, properties);
+        discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, JSON);
     }
 
     @Test
@@ -184,8 +193,8 @@ class DiscoveryServiceTest {
     @Test
     void returnsResultsForAllDailyPackages() throws Exception {
         when(properties.packagesForFeed(
-                        uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed
-                                .DAILY_COU))
+                uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed
+                        .DAILY_COU))
                 .thenReturn(List.of("first", "second"));
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
         when(properties.osHttpURLTemplate())
@@ -209,7 +218,31 @@ class DiscoveryServiceTest {
     }
 
     @Test
-    void rejectsCursorForDifferentConfiguredPackage() throws Exception {
+    void throwPermanentFailureForInvalidVersionCursor() {
+        when(properties.packagesForFeed(
+                uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed
+                        .DAILY_COU))
+                .thenReturn(List.of("first", "second"));
+        when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
+        when(s3Client.getObject(any(GetObjectRequest.class)))
+                .thenAnswer(
+                        call -> {
+                            call.getArgument(0, GetObjectRequest.class)
+                                            .key()
+                                            .replace("cursors/", "")
+                                            .replace(".json", "");
+                            return TestUtils.createResponseInputStream(
+                                    "INVALID JSON");
+                        });
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> discoveryService.discover(COU_REQUEST_JSON));
+
+        assertEquals("Some packages failed discovery; retry invocation", exception.getMessage());
+    }
+
+    @Test
+    void rejectsCursorForDifferentConfiguredPackage() {
         when(properties.packagesForFeed(
                         uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed
                                 .DAILY_COU))
@@ -379,7 +412,7 @@ class DiscoveryServiceTest {
             mockedUUID.when(() -> UUID.fromString(anyString())).thenCallRealMethod();
             releaseId =
                     discoveryService.discover(
-                            Map.<String, Object>of(
+                            Map.of(
                                     "mode",
                                     "FULL",
                                     "versions",
@@ -672,67 +705,150 @@ class DiscoveryServiceTest {
         assertNotNull(manifest);
     }
 
-    private static class S3PutRequestBodyMatcher<T> implements ArgumentMatcher<RequestBody> {
+    @Test
+    void testReleaseIdGeneration() throws Exception {
+        Method method = DiscoveryService.class.getDeclaredMethod("generateReleaseId", JsonNode.class);
 
-        private final String expectedBodyJson;
-        private final Class<T> clazz;
+        method.setAccessible(true);
+        JsonNode manifestNode = JSON.readTree(readFileFromClasspath("example-download-lambda/download-test-manifest.json"));
 
-        S3PutRequestBodyMatcher(String expectedBodyJson, Class<T> clazz) {
-            this.expectedBodyJson = expectedBodyJson;
-            this.clazz = clazz;
+        UUID uuid = (UUID)(method.invoke(discoveryService, manifestNode));
+
+        assertNotNull(uuid);
+        assertFalse(uuid.toString().isBlank());
+    }
+
+    @Test
+    void testReleaseIdGenerationParseFailure() throws Exception {
+        Method method = DiscoveryService.class.getDeclaredMethod("generateReleaseId", JsonNode.class);
+
+        method.setAccessible(true);
+        JsonNode manifestNode = JSON.readTree(readFileFromClasspath("example-download-lambda/download-test-manifest.json"));
+
+        ObjectMapper mockJson = mock(ObjectMapper.class);
+        when(mockJson.writeValueAsString(any(JsonNode.class))).thenThrow(new JsonParseException(null, "Error writing manifest String"));
+
+        discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, mockJson);
+
+        InvocationTargetException exception = assertThrows(InvocationTargetException.class,
+                () -> method.invoke(discoveryService, manifestNode));
+
+        assertInstanceOf(PermanentFailureException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage().startsWith("Description [Failed to parse manifest to derive ReleaseId]"));
+    }
+
+    @Test
+    void throwExceptionEmptyDatasets() {
+        when(properties.datasets()).thenReturn(new ArrayList<>());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> new DiscoveryService(s3Client, osClient, commands, properties, JSON));
+
+        assertEquals("No datasets defined", exception.getMessage());
+    }
+
+    @Test
+    void throwExceptionPackagesForFeed() {
+        when(properties.packagesForFeed(KeyLayout.Feed.DAILY_COU)).thenReturn(new ArrayList<>());
+        discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, JSON);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> discoveryService.discover(COU_REQUEST_JSON));
+
+        assertEquals("No daily_cou packages configured in OS_PACKAGES",
+                exception.getMessage());
+    }
+
+    @Test
+    void throwExceptionIncorrectFeedForPackage() {
+        when(properties.feedForPackage(anyString())).thenReturn(KeyLayout.Feed.DAILY_COU);
+        discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, JSON);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> discoveryService.discover(FULL_REQUEST_JSON));
+
+        assertEquals("FULL package must be configured as initial_full or monthly_full",
+                exception.getMessage());
+    }
+
+    @Test
+    void throwsTransientFailureExceptionFailToPutObjectSaveToS3Bucket() {
+        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class))).thenThrow(S3Exception.builder().build());
+        discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, JSON);
+        assertThrows(TransientFailureException.class, () -> doCallSaveToS3Bucket(discoveryService));
+    }
+
+    @Test
+    void throwsPermanentFailureExceptionFailToParsePayloadSaveToS3Bucket() throws Exception {
+        ObjectMapper mockJson = mock(ObjectMapper.class);
+        when(mockJson.writeValueAsString(any())).thenThrow(new JsonParseException(null, "Error writing payload String"));
+        discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, mockJson);
+        assertThrows(PermanentFailureException.class, () -> doCallSaveToS3Bucket(discoveryService));
+    }
+
+    private void doCallSaveToS3Bucket(DiscoveryService discoveryService) throws Exception {
+        String payload = "{}";
+        String bucket = "bucket";
+        String key = "key";
+        Method method = DiscoveryService.class.getDeclaredMethod("saveToS3Bucket", Object.class,
+                String.class, String.class);
+        method.setAccessible(true);
+
+        try {
+            method.invoke(discoveryService, payload, bucket, key);
+        } catch (InvocationTargetException e) {
+            throw (Exception)e.getCause();
         }
 
+    }
+
+    private record S3PutRequestBodyMatcher<T>(String expectedBodyJson, Class<T> clazz) implements ArgumentMatcher<RequestBody> {
+
         @Override
-        public boolean matches(RequestBody requestBody) {
-            boolean valid = false;
-            try {
-                T expected = JSON.readValue(expectedBodyJson, clazz);
-                T test = JSON.readValue(requestBody.contentStreamProvider().newStream(), clazz);
-                if (expected != null && expected.equals(test)) {
+            public boolean matches(RequestBody requestBody) {
+                boolean valid = false;
+                try {
+                    T expected = JSON.readValue(expectedBodyJson, clazz);
+                    T test = JSON.readValue(requestBody.contentStreamProvider().newStream(), clazz);
+                    if (expected != null && expected.equals(test)) {
+                        valid = true;
+                    }
+                } catch (Exception exception) {
+                    exception.printStackTrace();
+                    return false;
+                }
+                return valid;
+            }
+
+            @Override
+            public Class<RequestBody> type() {
+                return RequestBody.class;
+            }
+        }
+
+    private record S3PutReleaseManifestRequestBodyMatcher(ReleaseManifest expectedManifest)
+                implements ArgumentMatcher<RequestBody> {
+
+        @Override
+            public boolean matches(RequestBody requestBody) {
+                boolean valid = false;
+                try {
+                    ReleaseManifest test =
+                            ReleaseManifest.read(
+                                    JSON.readTree(requestBody.contentStreamProvider().newStream()));
+                    if (expectedManifest != null) {
+                        assertEquals(expectedManifest.json(), test.json());
+                    }
                     valid = true;
+                } catch (Exception exception) {
+                    exception.printStackTrace();
                 }
-            } catch (Exception exception) {
-                exception.printStackTrace();
-                return false;
+                return valid;
             }
-            return valid;
-        }
 
-        @Override
-        public Class<RequestBody> type() {
-            return RequestBody.class;
-        }
-    }
-
-    private static class S3PutReleaseManifestRequestBodyMatcher
-            implements ArgumentMatcher<RequestBody> {
-
-        private final ReleaseManifest expectedManifest;
-
-        S3PutReleaseManifestRequestBodyMatcher(ReleaseManifest expectedManifest) {
-            this.expectedManifest = expectedManifest;
-        }
-
-        @Override
-        public boolean matches(RequestBody requestBody) {
-            boolean valid = false;
-            try {
-                ReleaseManifest test =
-                        ReleaseManifest.read(
-                                JSON.readTree(requestBody.contentStreamProvider().newStream()));
-                if (expectedManifest != null) {
-                    assertEquals(expectedManifest.json(), test.json());
-                }
-                valid = true;
-            } catch (Exception exception) {
-                exception.printStackTrace();
+            @Override
+            public Class<RequestBody> type() {
+                return RequestBody.class;
             }
-            return valid;
         }
-
-        @Override
-        public Class<RequestBody> type() {
-            return RequestBody.class;
-        }
-    }
 }

@@ -54,6 +54,10 @@ final class AcquisitionConfigurationTest {
         assertEquals("Missing EVENT_BUS", failure.getMessage());
     }
 
+    @Test
+    void createObjectMapper() {
+        assertNotNull(configuration.objectMapper());
+    }
     private static AcquisitionProperties properties(String osApiKey, String eventBus) {
         return new AcquisitionProperties(
                 "control-bucket",

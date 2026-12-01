@@ -32,6 +32,7 @@ public final class BootstrapVerifier {
 
     public record Report(
             String postgisVersion,
+            String awsS3Version,
             String schemaOwner,
             DatabaseState databaseState,
             List<String> objects,
@@ -81,6 +82,23 @@ public final class BootstrapVerifier {
             FROM pg_roles r WHERE r.rolname = ?
             """;
 
+    private static final String AWS_S3_AVAILABLE_SQL =
+            "SELECT 1 FROM pg_available_extensions WHERE name = 'aws_s3'";
+
+    private static final String AWS_S3_VERSION_SQL =
+            "SELECT extversion FROM pg_extension WHERE extname = 'aws_s3'";
+
+    /** No row when the role does not exist; checkOwner reports that. */
+    private static final String AWS_S3_GRANTS_SQL =
+            """
+            SELECT has_schema_privilege(r.oid, 'aws_s3', 'USAGE')
+                       AND has_schema_privilege(r.oid, 'aws_commons', 'USAGE'),
+                   NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                               WHERE n.nspname IN ('aws_s3', 'aws_commons')
+                                 AND NOT has_function_privilege(r.oid, p.oid, 'EXECUTE'))
+            FROM pg_roles r WHERE r.rolname = ?
+            """;
+
     private final TlsProtocolProbe probe;
 
     /**
@@ -105,6 +123,7 @@ public final class BootstrapVerifier {
         }
 
         checkOwner(master, masterCredentials.username(), schemaOwner, failures);
+        String awsS3 = checkAwsS3(master, schemaOwner, failures);
 
         List<String> objects = List.of();
         DatabaseState state;
@@ -166,6 +185,7 @@ public final class BootstrapVerifier {
         Report report =
                 new Report(
                         postgis,
+                        awsS3,
                         schemaOwner,
                         state,
                         objects,
@@ -221,6 +241,36 @@ public final class BootstrapVerifier {
                 }
             }
         }
+    }
+
+    /**
+     * Aurora only: aws_s3 is installed and the schema owner can run the FULL import. Returns the
+     * installed version, or null where aws_s3 is not available (local PostgreSQL).
+     */
+    private static String checkAwsS3(Connection master, String owner, List<String> failures)
+            throws SQLException {
+        if (string(master, AWS_S3_AVAILABLE_SQL, null) == null) {
+            return null;
+        }
+        String version = string(master, AWS_S3_VERSION_SQL, null);
+        if (version == null) {
+            failures.add("aws_s3 is not in pg_extension");
+            return null;
+        }
+        try (PreparedStatement statement = master.prepareStatement(AWS_S3_GRANTS_SQL)) {
+            statement.setString(1, owner);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (rs.next()) {
+                    if (!rs.getBoolean(1)) {
+                        failures.add(owner + " lacks USAGE on schema aws_s3 or aws_commons");
+                    }
+                    if (!rs.getBoolean(2)) {
+                        failures.add(owner + " lacks EXECUTE on aws_s3 or aws_commons functions");
+                    }
+                }
+            }
+        }
+        return version;
     }
 
     private static String string(Connection connection, String sql, String parameter)

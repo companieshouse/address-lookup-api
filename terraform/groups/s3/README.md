@@ -107,8 +107,7 @@ it requires an explicit migration decision.
 If `aws_s3_bucket.acquisition` already exists with the previous account-ID-based
 name, this naming change requires a replacement that `prevent_destroy` will block.
 Coordinate a separate bucket and data migration before applying; do not remove
-that protection to force a rename. The `moved` block preserves an existing logging
-resource when moving it into the shared logging module.
+that protection to force a rename.
 
 Terraform 1.3 cannot use `removed` blocks. Before applying, inspect each
 environment's remote state and, if it contains any of the former bucket resource

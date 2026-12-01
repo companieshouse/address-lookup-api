@@ -33,11 +33,6 @@ module "s3_access_logging" {
   source_s3_bucket_name = aws_s3_bucket.acquisition.id
 }
 
-moved {
-  from = aws_s3_bucket_logging.acquisition
-  to   = module.s3_access_logging.aws_s3_bucket_logging.access_logging
-}
-
 resource "aws_s3_bucket_versioning" "acquisition" {
   bucket = aws_s3_bucket.acquisition.id
 

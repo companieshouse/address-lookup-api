@@ -20,15 +20,8 @@ data "aws_subnets" "data" {
   }
 }
 
-data "aws_vpc_endpoint" "s3" {
-  vpc_id       = data.aws_vpc.vpc.id
-  service_name = "com.amazonaws.${var.aws_region}.s3"
-  state        = "available"
-
-  filter {
-    name   = "vpc-endpoint-type"
-    values = ["Gateway"]
-  }
+data "aws_prefix_list" "s3" {
+  name = "com.amazonaws.${var.aws_region}.s3"
 }
 
 data "vault_generic_secret" "aurora" {

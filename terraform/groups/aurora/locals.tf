@@ -22,7 +22,7 @@ locals {
     },
     {
       name         = "rds.allowed_extensions"
-      value        = "postgis"
+      value        = "postgis,aws_s3,aws_commons"
       apply_method = "immediate"
     },
     {

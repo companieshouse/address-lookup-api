@@ -9,11 +9,6 @@ terraform {
       source  = "hashicorp/aws"
       version = ">= 6.0, < 7.0"
     }
-
-    vault = {
-      source  = "hashicorp/vault"
-      version = ">= 5.0, < 6.0"
-    }
   }
 }
 
@@ -21,19 +16,23 @@ provider "aws" {
   region = var.aws_region
 }
 
+# Logging is set by module.s3_access_logging, which Trivy cannot resolve.
+# trivy:ignore:AVD-AWS-0089
 resource "aws_s3_bucket" "acquisition" {
-  bucket = "${local.bucket_prefix}-${local.account_id}-landing"
-  tags   = merge(module.iac_tags.tags, module.owner_tags.tags, { Purpose = "landing" })
+  bucket = "${local.bucket_prefix}-acquisition"
+  tags   = merge(module.iac_tags.tags, module.owner_tags.tags, { Purpose = "acquisition" })
 
   lifecycle {
     prevent_destroy = true
   }
 }
 
-resource "aws_s3_bucket_logging" "acquisition" {
-  bucket        = aws_s3_bucket.acquisition.id
-  target_bucket = "${trimsuffix(var.aws_profile, "-${var.aws_region}")}-${var.aws_region}-s3-access-logs.ch.gov.uk"
-  target_prefix = "${local.account_id}/${var.aws_region}/${aws_s3_bucket.acquisition.id}/"
+module "s3_access_logging" {
+  source = "git@github.com:companieshouse/terraform-modules//aws/s3_access_logging?ref=1.0.453"
+
+  aws_account           = trimsuffix(var.aws_profile, "-${var.aws_region}")
+  aws_region            = var.aws_region
+  source_s3_bucket_name = aws_s3_bucket.acquisition.id
 }
 
 resource "aws_s3_bucket_versioning" "acquisition" {
@@ -69,6 +68,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "acquisition" {
       sse_algorithm     = "aws:kms"
       kms_master_key_id = data.aws_kms_key.acquisition.arn
     }
+
+    bucket_key_enabled = true
   }
 }
 
@@ -99,6 +100,19 @@ resource "aws_s3_bucket_lifecycle_configuration" "acquisition" {
 
     noncurrent_version_expiration {
       noncurrent_days = var.noncurrent_retention_days
+    }
+  }
+
+  rule {
+    id     = "remove-landing-delete-markers"
+    status = "Enabled"
+
+    filter {
+      prefix = local.landing_prefix
+    }
+
+    expiration {
+      expired_object_delete_marker = true
     }
   }
 
@@ -136,14 +150,14 @@ resource "aws_s3_bucket_lifecycle_configuration" "acquisition" {
 }
 
 module "iac_tags" {
-  source = "git@github.com:companieshouse/terraform-modules//aws/tagging/iac?ref=1.0.442"
+  source = "git@github.com:companieshouse/terraform-modules//aws/tagging/iac?ref=1.0.453"
 
   group           = "s3"
   source_code_url = "https://github.com/companieshouse/address-lookup-api.git"
 }
 
 module "owner_tags" {
-  source = "git@github.com:companieshouse/terraform-modules//aws/tagging/owner?ref=1.0.442"
+  source = "git@github.com:companieshouse/terraform-modules//aws/tagging/owner?ref=1.0.453"
 
   platform_owner = "development"
 }

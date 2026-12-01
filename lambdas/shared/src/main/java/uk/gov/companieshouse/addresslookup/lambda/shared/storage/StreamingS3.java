@@ -361,6 +361,8 @@ public final class StreamingS3 {
   private record PendingPart(
       Future<UploadedPart> future, int number, long bytes, long readNanos, long digestNanos) {}
 
+  // S3 requests may ignore cancellation; close() must not block the Lambda beyond the 5s cleanup.
+  @SuppressWarnings("java:S2093")
   private StreamedParts uploadPartsConcurrent(
       InputStream in, ObjectTarget target, String uploadId, long limit, ProgressListener progress)
       throws IOException, NoSuchAlgorithmException {
@@ -430,7 +432,6 @@ public final class StreamingS3 {
       } else {
         executor.shutdown();
       }
-      // close() can wait indefinitely for an S3 request that ignores cancellation.
       if (finished || executor.isTerminated()) executor.close();
     }
   }

@@ -47,6 +47,7 @@ final class FullVersionExtraction {
   private static final String BYTES = "bytes";
   private static final String OUTPUT_KEY = "outputKey";
   private static final String VERSION_ID = "versionId";
+  private static final String PREVIOUS = "previous";
   private static final String SHA256 = "sha256";
   private static final String FEATURE_TYPE = "featureType";
   private static final String STATUS = "status";
@@ -58,7 +59,7 @@ final class FullVersionExtraction {
   private static final String ORDER_SUMMARY_SUFFIX = "_orderSummary.json";
   private static final String DOWNLOADS_PREFIX = "downloads/";
   private static final Set<String> MANIFEST_METADATA =
-      Set.of("releaseId", "mode", "target", "previous", "dataPackageId", VERSION_ID);
+      Set.of("releaseId", "mode", "target", PREVIOUS, "dataPackageId", VERSION_ID);
   private final S3Client s3;
   private final AcquisitionProperties acquisition;
   private final ExtractionProperties extraction;
@@ -393,7 +394,7 @@ final class FullVersionExtraction {
         "FULL".equals(required(manifest, "mode"))
             && request.packageId().equals(required(manifest, "dataPackageId"))
             && request.versionId().equals(required(manifest, VERSION_ID))
-            && (!manifest.has("previous") || manifest.get("previous").isNull()),
+            && (!manifest.has(PREVIOUS) || manifest.get(PREVIOUS).isNull()),
         "FULL version manifest does not match request");
 
     return manifest;

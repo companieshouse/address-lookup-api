@@ -928,20 +928,21 @@ final class FullVersionExtractionTest {
 
   @Test
   void rejectsNonPositiveDatasetLimit() {
+    var empty = List.<String>of();
     assertThrows(IllegalArgumentException.class, () -> policy(DATASET, 0));
     assertThrows(IllegalArgumentException.class, () -> policy(DATASET, -1));
     assertThrows(
         IllegalArgumentException.class,
-        () -> policy(DATASET, List.of(), List.of(), 1024, 0, 100, 20));
+        () -> policy(DATASET, empty, empty, 1024, 0, 100, 20));
     assertThrows(
         IllegalArgumentException.class,
-        () -> policy(DATASET, List.of(), List.of(), 1024, 100, 100, 20));
+        () -> policy(DATASET, empty, empty, 1024, 100, 100, 20));
     assertThrows(
         IllegalArgumentException.class,
-        () -> policy(DATASET, List.of(), List.of(), 1024, 99, 0, 20));
+        () -> policy(DATASET, empty, empty, 1024, 99, 0, 20));
     assertThrows(
         IllegalArgumentException.class,
-        () -> policy(DATASET, List.of(), List.of(), 1024, 99, 100, 0));
+        () -> policy(DATASET, empty, empty, 1024, 99, 100, 0));
   }
 
   @Test

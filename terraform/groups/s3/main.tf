@@ -16,6 +16,8 @@ provider "aws" {
   region = var.aws_region
 }
 
+# Logging is set by module.s3_access_logging, which Trivy cannot resolve.
+# trivy:ignore:AVD-AWS-0089
 resource "aws_s3_bucket" "acquisition" {
   bucket = "${local.bucket_prefix}-acquisition"
   tags   = merge(module.iac_tags.tags, module.owner_tags.tags, { Purpose = "acquisition" })

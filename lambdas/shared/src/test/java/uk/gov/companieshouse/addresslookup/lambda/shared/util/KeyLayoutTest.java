@@ -36,7 +36,10 @@ class KeyLayoutTest {
                 String csv = KeyLayout.extractedCsvKey(version, dataset, name + ".csv");
                 assertEquals(prefix + "downloads/" + name + ".zip", zip);
                 assertEquals(prefix + "downloads/" + name + "_orderSummary.json", summary);
-                assertEquals(prefix + "downloads/" + name + "/" + name + ".csv", csv);
+                assertEquals(
+                        prefix + "downloads/" + (feed == KeyLayout.Feed.DAILY_COU ? name + "/" : "")
+                                + name + ".csv",
+                        csv);
                 assertEquals(
                         new KeyLayout.LandingObject(
                                 version, dataset, KeyLayout.LandingFileType.ZIP, null),
@@ -111,6 +114,7 @@ class KeyLayoutTest {
                 "initial_full/24833/150450/downloads/add_gb_royalmailaddress/data file.csv",
                 "initial_full/24833/150450/downloads/add_gb_royalmailaddress/data\\file.csv",
                 "initial_full/24833/150450/downloads/add_gb_royalmailaddress/data.csv/extra",
+                "daily_cou/24833/150450/downloads/add_gb_royalmailaddress.csv",
                 "other/24833/150450/manifest/data_package_manifest.json"
             })
     void rejectsInvalidLandingKeys(String key) {

@@ -96,6 +96,7 @@ public final class ExtractionComponent {
       ReleaseStore store,
       String bucket,
       String prefix,
+      String dataset,
       Context context,
       MemberCheckpoint checkpoint,
       long max,
@@ -172,6 +173,7 @@ public final class ExtractionComponent {
               store,
               bucket,
               task.outputPrefix(),
+              dataset,
               context,
               checkpoint,
               policy.maxExtractedBytes(),
@@ -231,10 +233,10 @@ public final class ExtractionComponent {
       check(
           !exceedsRatio(expanded, compressed, policy.maxEntryCompressionRatio()),
           () -> new ZipException("ZIP entry exceeds maximum compression ratio"));
-      check(
-          !exceedsRatio(archiveExpanded, archiveCompressed, policy.maxArchiveCompressionRatio()),
-          () -> new ZipException("ZIP archive exceeds maximum compression ratio"));
     }
+    check(
+        !exceedsRatio(archiveExpanded, archiveCompressed, policy.maxArchiveCompressionRatio()),
+        () -> new ZipException("ZIP archive exceeds maximum compression ratio"));
     return names;
   }
 
@@ -249,7 +251,8 @@ public final class ExtractionComponent {
           StreamingS3.ChecksumMismatchException,
           StreamingS3.ExistingObjectVerificationException {
     String name = entry.getName();
-    String outputKey = session.prefix() + name;
+    String outputKey =
+        session.prefix() + (action == EntryAction.LOAD ? "" : session.dataset() + "/") + name;
     PriorMember prior = resolvePrior(session, name, outputKey, action);
     ExtractedMember extracted =
         action == EntryAction.SKIP

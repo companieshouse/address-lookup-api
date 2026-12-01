@@ -212,7 +212,7 @@ final class FullVersionExtraction {
     var skipped = new ArrayList<String>();
     var checkpoint = new MemberState(state, bucket, stateKey, key);
 
-    String outputPrefix = versionPrefix + DOWNLOADS_PREFIX + file.featureType() + "/";
+    String outputPrefix = versionPrefix + DOWNLOADS_PREFIX;
     if ("ZIP".equals(file.type())) {
       zipExtractor.extractFullZip(
           new ExtractionComponent.ZipTask(key, versionId, file.featureType(), outputPrefix, bucket),
@@ -224,7 +224,8 @@ final class FullVersionExtraction {
       try (var input =
           s3.getObject(
               GetObjectRequest.builder().bucket(bucket).key(key).versionId(versionId).build())) {
-        String output = outputPrefix + file.featureType() + ORDER_SUMMARY_SUFFIX;
+        String output =
+            outputPrefix + file.featureType() + "/" + file.featureType() + ORDER_SUMMARY_SUFFIX;
         new StreamingS3(s3, context::getRemainingTimeInMillis)
             .putIdempotent(input, bucket, output, MAX_SUMMARY_BYTES);
         outputs.add(output);
@@ -505,6 +506,13 @@ final class FullVersionExtraction {
 
       if (UNPACKED.equals(status)) {
         check(!entry.path(OUTPUT_KEYS).isEmpty(), "Unpacked file has no output keys");
+        if ("ZIP".equals(type)) {
+          String expected = versionPrefix + DOWNLOADS_PREFIX + featureType + ".csv";
+          check(
+              entry.path(OUTPUT_KEYS).valueStream()
+                  .anyMatch(output -> expected.equals(output.asText())),
+              "FULL primary CSV is not at the import key: " + expected);
+        }
       }
 
       files.add(new InputFile(key, versionId, featureType, type));
@@ -542,6 +550,10 @@ final class FullVersionExtraction {
 
     for (String key : store.keys(bucket, inputPrefix)) {
       String name = key.substring(inputPrefix.length());
+      if (name.endsWith(".csv") && !name.contains("/")) {
+        check(KeyLayout.parseLandingObject(key).isMainCsv(), "Unexpected FULL input: " + key);
+        continue;
+      }
       if (name.matches("([a-z][a-z0-9_]*)/\\1(?:_[a-z0-9_]+)?\\.csv")
           || name.matches("([a-z][a-z0-9_]*)/\\1_orderSummary\\.json")) continue;
 

@@ -50,7 +50,7 @@ final class FullVersionExtractionTest {
   private static final String SUMMARY = PREFIX + "downloads/" + DATASET + "_orderSummary.json";
   private static final String MANIFEST = PREFIX + "manifest/data_package_manifest.json";
   private static final String STATE = PREFIX + "manifest/unpack_state.json";
-  private static final String CSV = PREFIX + "downloads/" + DATASET + "/" + DATASET + ".csv";
+  private static final String CSV = PREFIX + "downloads/" + DATASET + ".csv";
   private static final String OUTPUT_SUMMARY =
       PREFIX + "downloads/" + DATASET + "/" + DATASET + "_orderSummary.json";
   private static final Map<String, Object> REQUEST =
@@ -129,12 +129,14 @@ final class FullVersionExtractionTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
+        "add_gb_royalmailaddress",
+        "add_isl_royalmailaddress",
         "add_gb_builtaddress",
         "add_gb_prebuildaddress",
         "add_isl_builtaddress",
         "add_isl_prebuildaddress"
       })
-  void extractsBuiltAddressWithoutDatabaseImportMapping(String dataset) throws Exception {
+  void extractsPrimaryCsvAtFlatImportKey(String dataset) throws Exception {
     String key = PREFIX + "downloads/" + dataset + ".zip";
     String summary = PREFIX + "downloads/" + dataset + "_orderSummary.json";
     fake.objects.remove(ZIP);
@@ -152,7 +154,7 @@ final class FullVersionExtractionTest {
     assertEquals(ExtractionResult.Status.COMPLETE, service.extract(REQUEST, fullContext).status());
     assertArrayEquals(
         (DatasetCatalog.extractionHeader(dataset) + "\n").getBytes(StandardCharsets.UTF_8),
-        fake.objects.get(PREFIX + "downloads/" + dataset + "/" + dataset + ".csv"));
+        fake.objects.get(PREFIX + "downloads/" + dataset + ".csv"));
     assertTrue(state().path("complete").asBoolean());
   }
 
@@ -290,6 +292,25 @@ final class FullVersionExtractionTest {
     assertEquals(2, state().path("files").size());
     assertTrue(state().path("files").has(ZIP));
     assertTrue(state().path("files").has(SUMMARY));
+  }
+
+  @Test
+  void rejectsCompletedStateWhosePrimaryCsvIsNotAtTheImportKey() throws Exception {
+    fake.scanStatus.put(ZIP, "NO_THREATS_FOUND");
+    fake.scanStatus.put(SUMMARY, "NO_THREATS_FOUND");
+    assertEquals(ExtractionResult.Status.COMPLETE, service.extract(REQUEST, fullContext).status());
+    var oldState = (com.fasterxml.jackson.databind.node.ObjectNode) state();
+    ((com.fasterxml.jackson.databind.node.ArrayNode)
+            oldState.path("files").path(ZIP).path("outputKeys"))
+        .set(
+            0,
+            RuntimeSupport.JSON.valueToTree(
+                PREFIX + "downloads/" + DATASET + "/" + DATASET + ".csv"));
+    fake.objects.put(STATE, RuntimeSupport.JSON.writeValueAsBytes(oldState));
+
+    var failure =
+        assertThrows(IllegalArgumentException.class, () -> service.extract(REQUEST, fullContext));
+    assertTrue(failure.getMessage().contains("FULL primary CSV is not at the import key"));
   }
 
   @Test
@@ -1066,7 +1087,7 @@ final class FullVersionExtractionTest {
     assertEquals(4, complete.filesDone());
     assertEquals(0, complete.filesRemaining());
     assertEquals(4, state().path("files").size());
-    assertTrue(fake.objects.containsKey(PREFIX + "downloads/" + second + "/" + second + ".csv"));
+    assertTrue(fake.objects.containsKey(PREFIX + "downloads/" + second + ".csv"));
   }
 
   @Test

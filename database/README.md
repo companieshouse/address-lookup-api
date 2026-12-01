@@ -53,6 +53,13 @@ Pass `manifest_key` and `csv_prefix` when the Supply Pipeline wrote different ke
 that the manifest and every CSV are tagged `NO_THREATS_FOUND` before step 1, because `aws_s3` cannot
 read object tags.
 
+The FULL extractor writes primary CSVs as
+`<feed>/<data_package>/<version_id>/downloads/<dataset>.csv` (`<feed>` is `initial_full` or
+`monthly_full`). To import them directly with V2026.018, pass
+`<feed>/<data_package>/<version_id>/manifest/data_package_manifest.json` as `manifest_key` and
+`<feed>/<data_package>/<version_id>/downloads/` as `csv_prefix`. Extracted order summaries and
+optional side files remain under `downloads/<dataset>/`; only primary CSVs are imported.
+
 ### Prerequisites and operating notes
 
 - **Aurora only:** `aws_s3` and `aws_commons` must exist. `db-bootstrap` installs them as the master

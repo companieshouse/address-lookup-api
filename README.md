@@ -282,11 +282,13 @@ not removed automatically.
 ### Import and release settings
 
 Landing key support recognises all six Royal Mail, Built Address and Prebuild Address
-feature types, including package `26088`. CSV keys use
+feature types, including package `26088`. Primary FULL CSVs use
+`<feed>/<packageId>/<versionId>/downloads/<feature type>.csv`, matching the FULL database
+loader. COU CSVs and optional FULL side files use
 `<feed>/<packageId>/<versionId>/downloads/<feature type>/<entry>.csv`.
 `KeyLayout.LandingObject.isMainCsv()` identifies `<feature type>.csv`; other safe
-CSV entry names are supported as sub-tables. This is key support only: extraction
-and database import remain limited to the pinned Royal Mail catalogue.
+CSV entry names are supported as sub-tables. FULL versions extracted with the earlier
+nested primary-CSV layout need their output relocated or re-extracted before database import.
 
 The importer reads `lambdas/import/src/main/resources/importer.properties`
 and requires both `CONTROL_BUCKET` for reconciliation cursors and `LANDING_BUCKET`

@@ -362,7 +362,7 @@ public final class StreamingS3 {
       Future<UploadedPart> future, int number, long bytes, long readNanos, long digestNanos) {}
 
   // S3 requests may ignore cancellation; close() must not block the Lambda beyond the 5s cleanup.
-  @SuppressWarnings("java:S2093")
+  @SuppressWarnings({"java:S2093", "java:S2095"})
   private StreamedParts uploadPartsConcurrent(
       InputStream in, ObjectTarget target, String uploadId, long limit, ProgressListener progress)
       throws IOException, NoSuchAlgorithmException {

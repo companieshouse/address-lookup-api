@@ -59,14 +59,14 @@ The retention periods are placeholders. Agree them before staging and live.
 
 ## Database import
 
-This group associates an `s3Import` IAM role with the existing
-`<environment>-address-rds` Aurora cluster. The role can read `landing/` and
-decrypt with the bucket key. Apply the Aurora group first.
+The `s3Import` role that lets Aurora read `landing/` is created and associated
+with the cluster by `terraform/groups/aurora`, so this group does not depend on
+the cluster and can be applied on its own. That role assumes the bucket name
+`address-lookup-<environment>-acquisition` and the default KMS key.
 
-The Aurora group allows HTTPS egress to S3 and the `aws_s3` and `aws_commons`
-extensions. This group does not install the extensions or grant database roles.
-To verify the import in cidev, connect as the master user, upload a small test
-object to `landing/`, then run:
+This group does not install the `aws_s3` extension or grant database roles.
+To verify the import in cidev, apply both groups, connect as the master user,
+upload a small test object to `landing/`, then run:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE;

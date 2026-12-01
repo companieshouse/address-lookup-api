@@ -43,7 +43,7 @@ class HandlerTest {
                             Map.of(
                                     "bucket", "landing",
                                     "key",
-                                            "daily_cou/20780/150104/downloads/add_gb_royalmailaddress.zip",
+                                            "landing/daily_cou/20780/150104/downloads/add_gb_royalmailaddress.zip",
                                     "versionId", "zip-version")));
     private static final String TEST_RESPONSE = "RECONCILED";
 

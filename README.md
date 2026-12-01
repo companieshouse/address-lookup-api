@@ -25,6 +25,13 @@ Local development uses the repository's PostGIS container. Royal Mail seed
 data is downloaded from the OS API (`OS_API_KEY` required) by
 `make db-reset`; no CSV is committed.
 
+## Infrastructure
+
+See the Terraform group documentation for [acquisition S3 storage](terraform/groups/s3/README.md)
+and [Aurora database bootstrap](terraform/groups/aurora/README.md), including
+deployment prerequisites and verification steps. Apply Aurora before the S3
+group, which associates its import role with the existing cluster.
+
 ## Concourse pipeline commands
 
 From the repository root, use `make install-fly` to install the server-matched

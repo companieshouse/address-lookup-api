@@ -74,62 +74,6 @@ public final class DatabaseBootstrap {
         }
     }
 
-    static void enableS3Import(Connection master, String schemaOwner) throws SQLException {
-        execute(master, "CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE");
-        try (PreparedStatement statement =
-                        master.prepareStatement(
-                                "SELECT extname FROM pg_extension WHERE extname IN"
-                                        + " ('aws_s3', 'aws_commons')");
-                ResultSet rs = statement.executeQuery()) {
-            boolean awsS3 = false;
-            boolean awsCommons = false;
-            while (rs.next()) {
-                awsS3 |= "aws_s3".equals(rs.getString(1));
-                awsCommons |= "aws_commons".equals(rs.getString(1));
-            }
-            if (!awsS3 || !awsCommons) {
-                throw new SQLException("S3 import extensions are not installed");
-            }
-        }
-
-        execute(
-                master,
-                quoted(master, "GRANT USAGE ON SCHEMA aws_s3, aws_commons TO %I", schemaOwner));
-        execute(
-                master,
-                quoted(master, "GRANT USAGE ON TYPE aws_commons._s3_uri_1 TO %I", schemaOwner));
-        execute(
-                master,
-                quoted(
-                        master,
-                        "GRANT EXECUTE ON FUNCTION"
-                                + " aws_s3.table_import_from_s3(text, text, text, text, text, text),"
-                                + " aws_s3.table_import_from_s3(text, text, text, aws_commons._s3_uri_1),"
-                                + " aws_commons.create_s3_uri(text, text, text) TO %I",
-                        schemaOwner));
-        try (PreparedStatement statement =
-                master.prepareStatement(
-                        """
-                        SELECT has_schema_privilege(role_name, 'aws_s3', 'USAGE')
-                            AND has_schema_privilege(role_name, 'aws_commons', 'USAGE')
-                            AND has_type_privilege(role_name, 'aws_commons._s3_uri_1', 'USAGE')
-                            AND has_function_privilege(role_name,
-                                'aws_s3.table_import_from_s3(text,text,text,text,text,text)', 'EXECUTE')
-                            AND has_function_privilege(role_name,
-                                'aws_s3.table_import_from_s3(text,text,text,aws_commons._s3_uri_1)', 'EXECUTE')
-                            AND has_function_privilege(role_name,
-                                'aws_commons.create_s3_uri(text,text,text)', 'EXECUTE')
-                        FROM (SELECT ?::name AS role_name) AS import_role
-                        """)) {
-            statement.setString(1, schemaOwner);
-            try (ResultSet rs = statement.executeQuery()) {
-                if (!rs.next() || !rs.getBoolean(1)) {
-                    throw new SQLException("Schema owner lacks S3 import privileges");
-                }
-            }
-        }
-    }
-
     private static boolean roleExists(Connection connection, String role) throws SQLException {
         try (PreparedStatement statement =
                 connection.prepareStatement("SELECT 1 FROM pg_roles WHERE rolname = ?")) {

@@ -17,6 +17,19 @@ The `source_bucket`, `bucket_names` and `bucket_arns` outputs identify the new
 bucket. `acquisition_prefixes` provides the environment's control and landing
 paths. The latter two bucket outputs retain the `landing` map key for consumers.
 
+## Inputs
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `aws_profile` | `string` | Required | Environment AWS profile; also selects the default KMS alias and logging account name. |
+| `environment` | `string` | Required | Environment name used in resource names, such as `cidev`. |
+| `aws_region` | `string` | `eu-west-2` | AWS region for the resources. |
+| `acquisition_root_prefix` | `string` | `""` | Optional namespace before `control/` and `landing/`, without leading or trailing slashes. |
+| `kms_key_id` | `string` | `null` | Existing customer-managed key ARN, ID or alias; `null` selects `alias/<aws_profile>/environment-services-kms`. |
+| `landing_retention_days` | `number` | `30` | Days before current Landing objects expire. |
+| `noncurrent_retention_days` | `number` | `30` | Days before noncurrent Landing object versions expire. |
+| `audit_retention_days` | `number` | `365` | Days before noncurrent Control object versions expire. |
+
 ## Bucket settings
 
 The bucket has versioning, Block Public Access, `BucketOwnerEnforced` ownership,
@@ -49,10 +62,27 @@ This group associates an `s3Import` IAM role with the existing
 and decrypt them with the selected bucket key; the key policy must allow this.
 Apply the Aurora group first.
 
-The Aurora group permits HTTPS egress to S3 and its bootstrap installs the
-`aws_s3` and `aws_commons` extensions. The database subnets still need a route
-to S3, and any endpoint policy must permit access to the bucket. Database grants
-and an actual import have not yet been verified.
+The Aurora group permits HTTPS egress to S3 and allows the `aws_s3` and
+`aws_commons` extensions. The database subnets still need a route to S3, and any
+endpoint policy must permit access to the bucket.
+
+Installing the extensions and granting the role that runs the FULL import are
+not automated here: they belong to the FULL database route (Supply Pipeline),
+which also decides the importing role. To verify the import in cidev, connect
+as the master user using the approved database access method, upload a small
+test object to `landing/`, then run:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE;
+CREATE TEMPORARY TABLE s3_import_check (line text);
+SELECT aws_s3.table_import_from_s3(
+    's3_import_check', '', '(format text)',
+    aws_commons.create_s3_uri('<source_bucket>', 'landing/<test object>', 'eu-west-2'));
+SELECT * FROM s3_import_check;
+```
+
+Retention periods require agreement before deployment; the defaults above are
+not an approval.
 
 ## Download and GuardDuty
 
@@ -109,6 +139,20 @@ destruction; coordinate any state transfer and scanning transition before applyi
 
 Apply with the `<env>-s3-plan` / `<env>-s3-apply` Concourse jobs after confirming
 the bucket name, key, logging destination and state transition.
+
+For an equivalent local plan, use approved AWS credentials and the existing
+environment's backend configuration; do not initialise a new state:
+
+```sh
+export AWS_PROFILE=development-eu-west-2
+terraform -chdir=terraform/groups/s3 init \
+  -backend-config=/path/to/existing-cidev-backend.hcl
+terraform -chdir=terraform/groups/s3 plan \
+  -var-file=profiles/development-eu-west-2/cidev/vars
+```
+
+The backend file is environment-specific and is not supplied by this group.
+Use the reviewed Concourse apply job for deployment.
 
 This is infrastructure preparation only. The profiles use an empty
 `acquisition_root_prefix` for the root-level `control/` and `landing/` layout

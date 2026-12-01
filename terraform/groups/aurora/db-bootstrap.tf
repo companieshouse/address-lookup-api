@@ -1,6 +1,5 @@
 # Prepares the database before the first Flyway run (ALS-90), as the master user:
 #   * CREATE EXTENSION IF NOT EXISTS postgis, so the V2026.001 baseline's own CREATE EXTENSION is a no-op
-#   * installs and verifies aws_s3 and its aws_commons dependency for S3 imports
 #   * creates (or updates) the schema-owner role: LOGIN, password from Vault, CONNECT and CREATE on the
 #     database and CREATE on schema public (flyway_schema_history). Not a superuser, not rds_superuser.
 #   * verifies: postgis installed, owner is not the master, the database has no application objects
@@ -54,7 +53,7 @@ module "db_bootstrap" {
 # credentials) is kept in state and in the db_bootstrap_result output.
 resource "aws_lambda_invocation" "db_bootstrap" {
   function_name = module.db_bootstrap.lambda_function_name
-  input         = jsonencode({ command = "bootstrap", enableS3Import = true })
+  input         = jsonencode({ command = "bootstrap" })
 
   triggers = {
     release_artifact      = var.db_bootstrap_release_artifact_key
@@ -62,13 +61,6 @@ resource "aws_lambda_invocation" "db_bootstrap" {
     schema_owner_username = local.schema_owner_username
     schema_owner_password = sha256(local.schema_owner_password)
     tls_settings          = jsonencode(local.cluster_parameter_group_settings)
-  }
-
-  lifecycle {
-    postcondition {
-      condition     = try(jsondecode(self.result).s3ImportReady, false) == true
-      error_message = "The bootstrap Lambda must install and verify the S3 import extensions. Deploy the updated Lambda release before applying."
-    }
   }
 
   depends_on = [

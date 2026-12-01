@@ -58,6 +58,7 @@ final class FullVersionExtraction {
   private static final String ORDER_SUMMARY = "ORDER_SUMMARY";
   private static final String ORDER_SUMMARY_SUFFIX = "_orderSummary.json";
   private static final String DOWNLOADS_PREFIX = "downloads/";
+  private static final String UNEXPECTED_FULL_INPUT = "Unexpected FULL input: ";
   private static final Set<String> MANIFEST_METADATA =
       Set.of("releaseId", "mode", "target", PREVIOUS, "dataPackageId", VERSION_ID);
   private final S3Client s3;
@@ -550,14 +551,15 @@ final class FullVersionExtraction {
 
     for (String key : store.keys(bucket, inputPrefix)) {
       String name = key.substring(inputPrefix.length());
-      if (name.endsWith(".csv") && !name.contains("/")) {
-        check(KeyLayout.parseLandingObject(key).isMainCsv(), "Unexpected FULL input: " + key);
-        continue;
+      boolean flatCsv = name.endsWith(".csv") && !name.contains("/");
+      if (flatCsv) {
+        check(KeyLayout.parseLandingObject(key).isMainCsv(), UNEXPECTED_FULL_INPUT + key);
       }
-      if (name.matches("([a-z][a-z0-9_]*)/\\1(?:_[a-z0-9_]+)?\\.csv")
+      if (flatCsv
+          || name.matches("([a-z][a-z0-9_]*)/\\1(?:_[a-z0-9_]+)?\\.csv")
           || name.matches("([a-z][a-z0-9_]*)/\\1_orderSummary\\.json")) continue;
 
-      check(!name.contains("/"), "Unexpected FULL input: " + key);
+      check(!name.contains("/"), UNEXPECTED_FULL_INPUT + key);
 
       String featureType;
       String type;
@@ -568,11 +570,11 @@ final class FullVersionExtraction {
         featureType = name.substring(0, name.length() - ".zip".length());
         type = "ZIP";
       } else {
-        throw new IllegalArgumentException("Unexpected FULL input: " + key);
+        throw new IllegalArgumentException(UNEXPECTED_FULL_INPUT + key);
       }
 
       extractionHeader(featureType);
-      check(requiredFiles.contains(key) && found.add(key), "Unexpected FULL input: " + key);
+      check(requiredFiles.contains(key) && found.add(key), UNEXPECTED_FULL_INPUT + key);
       files.add(new InputFile(key, store.version(bucket, key), featureType, type));
     }
 

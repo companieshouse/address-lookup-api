@@ -52,6 +52,11 @@ public final class FakeS3 {
     /** Version id returned by headObject; defaults to {@link #DEFAULT_VERSION}. */
     public final Map<String, String> versions = new HashMap<>();
 
+    /** Tagging set on multipart uploads, by object key once completed. */
+    public final Map<String, String> tagging = new HashMap<>();
+
+    private final Map<String, String> uploadTagging = new HashMap<>();
+
     /** Number of upcoming putObject calls to reject with 412, simulating a concurrent writer. */
     public int putConflicts;
 
@@ -137,6 +142,9 @@ public final class FakeS3 {
             CreateMultipartUploadRequest request) {
         String uploadId = "upload-" + (++uploadCounter);
         uploads.put(uploadId, new Upload(request.key()));
+        if (request.tagging() != null) {
+            uploadTagging.put(uploadId, request.tagging());
+        }
         return CreateMultipartUploadResponse.builder().uploadId(uploadId).build();
     }
 
@@ -149,6 +157,10 @@ public final class FakeS3 {
     private CompleteMultipartUploadResponse completeMultipartUpload(
             CompleteMultipartUploadRequest request) {
         Upload upload = uploads.remove(request.uploadId());
+        String objectTagging = uploadTagging.remove(request.uploadId());
+        if (objectTagging != null) {
+            tagging.put(upload.key, objectTagging);
+        }
         byte[] combined =
                 upload.parts.values().stream()
                         .reduce(

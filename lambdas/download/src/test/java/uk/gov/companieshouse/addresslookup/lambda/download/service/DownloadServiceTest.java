@@ -97,6 +97,7 @@ final class DownloadServiceTest {
         String expectedZipKey = "initial_full/12345/159159/downloads/" + DATASET + ".zip";
         verify(os).download(expectedUrl);
         assertEquals(List.of(expectedZipKey), s3.completedKeys);
+        assertEquals("retention=download", s3.tagging.get(expectedZipKey));
         var extractionInput = KeyLayout.parseLandingObject(s3.completedKeys.getFirst());
         assertEquals(KeyLayout.Feed.INITIAL_FULL, extractionInput.packageVersion().feed());
         assertEquals("12345", extractionInput.packageVersion().packageId());
@@ -459,7 +460,8 @@ final class DownloadServiceTest {
                                                 anyString(),
                                                 anyString(),
                                                 anyString(),
-                                                anyLong()))
+                                                anyLong(),
+                                                anyString()))
                                         .thenThrow(exceptionToThrow))) {
             var service = new DownloadService(s3.client(), os, properties());
 
@@ -521,7 +523,8 @@ final class DownloadServiceTest {
                                                 anyString(),
                                                 anyString(),
                                                 anyString(),
-                                                anyLong()))
+                                                anyLong(),
+                                                anyString()))
                                         .thenThrow(
                                                 new StreamingS3.ExistingObjectVerificationException(
                                                         testData.exception())))) {
@@ -622,7 +625,8 @@ final class DownloadServiceTest {
                                                 anyString(),
                                                 anyString(),
                                                 anyString(),
-                                                anyLong()))
+                                                anyLong(),
+                                                anyString()))
                                         .thenThrow(digestFailure))) {
             var service = new DownloadService(s3.client(), os, properties());
 

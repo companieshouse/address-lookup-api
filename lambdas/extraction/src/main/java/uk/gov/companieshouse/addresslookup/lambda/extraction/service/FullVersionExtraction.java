@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,6 +28,7 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.Acquisition
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.ExtractionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.storage.ReleaseStore;
 import uk.gov.companieshouse.addresslookup.lambda.shared.storage.StreamingS3;
+import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
 
@@ -55,6 +57,8 @@ final class FullVersionExtraction {
   private static final String ORDER_SUMMARY = "ORDER_SUMMARY";
   private static final String ORDER_SUMMARY_SUFFIX = "_orderSummary.json";
   private static final String DOWNLOADS_PREFIX = "downloads/";
+  private static final Set<String> MANIFEST_METADATA =
+      Set.of("releaseId", "mode", "target", "previous", "dataPackageId", VERSION_ID);
   private final S3Client s3;
   private final AcquisitionProperties acquisition;
   private final ExtractionProperties extraction;
@@ -88,8 +92,18 @@ final class FullVersionExtraction {
     check(!control.equals(landing), "Control and Landing prefixes must differ");
     check(packageId.equals(request.packageId()), "Unexpected FULL package");
 
-    String versionPrefix = landing + "full/" + packageId + "/" + request.versionId() + "/";
-    String bucket = acquisition.controlBucket();
+    var packageVersion = new KeyLayout.PackageVersion(
+            acquisition.feedForPackage(packageId),
+            packageId, request.versionId());
+    check(
+      switch (packageVersion.feed()) {
+        case KeyLayout.Feed.INITIAL_FULL, KeyLayout.Feed.MONTHLY_FULL -> true;
+        default -> false;
+    }, "FULL package must be INITIAL_FULL or MONTHLY_FULL feed");
+
+    String versionPrefix = KeyLayout.versionPrefix(packageVersion);
+
+    String bucket = acquisition.landingBucket();
     var store = new ReleaseStore(s3);
     JsonNode manifest = loadAndValidateManifest(store, bucket, versionPrefix, request);
     if (manifest == null) {
@@ -98,6 +112,9 @@ final class FullVersionExtraction {
 
     String stateKey = versionPrefix + "manifest/unpack_state.json";
     State state = loadOrInitaliseState(store, bucket, versionPrefix, stateKey, manifest);
+    if (state == null) {
+      return new ExtractionResult(IN_PROGRESS, "FULL", request.versionId(), null, null, List.of());
+    }
     return extractFiles(request, context, store, versionPrefix, stateKey, state);
   }
 
@@ -112,7 +129,7 @@ final class FullVersionExtraction {
           NoSuchAlgorithmException,
           StreamingS3.ChecksumMismatchException,
           StreamingS3.ExistingObjectVerificationException {
-    String bucket = acquisition.controlBucket();
+    String bucket = acquisition.landingBucket();
     List<InputFile> files = getFilesFromState(state.value(), versionPrefix);
     var entries = state.value().path(FILES);
 
@@ -374,10 +391,9 @@ final class FullVersionExtraction {
     if (manifest == null) return null;
     check(
         "FULL".equals(required(manifest, "mode"))
-            && request.packageId().equals(required(manifest, "packageId"))
+            && request.packageId().equals(required(manifest, "dataPackageId"))
             && request.versionId().equals(required(manifest, VERSION_ID))
-            && manifest.has("previous")
-            && manifest.get("previous").isNull(),
+            && (!manifest.has("previous") || manifest.get("previous").isNull()),
         "FULL version manifest does not match request");
 
     return manifest;
@@ -387,10 +403,12 @@ final class FullVersionExtraction {
       ReleaseStore store, String bucket, String versionPrefix, String stateKey, JsonNode manifest)
       throws IOException {
     String manifestSha = sha(manifest.toString().getBytes(StandardCharsets.UTF_8));
+    Set<String> requiredFiles = requiredDownloadKeys(manifest, versionPrefix);
     State state = readState(bucket, stateKey);
 
     if (state == null) {
-      List<InputFile> files = getDownloadFiles(store, bucket, versionPrefix);
+      List<InputFile> files = getDownloadFiles(store, bucket, versionPrefix, requiredFiles);
+      if (files == null) return null;
       var initial =
           JSON.createObjectNode().put("manifestSha256", manifestSha).put(STATE_COMPLETE, false);
       var entries = initial.putObject(FILES);
@@ -420,8 +438,36 @@ final class FullVersionExtraction {
         manifestSha.equals(required(state.value(), "manifestSha256")),
         "FULL unpack state does not match version manifest");
     check(state.value().path(STATE_COMPLETE).isBoolean(), "Invalid FULL completion flag");
+    JsonNode entries = state.value().path(FILES);
+    check(
+        entries.isObject()
+            && entries.properties().stream()
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toSet())
+                .equals(requiredFiles),
+        "FULL unpack state does not contain every manifest download");
 
     return state;
+  }
+
+  private static Set<String> requiredDownloadKeys(JsonNode manifest, String versionPrefix) {
+    var requiredFiles = new HashSet<String>();
+    for (var field : manifest.properties()) {
+      String dataset = field.getKey();
+      if (MANIFEST_METADATA.contains(dataset)) continue;
+      extractionHeader(dataset);
+      JsonNode file = field.getValue();
+      check(
+          file.isObject()
+              && file.path("summary").isObject()
+              && file.path("zip").isObject()
+              && (dataset + ".zip").equals(required(file.path("zip"), "fileName")),
+          "Invalid FULL manifest dataset: " + dataset);
+      requiredFiles.add(versionPrefix + DOWNLOADS_PREFIX + dataset + ".zip");
+      requiredFiles.add(versionPrefix + DOWNLOADS_PREFIX + dataset + ORDER_SUMMARY_SUFFIX);
+    }
+    check(!requiredFiles.isEmpty(), "FULL manifest has no datasets");
+    return requiredFiles;
   }
 
   private static List<InputFile> getFilesFromState(JsonNode state, String versionPrefix) {
@@ -488,8 +534,9 @@ final class FullVersionExtraction {
   private record InputFile(String key, String versionId, String featureType, String type) {}
 
   private static List<InputFile> getDownloadFiles(
-      ReleaseStore store, String bucket, String versionPrefix) {
+      ReleaseStore store, String bucket, String versionPrefix, Set<String> requiredFiles) {
     var files = new ArrayList<InputFile>();
+    var found = new HashSet<String>();
     String inputPrefix = versionPrefix + DOWNLOADS_PREFIX;
 
     for (String key : store.keys(bucket, inputPrefix)) {
@@ -512,11 +559,11 @@ final class FullVersionExtraction {
       }
 
       extractionHeader(featureType);
+      check(requiredFiles.contains(key) && found.add(key), "Unexpected FULL input: " + key);
       files.add(new InputFile(key, store.version(bucket, key), featureType, type));
     }
 
-    check(!files.isEmpty(), "FULL version has no input files");
-    return files;
+    return found.equals(requiredFiles) ? files : null;
   }
 
   private record State(ObjectNode value, String stateTag) {}

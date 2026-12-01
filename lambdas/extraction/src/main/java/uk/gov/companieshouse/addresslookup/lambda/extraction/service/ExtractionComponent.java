@@ -383,10 +383,11 @@ public final class ExtractionComponent {
                     session.bucket(),
                     outputKey,
                     session.max(),
-                    expected.versionId(),
-                    expected.sha256(),
-                    expected.bytes(),
-                    prior.previouslyRecovering(),
+                    new StreamingS3.Recovery(
+                        expected.versionId(),
+                        expected.sha256(),
+                        expected.bytes(),
+                        prior.previouslyRecovering()),
                     progress ->
                         logUploadProgress(name, "RECOVER", limited, session.context(), progress));
       } else if (prior.member() != null) {

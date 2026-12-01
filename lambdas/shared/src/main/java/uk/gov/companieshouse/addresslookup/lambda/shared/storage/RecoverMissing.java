@@ -42,6 +42,9 @@ final class RecoverMissing implements ExistingObjectPolicy {
     public void resolveEvidenceConflict(ObjectTarget target, String checksumKey,
                                         String evidence, S3Exception conflict)
             throws IOException {
+        var head = s3.headObject(HeadObjectRequest.builder()
+                .bucket(target.bucket()).key(checksumKey).build());
+        check(head.eTag() != null, "Checksum evidence has no ETag: " + checksumKey);
         var recorded = store.read(target.bucket(), checksumKey);
         check(recorded != null, "Missing checksum evidence during recovery: " + checksumKey);
         if (JSON.readTree(evidence).equals(recorded)) return;
@@ -51,9 +54,6 @@ final class RecoverMissing implements ExistingObjectPolicy {
                 && sha256.equals(recorded.path("sha256").asText())
                 && bytes == recorded.path("bytes").asLong(-1),
             "Existing checksum evidence changed during recovery: " + checksumKey);
-        var head = s3.headObject(HeadObjectRequest.builder()
-            .bucket(target.bucket()).key(checksumKey).build());
-        check(head.eTag() != null, "Checksum evidence has no ETag: " + checksumKey);
         s3.putObject(PutObjectRequest.builder().bucket(target.bucket()).key(checksumKey)
                 .ifMatch(head.eTag()).build(), RequestBody.fromString(evidence));
     }

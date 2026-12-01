@@ -139,15 +139,14 @@ public final class StreamingS3 {
         progress);
   }
 
+  public record Recovery(String previousVersion, String sha256, long bytes, boolean allowExisting) {}
+
   public Uploaded putRecoverMissingWithProgress(
       InputStream in,
       String bucket,
       String key,
       long limit,
-      String previousVersion,
-      String expectedSha256,
-      long expectedBytes,
-      boolean allowExisting,
+      Recovery recovery,
       ProgressListener progress)
       throws IOException,
           NoSuchAlgorithmException,
@@ -158,17 +157,17 @@ public final class StreamingS3 {
         in,
         target,
         limit,
-        ChecksumVerifier.none(),
         new RecoverMissing(
             s3,
             new ReleaseStore(s3),
-            previousVersion,
-            expectedSha256,
-            expectedBytes,
-            allowExisting),
+            recovery.previousVersion(),
+            recovery.sha256(),
+            recovery.bytes(),
+            recovery.allowExisting()),
         null,
         progress,
-        new RecoveryExpectation(expectedSha256, expectedBytes));
+        new UploadChecks(
+            ChecksumVerifier.none(), new RecoveryExpectation(recovery.sha256(), recovery.bytes())));
   }
 
   public Uploaded putIdempotent(
@@ -269,20 +268,22 @@ public final class StreamingS3 {
           NoSuchAlgorithmException,
           ChecksumMismatchException,
           ExistingObjectVerificationException {
-    return put(in, target, limit, verifier, policy, beforeCompletion, progress, null);
+    return put(
+        in, target, limit, policy, beforeCompletion, progress, new UploadChecks(verifier, null));
   }
 
   private record RecoveryExpectation(String sha256, long bytes) {}
+
+  private record UploadChecks(ChecksumVerifier supplier, RecoveryExpectation recovery) {}
 
   private Uploaded put(
       InputStream in,
       ObjectTarget target,
       long limit,
-      ChecksumVerifier verifier,
       ExistingObjectPolicy policy,
       BeforeCompletion beforeCompletion,
       ProgressListener progress,
-      RecoveryExpectation expectation)
+      UploadChecks checks)
       throws IOException,
           NoSuchAlgorithmException,
           ChecksumMismatchException,
@@ -294,14 +295,14 @@ public final class StreamingS3 {
     try {
       var streamed = uploadParts(in, target, uploadId, limit, progress);
 
-      if (expectation != null) {
+      if (checks.recovery() != null) {
         check(
-            expectation.bytes() == streamed.bytes()
-                && expectation.sha256().equals(streamed.sha256()),
+            checks.recovery().bytes() == streamed.bytes()
+                && checks.recovery().sha256().equals(streamed.sha256()),
             "Recovered ZIP member differs from recorded checksum: " + target.key());
       }
       // Complete the multipart upload only after proving the supplier checksum matches.
-      verifier.verify(streamed.md5());
+      checks.supplier().verify(streamed.md5());
       if (beforeCompletion != null) {
         beforeCompletion.run();
       }
@@ -363,11 +364,11 @@ public final class StreamingS3 {
   private StreamedParts uploadPartsConcurrent(
       InputStream in, ObjectTarget target, String uploadId, long limit, ProgressListener progress)
       throws IOException, NoSuchAlgorithmException {
-    var executor = Executors.newFixedThreadPool(PARALLEL_UPLOADS);
     var pending = new ArrayDeque<PendingPart>();
     var parts = new ArrayList<CompletedPart>();
     var md5 = md5ForIntegrity();
     var sha256 = MessageDigest.getInstance(SHA_256);
+    var executor = Executors.newFixedThreadPool(PARALLEL_UPLOADS);
     long total = 0;
     long readNanos = 0;
     long digestNanos = 0;
@@ -420,13 +421,17 @@ public final class StreamingS3 {
         pending.forEach(part -> part.future().cancel(true));
         executor.shutdownNow();
         try {
-          executor.awaitTermination(5, TimeUnit.SECONDS);
+          if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+            LOG.error("Multipart upload workers did not stop after cancellation", target.logFields());
+          }
         } catch (InterruptedException _) {
           Thread.currentThread().interrupt();
         }
       } else {
         executor.shutdown();
       }
+      // close() can wait indefinitely for an S3 request that ignores cancellation.
+      if (finished || executor.isTerminated()) executor.close();
     }
   }
 

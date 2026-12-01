@@ -44,7 +44,7 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.testsupport.TestContext
 import uk.gov.companieshouse.release.model.DatasetCatalog;
 
 final class FullVersionExtractionTest {
-  private static final String PREFIX = "landing/full/24833/150450/";
+  private static final String PREFIX = "initial_full/24833/150450/";
   private static final String DATASET = "add_isl_royalmailaddress";
   private static final String ZIP = PREFIX + "downloads/" + DATASET + ".zip";
   private static final String SUMMARY = PREFIX + "downloads/" + DATASET + "_orderSummary.json";
@@ -93,7 +93,7 @@ final class FullVersionExtractionTest {
             "landing-bucket",
             "events",
             "key",
-            "packages",
+            "24833=initial_full",
             1024 * 1024,
             null,
             null,
@@ -136,12 +136,17 @@ final class FullVersionExtractionTest {
       })
   void extractsBuiltAddressWithoutDatabaseImportMapping(String dataset) throws Exception {
     String key = PREFIX + "downloads/" + dataset + ".zip";
+    String summary = PREFIX + "downloads/" + dataset + "_orderSummary.json";
     fake.objects.remove(ZIP);
     fake.objects.remove(SUMMARY);
     fake.objects.put(
         key, zip(Map.of(dataset + ".csv", DatasetCatalog.extractionHeader(dataset) + "\n")));
+    fake.objects.put(summary, "{}".getBytes(StandardCharsets.UTF_8));
     fake.versions.put(key, "built-v1");
+    fake.versions.put(summary, "summary-v1");
     fake.scanStatus.put(key, "NO_THREATS_FOUND");
+    fake.scanStatus.put(summary, "NO_THREATS_FOUND");
+    fake.objects.put(MANIFEST, manifest(dataset));
     service = component(List.of(policy(dataset, 1024 * 1024)));
 
     assertEquals(ExtractionResult.Status.COMPLETE, service.extract(REQUEST, fullContext).status());
@@ -183,29 +188,11 @@ final class FullVersionExtractionTest {
   @Test
   void waitsForScanThenResumesBothFiles() throws Exception {
     var waiting = service.extract(REQUEST, TestContext.withRemainingMillis(900_000));
-    assertEquals(ExtractionResult.Status.IN_PROGRESS, waiting.status());
-    assertEquals(0, waiting.filesDone());
-    assertEquals(2, waiting.filesRemaining());
-    assertFalse(fake.objects.containsKey(CSV));
-    assertEquals("PENDING", state().path("files").path(ZIP).path("status").asText());
-    assertEquals("zip-v1", state().path("files").path(ZIP).path("versionId").asText());
-    assertEquals("summary-v1", state().path("files").path(SUMMARY).path("versionId").asText());
-    assertEquals(2, state().path("files").size());
+    assertWaitingForScan(waiting);
 
     fake.scanStatus.put(ZIP, "NO_THREATS_FOUND");
     var partial = service.extract(REQUEST, TestContext.withRemainingMillis(900_000));
-    assertEquals(ExtractionResult.Status.IN_PROGRESS, partial.status());
-    assertEquals(1, partial.filesDone());
-    assertEquals(1, partial.filesRemaining());
-    assertTrue(fake.objects.containsKey(CSV));
-    verify(s3, atLeastOnce())
-        .getObject(
-            argThat((GetObjectRequest request) ->
-                ZIP.equals(request.key())
-                    && "zip-v1".equals(request.versionId())
-                    && request.range() != null));
-    assertEquals("UNPACKED", state().path("files").path(ZIP).path("status").asText());
-    assertEquals("PENDING", state().path("files").path(SUMMARY).path("status").asText());
+    assertZipExtractedWhileSummaryPending(partial);
 
     fake.scanStatus.put(SUMMARY, "NO_THREATS_FOUND");
     fake.scanStatus.put(ZIP, "THREATS_FOUND");
@@ -234,6 +221,32 @@ final class FullVersionExtractionTest {
         .getObject(
             argThat((GetObjectRequest request) ->
                 request.key() != null && request.key().startsWith("control/")));
+  }
+
+  private void assertWaitingForScan(ExtractionResult waiting) throws Exception {
+    assertEquals(ExtractionResult.Status.IN_PROGRESS, waiting.status());
+    assertEquals(0, waiting.filesDone());
+    assertEquals(2, waiting.filesRemaining());
+    assertFalse(fake.objects.containsKey(CSV));
+    assertEquals("PENDING", state().path("files").path(ZIP).path("status").asText());
+    assertEquals("zip-v1", state().path("files").path(ZIP).path("versionId").asText());
+    assertEquals("summary-v1", state().path("files").path(SUMMARY).path("versionId").asText());
+    assertEquals(2, state().path("files").size());
+  }
+
+  private void assertZipExtractedWhileSummaryPending(ExtractionResult partial) throws Exception {
+    assertEquals(ExtractionResult.Status.IN_PROGRESS, partial.status());
+    assertEquals(1, partial.filesDone());
+    assertEquals(1, partial.filesRemaining());
+    assertTrue(fake.objects.containsKey(CSV));
+    verify(s3, atLeastOnce())
+        .getObject(
+            argThat((GetObjectRequest request) ->
+                ZIP.equals(request.key())
+                    && "zip-v1".equals(request.versionId())
+                    && request.range() != null));
+    assertEquals("UNPACKED", state().path("files").path(ZIP).path("status").asText());
+    assertEquals("PENDING", state().path("files").path(SUMMARY).path("status").asText());
   }
 
   @Test
@@ -361,6 +374,33 @@ final class FullVersionExtractionTest {
 
     var failure = assertThrows(S3Exception.class, () -> service.extract(REQUEST, fullContext));
     assertEquals(503, failure.statusCode());
+    assertCheckpointAfterAncillaryUploadFails(members, ancillary, failOnce);
+
+    assertEquals(ExtractionResult.Status.COMPLETE, service.extract(REQUEST, fullContext).status());
+    verify(s3, atLeastOnce())
+        .getObject(
+            argThat((GetObjectRequest request) ->
+                ZIP.equals(request.key())
+                    && "zip-v1".equals(request.versionId())
+                    && request.range() != null));
+    assertEquals(List.of(CSV, ancillary, OUTPUT_SUMMARY), fake.completedKeys);
+    assertEquals(4, fake.uploadCounter);
+    verify(s3, never()).getObject(argThat((GetObjectRequest request) -> CSV.equals(request.key())));
+    assertArrayEquals(
+        members.get(DATASET + ".csv").getBytes(StandardCharsets.UTF_8), fake.objects.get(CSV));
+    assertArrayEquals("a,b\n".getBytes(StandardCharsets.UTF_8), fake.objects.get(ancillary));
+    assertTrue(fake.uploads.isEmpty());
+    assertEquals("UNPACKED", state().path("files").path(ZIP).path("status").asText());
+    assertEquals(2, state().path("files").path(ZIP).path("outputKeys").size());
+    assertEquals(CSV, state().path("files").path(ZIP).path("outputKeys").get(0).asText());
+    assertEquals(ancillary, state().path("files").path(ZIP).path("outputKeys").get(1).asText());
+    assertEquals(
+        DATASET + "_rltenty.csv", state().path("files").path(ZIP).path("skipped").get(0).asText());
+    assertTrue(state().path("complete").asBoolean());
+  }
+
+  private void assertCheckpointAfterAncillaryUploadFails(
+      Map<String, String> members, String ancillary, AtomicBoolean failOnce) throws Exception {
     assertFalse(failOnce.get());
     assertArrayEquals(
         members.get(DATASET + ".csv").getBytes(StandardCharsets.UTF_8), fake.objects.get(CSV));
@@ -389,28 +429,6 @@ final class FullVersionExtractionTest {
             .path("action")
             .asText());
     assertFalse(state().path("complete").asBoolean());
-
-    assertEquals(ExtractionResult.Status.COMPLETE, service.extract(REQUEST, fullContext).status());
-    verify(s3, atLeastOnce())
-        .getObject(
-            argThat((GetObjectRequest request) ->
-                ZIP.equals(request.key())
-                    && "zip-v1".equals(request.versionId())
-                    && request.range() != null));
-    assertEquals(List.of(CSV, ancillary, OUTPUT_SUMMARY), fake.completedKeys);
-    assertEquals(4, fake.uploadCounter);
-    verify(s3, never()).getObject(argThat((GetObjectRequest request) -> CSV.equals(request.key())));
-    assertArrayEquals(
-        members.get(DATASET + ".csv").getBytes(StandardCharsets.UTF_8), fake.objects.get(CSV));
-    assertArrayEquals("a,b\n".getBytes(StandardCharsets.UTF_8), fake.objects.get(ancillary));
-    assertTrue(fake.uploads.isEmpty());
-    assertEquals("UNPACKED", state().path("files").path(ZIP).path("status").asText());
-    assertEquals(2, state().path("files").path(ZIP).path("outputKeys").size());
-    assertEquals(CSV, state().path("files").path(ZIP).path("outputKeys").get(0).asText());
-    assertEquals(ancillary, state().path("files").path(ZIP).path("outputKeys").get(1).asText());
-    assertEquals(
-        DATASET + "_rltenty.csv", state().path("files").path(ZIP).path("skipped").get(0).asText());
-    assertTrue(state().path("complete").asBoolean());
   }
 
   @Test
@@ -979,13 +997,98 @@ final class FullVersionExtractionTest {
   }
 
   @Test
-  void rejectsVersionWithNoS3InputFiles() {
+  void waitsWhenVersionHasNoS3InputFiles() throws Exception {
     fake.objects.remove(ZIP);
     fake.objects.remove(SUMMARY);
 
+    var waiting = service.extract(REQUEST, fullContext);
+    assertEquals(ExtractionResult.Status.IN_PROGRESS, waiting.status());
+    assertFalse(fake.objects.containsKey(STATE));
+  }
+
+  @Test
+  void waitsForZipWhenOnlyOrderSummaryHasArrived() throws Exception {
+    fake.objects.remove(ZIP);
+    fake.scanStatus.put(ZIP, "NO_THREATS_FOUND");
+    fake.scanStatus.put(SUMMARY, "NO_THREATS_FOUND");
+
+    var waiting = service.extract(REQUEST, fullContext);
+    assertEquals(ExtractionResult.Status.IN_PROGRESS, waiting.status());
+    assertNull(waiting.filesDone());
+    assertFalse(fake.objects.containsKey(STATE));
+
+    fake.objects.put(ZIP, zip(Map.of(DATASET + ".csv", header() + "\n")));
+    assertEquals(ExtractionResult.Status.COMPLETE, service.extract(REQUEST, fullContext).status());
+    assertTrue(fake.objects.containsKey(CSV));
+    assertTrue(state().path("complete").asBoolean());
+  }
+
+  @Test
+  void waitsForOrderSummaryWhenOnlyZipHasArrived() throws Exception {
+    fake.objects.remove(SUMMARY);
+    fake.scanStatus.put(ZIP, "NO_THREATS_FOUND");
+    fake.scanStatus.put(SUMMARY, "NO_THREATS_FOUND");
+
+    assertEquals(ExtractionResult.Status.IN_PROGRESS, service.extract(REQUEST, fullContext).status());
+    assertFalse(fake.objects.containsKey(STATE));
+
+    fake.objects.put(SUMMARY, "{}".getBytes(StandardCharsets.UTF_8));
+    assertEquals(ExtractionResult.Status.COMPLETE, service.extract(REQUEST, fullContext).status());
+    assertTrue(fake.objects.containsKey(OUTPUT_SUMMARY));
+  }
+
+  @Test
+  void waitsForEveryDatasetDeclaredInManifest() throws Exception {
+    String second = "add_gb_builtaddress";
+    String secondZip = PREFIX + "downloads/" + second + ".zip";
+    String secondSummary = PREFIX + "downloads/" + second + "_orderSummary.json";
+    fake.objects.put(MANIFEST, manifest(DATASET, second));
+    fake.scanStatus.put(ZIP, "NO_THREATS_FOUND");
+    fake.scanStatus.put(SUMMARY, "NO_THREATS_FOUND");
+    fake.scanStatus.put(secondZip, "NO_THREATS_FOUND");
+    fake.scanStatus.put(secondSummary, "NO_THREATS_FOUND");
+    service = component(List.of(policy(DATASET, 1024 * 1024), policy(second, 1024 * 1024)));
+
+    assertEquals(ExtractionResult.Status.IN_PROGRESS, service.extract(REQUEST, fullContext).status());
+    assertFalse(fake.objects.containsKey(STATE));
+
+    fake.objects.put(secondSummary, "{}".getBytes(StandardCharsets.UTF_8));
+    fake.versions.put(secondSummary, "second-summary-v1");
+    assertEquals(ExtractionResult.Status.IN_PROGRESS, service.extract(REQUEST, fullContext).status());
+    assertFalse(fake.objects.containsKey(STATE));
+
+    fake.objects.put(
+        secondZip, zip(Map.of(second + ".csv", DatasetCatalog.extractionHeader(second) + "\n")));
+    fake.versions.put(secondZip, "second-zip-v1");
+    var complete = service.extract(REQUEST, fullContext);
+    assertEquals(ExtractionResult.Status.COMPLETE, complete.status());
+    assertEquals(4, complete.filesDone());
+    assertEquals(0, complete.filesRemaining());
+    assertEquals(4, state().path("files").size());
+    assertTrue(fake.objects.containsKey(PREFIX + "downloads/" + second + "/" + second + ".csv"));
+  }
+
+  @Test
+  void rejectsPreviouslySavedStateMissingManifestDownloads() throws Exception {
+    fake.scanStatus.put(ZIP, "NO_THREATS_FOUND");
+    fake.scanStatus.put(SUMMARY, "NO_THREATS_FOUND");
+    assertEquals(ExtractionResult.Status.COMPLETE, service.extract(REQUEST, fullContext).status());
+    var incomplete = (com.fasterxml.jackson.databind.node.ObjectNode) state();
+    ((com.fasterxml.jackson.databind.node.ObjectNode) incomplete.path("files")).remove(SUMMARY);
+    fake.objects.put(STATE, RuntimeSupport.JSON.writeValueAsBytes(incomplete));
+
     var failure =
         assertThrows(IllegalArgumentException.class, () -> service.extract(REQUEST, fullContext));
-    assertEquals("FULL version has no input files", failure.getMessage());
+    assertEquals("FULL unpack state does not contain every manifest download", failure.getMessage());
+  }
+
+  @Test
+  void rejectsManifestWithoutDeclaredDatasets() {
+    fake.objects.put(MANIFEST, manifest(new String[0]));
+
+    var failure =
+        assertThrows(IllegalArgumentException.class, () -> service.extract(REQUEST, fullContext));
+    assertEquals("FULL manifest has no datasets", failure.getMessage());
     assertFalse(fake.objects.containsKey(STATE));
   }
 
@@ -1001,10 +1104,11 @@ final class FullVersionExtractionTest {
   @Test
   void rejectsMissingFullFeedConfiguration() {
     var extractor = new FullVersionExtraction(s3, null, null, service);
+    var request = FullExtractionRequest.parse(REQUEST);
     var failure =
         assertThrows(
             IllegalArgumentException.class,
-            () -> extractor.extract(FullExtractionRequest.parse(REQUEST), fullContext));
+            () -> extractor.extract(request, fullContext));
     assertEquals("Missing FULL feed configuration", failure.getMessage());
   }
 
@@ -1188,24 +1292,29 @@ final class FullVersionExtractionTest {
 
   @Test
   void rejectsInvalidEntryPolicies() {
+    var empty = List.<String>of();
+    var duplicateExtractOnly = List.of("_multires", "_multires");
+    var multires = List.of("_multires");
+    var duplicateSkip = List.of("_rltenty", "_rltenty");
+    var invalidSuffix = List.of("multires");
     assertThrows(
         IllegalArgumentException.class,
-        () -> policy(List.of("_multires", "_multires"), List.of(), 1024));
+        () -> policy(duplicateExtractOnly, empty, 1024));
     assertThrows(
         IllegalArgumentException.class,
-        () -> policy(List.of("_multires"), List.of("_multires"), 1024));
+        () -> policy(multires, multires, 1024));
     assertThrows(
         IllegalArgumentException.class,
-        () -> policy(List.of("_multires"), List.of("_rltenty", "_rltenty"), 1024));
+        () -> policy(multires, duplicateSkip, 1024));
     assertThrows(
-        IllegalArgumentException.class, () -> policy(List.of("multires"), List.of(), 1024));
+        IllegalArgumentException.class, () -> policy(invalidSuffix, empty, 1024));
     assertEquals(
         List.of(),
         new ExtractionProperties.DatasetPolicy(DATASET, null, List.of(), 1024, 99, 100, 20)
             .extractOnly());
     assertThrows(
         IllegalArgumentException.class,
-        () -> new ExtractionProperties.DatasetPolicy(DATASET, List.of(), null, 1024, 99, 100, 20));
+        () -> new ExtractionProperties.DatasetPolicy(DATASET, empty, null, 1024, 99, 100, 20));
   }
 
   private JsonNode state() throws Exception {
@@ -1235,10 +1344,22 @@ final class FullVersionExtractionTest {
   }
 
   private byte[] manifest() {
-    return """
-    {"mode":"FULL","packageId":"24833","versionId":"150450","previous":null}
-    """
-        .getBytes(StandardCharsets.UTF_8);
+    return manifest(DATASET);
+  }
+
+  private byte[] manifest(String... datasets) {
+    var document =
+        RuntimeSupport.JSON.createObjectNode()
+            .put("mode", "FULL")
+            .put("dataPackageId", "24833")
+            .put("versionId", "150450")
+            .putNull("previous");
+    for (String dataset : datasets) {
+      var file = document.putObject(dataset);
+      file.putObject("zip").put("fileName", dataset + ".zip");
+      file.putObject("summary");
+    }
+    return document.toString().getBytes(StandardCharsets.UTF_8);
   }
 
   private static byte[] zip(Map<String, String> members) throws Exception {

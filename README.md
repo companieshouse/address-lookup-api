@@ -273,7 +273,9 @@ when its supplier MD5 and current S3 version match the stored checksum evidence;
 missing or stale artefacts are overwritten at the deterministic key.
 FULL ZIP extraction uploads only the primary `<dataset>.csv`; recognised ancillary CSV
 members are skipped without inflating them. The separate `orderSummary.json` files
-are still copied. Existing in-progress FULL versions with ancillary member checkpoints
+are still copied. Extraction waits until the ZIP and order summary for every dataset
+declared in the completion manifest are present before initialising unpack state.
+Existing in-progress FULL versions with ancillary member checkpoints
 must finish under the old policy before switching to this one; completed outputs are
 not removed automatically.
 

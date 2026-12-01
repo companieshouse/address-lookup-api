@@ -324,8 +324,11 @@ final class StreamingS3Test {
         .when(s3)
         .uploadPart(any(Consumer.class), any(RequestBody.class));
 
-    var worker = Executors.newSingleThreadExecutor();
-    try {
+    try (var worker = Executors.newSingleThreadExecutor();
+        var _ = (AutoCloseable) () -> {
+          release.countDown();
+          worker.shutdownNow();
+        }) {
       var progress = new ArrayList<StreamingS3.PartProgress>();
       var future =
           worker.submit(() ->
@@ -353,9 +356,6 @@ final class StreamingS3Test {
           request.build().multipartUpload().parts().stream()
               .map(software.amazon.awssdk.services.s3.model.CompletedPart::eTag)
               .toList());
-    } finally {
-      release.countDown();
-      worker.shutdownNow();
     }
   }
 

@@ -60,32 +60,7 @@ final class S3ZipChannel implements SeekableByteChannel {
     int total = 0;
     while (dst.hasRemaining() && position < size) {
       if (bufferStart < 0 || position < bufferStart || position >= bufferStart + buffer.length) {
-        int length =
-            (int)
-                Math.min(
-                    size - position,
-                    readAheadEnd < 0
-                        ? dst.remaining()
-                        : Math.min(BUFFER_BYTES, readAheadEnd - position));
-        if (length <= 0) throw new EOFException("ZIP member read exceeded compressed size");
-        long end = position + length - 1;
-        var request =
-            GetObjectRequest.builder()
-                .bucket(bucket)
-                .key(key)
-                .versionId(version)
-                .range("bytes=" + position + "-" + end)
-                .build();
-        try (var input = s3.getObject(request)) {
-          String expectedRange = "bytes " + position + "-" + end + "/" + size;
-          if (!expectedRange.equals(input.response().contentRange())
-              || !version.equals(input.response().versionId())) {
-            throw new IOException("S3 did not return the pinned ZIP byte range");
-          }
-          buffer = input.readNBytes(length);
-        }
-        if (buffer.length != length) throw new EOFException("Truncated S3 ZIP byte range");
-        bufferStart = position;
+        loadBuffer(dst.remaining());
       }
       int offset = (int) (position - bufferStart);
       int count = Math.min(dst.remaining(), buffer.length - offset);
@@ -94,6 +69,33 @@ final class S3ZipChannel implements SeekableByteChannel {
       total += count;
     }
     return total;
+  }
+
+  private void loadBuffer(int requested) throws IOException {
+    int length =
+        (int)
+            Math.min(
+                size - position,
+                readAheadEnd < 0 ? requested : Math.min(BUFFER_BYTES, readAheadEnd - position));
+    if (length <= 0) throw new EOFException("ZIP member read exceeded compressed size");
+    long end = position + length - 1;
+    var request =
+        GetObjectRequest.builder()
+            .bucket(bucket)
+            .key(key)
+            .versionId(version)
+            .range("bytes=" + position + "-" + end)
+            .build();
+    try (var input = s3.getObject(request)) {
+      String expectedRange = "bytes " + position + "-" + end + "/" + size;
+      if (!expectedRange.equals(input.response().contentRange())
+          || !version.equals(input.response().versionId())) {
+        throw new IOException("S3 did not return the pinned ZIP byte range");
+      }
+      buffer = input.readNBytes(length);
+    }
+    if (buffer.length != length) throw new EOFException("Truncated S3 ZIP byte range");
+    bufferStart = position;
   }
 
   @Override

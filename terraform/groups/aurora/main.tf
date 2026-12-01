@@ -32,6 +32,8 @@ module "aurora_postgres" {
 
   cluster_parameter_group_settings = local.cluster_parameter_group_settings
 
+  deletion_protection = var.deletion_protection
+
   subnet_ids = data.aws_subnets.data.ids
   instances  = var.instances
 

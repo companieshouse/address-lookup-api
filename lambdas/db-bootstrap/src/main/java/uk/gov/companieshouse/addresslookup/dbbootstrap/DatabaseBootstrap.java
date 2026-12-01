@@ -8,6 +8,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Prepares the database before the first Flyway run, connected as the master user. Idempotent:
@@ -18,6 +19,8 @@ import java.util.Arrays;
 public final class DatabaseBootstrap {
 
     static final String UPLOAD_ROLE = "als_upload";
+
+    private static final List<String> AWS_S3_SCHEMAS = List.of("aws_commons", "aws_s3");
 
     private DatabaseBootstrap() {}
 
@@ -69,8 +72,40 @@ public final class DatabaseBootstrap {
             execute(
                     master,
                     quoted(master, "GRANT USAGE, CREATE ON SCHEMA public TO %I", owner.username()));
+
+            // FULL import_version reads Landing with aws_s3, which needs rds_superuser to install.
+            // Only Aurora has it, so local PostgreSQL skips this.
+            if (extensionAvailable(master, "aws_s3")) {
+                execute(master, "CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE");
+                for (String schema : AWS_S3_SCHEMAS) {
+                    execute(
+                            master,
+                            quoted(
+                                    master,
+                                    "GRANT USAGE ON SCHEMA " + schema + " TO %I",
+                                    owner.username()));
+                    execute(
+                            master,
+                            quoted(
+                                    master,
+                                    "GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA " + schema + " TO %I",
+                                    owner.username()));
+                }
+            }
         } finally {
             master.setAutoCommit(autoCommit);
+        }
+    }
+
+    private static boolean extensionAvailable(Connection connection, String extension)
+            throws SQLException {
+        try (PreparedStatement statement =
+                connection.prepareStatement(
+                        "SELECT 1 FROM pg_available_extensions WHERE name = ?")) {
+            statement.setString(1, extension);
+            try (ResultSet rs = statement.executeQuery()) {
+                return rs.next();
+            }
         }
     }
 

@@ -9,7 +9,7 @@ migration Lambdas read from Parameter Store.
 | What | Details |
 |------|---------|
 | Aurora cluster | `<env>-address-rds`, database `addressdb`, terraform-modules `aws/aurora`. |
-| S3 import | `rds.allowed_extensions` permits `aws_s3` and `aws_commons`; Aurora security-group egress on TCP 443 to the regional AWS-managed S3 prefix list. Confirm a route to S3 exists from the database subnets and any endpoint policy permits the acquisition bucket. The `s3Import` role is associated by `terraform/groups/s3`. The bootstrap does not install `aws_s3` or grant import privileges; that belongs to the FULL database route. |
+| S3 import | `rds.allowed_extensions` permits `aws_s3` and `aws_commons`; Aurora security-group egress on TCP 443 to the regional AWS-managed S3 prefix list. Confirm a route to S3 exists from the database subnets and any endpoint policy permits the acquisition bucket. The `s3Import` role is associated by `terraform/groups/s3`. The bootstrap installs `aws_s3` (with `aws_commons`) and lets the schema owner run it. |
 | TLS | Cluster parameter group: `rds.force_ssl=1`, `ssl_min_protocol_version=TLSv1.3` (the agreed post-quantum readiness step). Both the master and schema-owner jdbcUrls use `sslmode=require`: always encrypted, with no CA file in the repo or the Lambda zips. The cluster refuses non-TLS and pre-1.3 connections. |
 | Credentials | SecureStrings `/address-lookup/<env>/db/master` and `/address-lookup/<env>/db/schema-owner` = `{"username","password","jdbcUrl"}` (writer endpoint), written from Vault by `module.credentials` and encrypted with `alias/<aws_profile>/environment-services-kms`. |
 | SSM endpoint | Interface endpoint `address-lookup-<env>-ssm` (private DNS off) and its security group `address-lookup-<env>-ssm-endpoint`. Its policy lets the bootstrap Lambda read both parameters and the db-migrate Lambda's role read only the schema owner's. `terraform/groups/db-migrate` looks both up by Name tag. |
@@ -27,7 +27,10 @@ Connected as the master user (the only code that uses it):
    (to create the six schemas) and `USAGE, CREATE` on schema `public` (PostgreSQL 15+ no longer grants
    that to everyone; Flyway keeps `flyway_schema_history` there unless told otherwise). Not a superuser,
    not in `rds_superuser`, not the master user.
-3. Verifies, and fails the invocation if anything is wrong:
+3. On Aurora (where `aws_s3` is available), `CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE`, which also
+   installs `aws_commons`, then grants the schema owner `USAGE` on both schemas and `EXECUTE` on all their
+   functions, so it can run the FULL import. Local PostgreSQL skips this step.
+4. Verifies, and fails the invocation if anything is wrong:
    * `postgis` is in `pg_extension`
    * the owner exists, can log in, isn't a superuser or in `rds_superuser`, isn't the master user, and has the grants above
    * the database is **EMPTY** (no schemas or relations except PostGIS's own) or **MIGRATED**

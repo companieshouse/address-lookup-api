@@ -55,12 +55,10 @@ read object tags.
 
 ### Prerequisites and operating notes
 
-- **Aurora only:** `aws_s3` and `aws_commons` must exist (V2026.010 only tries to create them and
-  logs a warning when the migration role may not; the schema owner is deliberately not in
-  `rds_superuser`, so create them as the master user, as `db-bootstrap` does for `postgis`, and grant
-  the loader role USAGE on schema `aws_s3` and EXECUTE on its functions), the cluster needs an
-  `s3Import` IAM role with read on the Landing bucket, and that role needs `kms:Decrypt` on the
-  bucket key. None of this is in the Terraform in this repository yet.
+- **Aurora only:** `aws_s3` and `aws_commons` must exist. `db-bootstrap` installs them as the master
+  user and grants the schema owner `USAGE` on both schemas and `EXECUTE` on their functions
+  (V2026.010 only tries, because the schema owner is not in `rds_superuser`). The cluster needs the
+  `s3Import` role from `terraform/groups/s3`, with read on Landing and `kms:Decrypt` on the bucket key.
 - **Run as a role that is a member of the table owner role** (for example the schema-owner role).
   `promote` gives the staging tables the active tables' owner and privileges (including grant options)
   and fails if it cannot, so the API's view keeps working.

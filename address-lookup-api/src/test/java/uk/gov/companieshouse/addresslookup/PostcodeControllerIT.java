@@ -40,6 +40,7 @@ class PostcodeControllerIT extends AddressTestBaseIT {
                 .andExpect(jsonPath("$.country").value("GB-ENG"));
     }
 
+
     /** Verifies each approved regional fixture through the legacy single-address endpoint. */
     @ParameterizedTest
     @MethodSource("uk.gov.companieshouse.addresslookup.BorderPostcodeFixtures#postcodeCases")
@@ -98,7 +99,9 @@ class PostcodeControllerIT extends AddressTestBaseIT {
                 .perform(
                         get("/postcode/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(header().doesNotExist("Content-Type"))
+                .andExpect(content().string(""));
     }
 
     @ParameterizedTest
@@ -108,7 +111,9 @@ class PostcodeControllerIT extends AddressTestBaseIT {
                 .perform(
                         get("/postcode/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(header().doesNotExist("Content-Type"))
+                .andExpect(content().string(""));
     }
 
     @Test

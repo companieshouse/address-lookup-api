@@ -98,7 +98,7 @@ no change reloads nothing; a missing CSV is skipped and logged. The seed classes
 `address-lookup-api/src/local/java` and are compiled as test sources, so the
 production jar and image contain no seed code, local SQL or CSV. Only
 `-Plocal-seed` (used by `scripts/local-services.sh`) builds them into a local
-jar and gives `postgresql` and `structured-logging` compile scope. A full load is about 33 million rows and takes
+jar and gives `postgresql` compile scope. A full load is about 33 million rows and takes
 about 12 minutes. It needs `OS_API_KEY` (environment or `../.env`) and the
 script checks free disk space first (override with `MIN_FREE_KB`); allow at
 least 60 GB, including the Docker volume for staging table, tables and indexes.

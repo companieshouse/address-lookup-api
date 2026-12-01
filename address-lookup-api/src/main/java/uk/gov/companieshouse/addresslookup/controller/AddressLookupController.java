@@ -70,6 +70,19 @@ public class AddressLookupController {
                 .body("404 page not found\n");
     }
 
+    /**
+     * Answers the legacy health check in the same way as legacy.
+     *
+     * <p>It always returns 200 with an empty body and does not check the database. The Actuator
+     * health check at /address-lookup-api/healthcheck still reports the database status.
+     *
+     * @return 200 with no body
+     */
+    @GetMapping("/healthcheck")
+    public ResponseEntity<Void> healthcheck() {
+        return ResponseEntity.ok().build();
+    }
+
     // Stored postcodes are matched in compact form only, so spaced input never matches.
     private static boolean containsWhitespace(String postcode) {
         return postcode.chars().anyMatch(Character::isWhitespace);

@@ -2,7 +2,7 @@
 # ---------------- MANDATORY VARIABLES ----------------
 variable "aws_profile" {
   type        = string
-  description = "The AWS profile name; used as a prefix for Vault secrets"
+  description = "The AWS profile name; selects the default KMS key alias and the access-log account"
 }
 
 variable "environment" {

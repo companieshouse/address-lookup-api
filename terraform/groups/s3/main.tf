@@ -18,7 +18,7 @@ provider "aws" {
 
 resource "aws_s3_bucket" "acquisition" {
   bucket = "${local.bucket_prefix}-acquisition"
-  tags   = merge(module.iac_tags.tags, module.owner_tags.tags, { Purpose = "landing" })
+  tags   = merge(module.iac_tags.tags, module.owner_tags.tags, { Purpose = "acquisition" })
 
   lifecycle {
     prevent_destroy = true
@@ -66,6 +66,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "acquisition" {
       sse_algorithm     = "aws:kms"
       kms_master_key_id = data.aws_kms_key.acquisition.arn
     }
+
+    bucket_key_enabled = true
   }
 }
 
@@ -80,11 +82,14 @@ resource "aws_s3_bucket_lifecycle_configuration" "acquisition" {
   bucket = aws_s3_bucket.acquisition.id
 
   rule {
-    id     = "expire-landing-objects"
+    id     = "expire-landing-downloads"
     status = "Enabled"
 
     filter {
-      prefix = local.landing_prefix
+      and {
+        prefix = local.landing_prefix
+        tags   = { retention = "download" }
+      }
     }
 
     expiration {

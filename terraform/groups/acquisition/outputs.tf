@@ -34,8 +34,3 @@ output "cursor_prefix" {
   description = "The cursors' prefix in Control; each function may write only its own cursor objects under it"
   value       = local.cursor_prefix
 }
-
-output "os_api_key_parameter_name" {
-  description = "The SecureString holding the OS Data Hub API key"
-  value       = local.os_api_key_parameter_name
-}

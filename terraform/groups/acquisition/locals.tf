@@ -19,12 +19,11 @@ locals {
   alarm_topic_name = coalesce(var.alarm_topic_name, "${local.stack_name}-${var.environment}-cloudwatch-alarms-notify-topic")
 
   # ---------------- Bucket layout (terraform/groups/s3) ----------------
-  bucket_name    = "address-lookup-${var.environment}-${local.account_id}-landing"
+  bucket_name    = "address-lookup-${var.environment}-acquisition"
   bucket_arn     = data.aws_s3_bucket.acquisition.arn
   kms_key_id     = coalesce(var.bucket_kms_key_id, "alias/${var.aws_profile}/environment-services-kms")
-  prefix_root    = var.acquisition_root_prefix == "" ? "" : "${var.acquisition_root_prefix}/"
-  control_prefix = "${local.prefix_root}control/"
-  landing_prefix = "${local.prefix_root}landing/"
+  control_prefix = "control/"
+  landing_prefix = "landing/"
 
   # ---------------- Functions ----------------
   # Names are <function_name>-<environment>, as terraform-modules aws/lambda
@@ -77,9 +76,7 @@ locals {
       memory_size       = var.download_memory_size
       timeout           = var.download_timeout_seconds
       ephemeral_storage = 512
-      env_vars = merge(local.common_env_vars.download, {
-        OS_API_KEY_PARAMETER = local.os_api_key_parameter_name
-      })
+      env_vars          = local.common_env_vars.download
     }
     extraction = {
       handler           = var.extraction_handler
@@ -93,10 +90,7 @@ locals {
 
   # ---------------- Parameters ----------------
   # aws/parameter-store names each parameter /<name_prefix>/<key>.
-  parameter_arn_prefix      = "arn:aws:ssm:${var.aws_region}:${local.account_id}:parameter"
-  acquisition_param_prefix  = "address-lookup/${var.environment}/acquisition"
-  os_api_key_parameter_name = "/${local.acquisition_param_prefix}/os-api-key"
-  os_api_key_parameter_arn  = "${local.parameter_arn_prefix}${local.os_api_key_parameter_name}"
+  parameter_arn_prefix = "arn:aws:ssm:${var.aws_region}:${local.account_id}:parameter"
 
   # Written by terraform/groups/aurora from Vault, as {"username","password","jdbcUrl"}.
   upload_credentials_parameter_name = "/address-lookup/${var.environment}/db/upload"

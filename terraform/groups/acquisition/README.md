@@ -6,7 +6,7 @@ functions are added by the tickets that need them.
 
 | Function | Network | Concurrency | Memory / timeout | Reads | Writes |
 |---|---|---|---|---|---|
-| `address-lookup-ngd-download-<env>` | No VPC (egress to `api.os.uk`) | Reserved 1 | 10240 MB / 900 s | Its cursor, landing feeds, OS API key parameter | Its cursor, landing feeds (multipart) |
+| `address-lookup-ngd-download-<env>` | No VPC (egress to `api.os.uk`) | Reserved 1 | 10240 MB / 900 s | Its cursor, landing feeds | Its cursor, landing feeds (multipart) |
 | `address-lookup-ngd-extraction-<env>` | No VPC | Reserved 1 | 10240 MB, 10240 MB `/tmp` / 900 s | Its cursor, landing feeds and their tags | Its cursor, landing feeds (unpacked CSVs, receipts) |
 | `address-lookup-ngd-upload-<env>` | Aurora data subnets | Reserved 1 (`upload_reserved_concurrency`) | 4096 MB / 900 s | Its cursor, `daily_cou` feed and its tags, upload DB credentials | Its cursor, `daily_cou` receipts, PostgreSQL (direct, no RDS Proxy) |
 
@@ -24,11 +24,11 @@ Environment variables:
 
 | Variable | Functions | Value |
 |---|---|---|
-| `CONTROL_BUCKET`, `LANDING_BUCKET` | all | `address-lookup-<env>-<account id>-landing` (one bucket, ALS-139) |
-| `CONTROL_PREFIX` | all | `address-lookup/<env>/control/` |
-| `LANDING_PREFIX` | all | `address-lookup/<env>/landing/` |
+| `CONTROL_BUCKET`, `LANDING_BUCKET` | all | `address-lookup-<env>-acquisition` (one bucket, `terraform/groups/s3`) |
+| `CONTROL_PREFIX` | all | `control/` |
+| `LANDING_PREFIX` | all | `landing/` |
 | `CURSOR_PREFIX` | all | `<CONTROL_PREFIX>cursors/` |
-| `OS_API_KEY_PARAMETER` | download | `/address-lookup/<env>/acquisition/os-api-key` (SecureString) |
+| `OS_API_KEY` | download | The OS Data Hub API key, from Vault `os_api_key` |
 | `DB_CREDENTIALS_PARAMETER` | upload | `/address-lookup/<env>/db/upload` (SecureString `{"username","password","jdbcUrl"}`) |
 | `AWS_ENDPOINT_URL_SSM` | upload | The aurora group's SSM endpoint (private DNS is off) |
 
@@ -49,10 +49,11 @@ IAM limits each function to:
 
 The code must:
 
-* prepend `CONTROL_PREFIX` / `LANDING_PREFIX` to its keys. ALS-139 makes one bucket,
-  so `CONTROL_BUCKET` and `LANDING_BUCKET` are the same name.
-* read the OS API key from the SecureString named by `OS_API_KEY_PARAMETER` (Vault →
-  Parameter Store, like db-migrate's credentials), not from an `OS_API_KEY` variable.
+* prepend `CONTROL_PREFIX` / `LANDING_PREFIX` to its keys. `terraform/groups/s3` makes one
+  bucket, so `CONTROL_BUCKET` and `LANDING_BUCKET` are the same name.
+
+`OS_API_KEY` is set from Vault straight into the environment, as other CH Lambdas do
+(for example `companieshouse/acsp-aml-ingestion-terraform` `API_KEY`).
 
 ## Deviations from the design
 

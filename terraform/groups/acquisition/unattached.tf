@@ -59,7 +59,8 @@ resource "aws_lambda_function" "unattached" {
   reserved_concurrent_executions = 1
 
   environment {
-    variables = each.value.env_vars
+    # The OS key is added here, not in local.unattached: for_each cannot take Vault's sensitive values.
+    variables = merge(each.value.env_vars, each.key == "download" ? { OS_API_KEY = local.acquisition_secrets["os_api_key"] } : {})
   }
 
   logging_config {

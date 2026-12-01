@@ -30,16 +30,6 @@ variable "upload_artifact_key" {
   description = "Key of the Upload Lambda code (address-lookup-api/address-lookup-ngd-upload-<version>.zip) in the release bucket"
 }
 
-variable "acquisition_root_prefix" {
-  type        = string
-  description = "Namespace before control/ and landing/ in the acquisition bucket; must match terraform/groups/s3. No leading or trailing slash"
-
-  validation {
-    condition     = var.acquisition_root_prefix == "" || can(regex("^[a-zA-Z0-9._-]+(/[a-zA-Z0-9._-]+)*$", var.acquisition_root_prefix))
-    error_message = "Use an empty prefix or slash-separated literal path segments without leading or trailing slashes."
-  }
-}
-
 # ---------------- OPTIONAL VARIABLES ----------------
 variable "aws_region" {
   type        = string

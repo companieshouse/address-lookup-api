@@ -94,18 +94,18 @@ data "aws_iam_policy_document" "acquisition" {
   }
 
   dynamic "statement" {
-    for_each = contains(["download", "upload"], each.key) ? [each.key] : []
+    for_each = each.key == "upload" ? [each.key] : []
 
     content {
       sid       = "ReadOwnParameter"
       effect    = "Allow"
       actions   = ["ssm:GetParameter"]
-      resources = [each.key == "download" ? local.os_api_key_parameter_arn : local.upload_credentials_parameter_arn]
+      resources = [local.upload_credentials_parameter_arn]
     }
   }
 
   dynamic "statement" {
-    for_each = contains(["download", "upload"], each.key) ? [each.key] : []
+    for_each = each.key == "upload" ? [each.key] : []
 
     content {
       sid       = "DecryptOwnParameter"

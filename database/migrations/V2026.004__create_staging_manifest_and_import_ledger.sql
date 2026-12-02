@@ -1,7 +1,10 @@
--- Jira: ALS-143
+-- Jira: ALS-188
 -- Purpose: Create the staging manifest and import ledger.
 -- Author/team: Address Lookup Service
--- Date: 2026-11-17
+-- Date: 2026-12-01
+-- The Upload Lambda records each release's manifest and the files it has loaded; the completeness
+-- check in V2026.005 compares the two. There are no per-dataset staging tables: loads go straight
+-- into the active os_data tables.
 CREATE TABLE os_stage.data_package_manifest (
     release_id text NOT NULL,
     mode text NOT NULL CHECK (mode IN ('FULL', 'COU')),

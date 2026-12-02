@@ -31,11 +31,11 @@ six; deploy those Lambdas before or with V2026.018.
 | `add_isl_builtaddress`, `add_isl_prebuildaddress` | 3.0 | `<dataset>` | 4258 (easting/northing nullable) |
 
 The schema 3.0 tables follow the OS DDL (`OrdnanceSurvey/osngd-resources`) column for column plus
-`release_id`, with primary key `uprn`. Their `_altadd`, `_rltenty` and `_otrclass` sub-tables are
-extract-only and are not created. Each has a `os_stage` and `os_stage_full` staging table, a primary key
-and a postcode index in `os_control.index_definition` (the index list is to be agreed in review), and
-`als_upload` INSERT/SELECT on its `os_stage` table. They are not in the `address_lookup` view and have no
-local seed data.
+`release_id`, with primary key `uprn`. Their `_altadd`, `_rltenty` and `_otrclass` ZIP members are
+skipped; no sub-tables are created. Each main dataset has an `os_stage` and `os_stage_full`
+staging table, a primary key and a postcode index in `os_control.index_definition` (the index
+list is to be agreed in review), and `als_upload` INSERT/SELECT on its `os_stage` table. They are
+not in the `address_lookup` view and have no local seed data.
 
 ## FULL load procedures
 
@@ -52,6 +52,13 @@ Pass `manifest_key` and `csv_prefix` when the Supply Pipeline wrote different ke
 `acquisitions/<target>/<releaseId>.json` and `Scanned/<releaseId>/`). The Supply Pipeline must check
 that the manifest and every CSV are tagged `NO_THREATS_FOUND` before step 1, because `aws_s3` cannot
 read object tags.
+
+The FULL extractor writes primary CSVs as
+`<feed>/<data_package>/<version_id>/downloads/<dataset>.csv` (`<feed>` is `initial_full` or
+`monthly_full`). To import them directly with V2026.018, pass
+`<feed>/<data_package>/<version_id>/manifest/data_package_manifest.json` as `manifest_key` and
+`<feed>/<data_package>/<version_id>/downloads/` as `csv_prefix`. Extracted order summaries and
+optional side files remain under `downloads/<dataset>/`; only primary CSVs are imported.
 
 ### Prerequisites and operating notes
 

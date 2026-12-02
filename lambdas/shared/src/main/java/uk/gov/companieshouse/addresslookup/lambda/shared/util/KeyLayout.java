@@ -22,6 +22,7 @@ public class KeyLayout {
                     "manifest/data_package_manifest\\.json|manifest/unpack_state\\.json|"
                             + "downloads/([a-z0-9_]+)\\.zip|"
                             + "downloads/([a-z0-9_]+)_orderSummary\\.json|"
+                            + "downloads/([a-z0-9_]+)\\.csv|"
                             + "downloads/([a-z0-9_]+)/([^/]+)");
 
     private KeyLayout() {}
@@ -131,6 +132,10 @@ public class KeyLayout {
 
     public static String extractedCsvKey(PackageVersion version, Dataset dataset, String fileName) {
         requireCsvName(fileName);
+        if (version.feed() != Feed.DAILY_COU
+                && (dataset.datasetName() + ".csv").equals(fileName)) {
+            return versionPrefix(version) + DOWNLOADS_PREFIX + fileName;
+        }
         return versionPrefix(version) + DOWNLOADS_PREFIX + dataset.datasetName() + "/" + fileName;
     }
 
@@ -160,9 +165,16 @@ public class KeyLayout {
             return new LandingObject(
                     version, Dataset.named(match.group(2)), LandingFileType.ORDER_SUMMARY, null);
         }
-        requireCsvName(match.group(4));
+        if (match.group(3) != null) {
+            var dataset = Dataset.named(match.group(3));
+            if (version.feed() == Feed.DAILY_COU) {
+                throw new IllegalArgumentException("Invalid landing object key");
+            }
+            return new LandingObject(version, dataset, LandingFileType.CSV, match.group(3) + ".csv");
+        }
+        requireCsvName(match.group(5));
         return new LandingObject(
-                version, Dataset.named(match.group(3)), LandingFileType.CSV, match.group(4));
+                version, Dataset.named(match.group(4)), LandingFileType.CSV, match.group(5));
     }
 
     public static PackageVersion parsePackageVersionManifestKey(String key) {

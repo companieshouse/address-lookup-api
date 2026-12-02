@@ -1,0 +1,4 @@
+services:
+  dashboard:
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/address_lookup_dashboard_demo

@@ -39,6 +39,36 @@ local seed data.
 
 ## FULL load procedures
 
+### Local FULL import
+
+For Docker Desktop, `scripts/import-local-full.py` loads the six primary CSVs
+directly from downloaded ZIPs, without extracting them to disk or using Aurora's
+`aws_s3` extension. Apply all current Flyway migrations first, including
+V2026.018. Confirm that the publication is **FULL**, not a change-only update.
+
+```bash
+python3 scripts/import-local-full.py http/downloads/26088/156053 \
+  --confirm address_lookup --mode FULL
+```
+
+The script is restricted to the repository's Compose `postgres` service and
+`address_lookup` database. It validates summaries, schema versions, CRS, CSV
+headers, exact source row counts and primary keys; geometry is built by the
+existing `build_full_geometry` function. It uses the existing `build_indexes`
+and `promote` procedures and records package/version IDs, actual row counts and
+an applied timestamp at promotion. All six loads and promotion share one
+transaction and the import advisory lock. Failure rolls back the import without
+replacing active tables; already imported or older releases are rejected.
+Duplicate primary keys are rejected, not silently removed.
+
+Only the primary dataset CSV is imported; auxiliary CSVs are not in the database
+schema. Allow several times their combined uncompressed size in Docker's disk
+image, and expect a lengthy load for a complete national release. The script
+checks free space and prints streaming progress. Do not reset the database.
+
+Connect the dashboard without its demo override to show the completed import.
+The workflow does not invent change totals or failure audit records.
+
 A FULL is imported by PostgreSQL directly from Landing (not by a Lambda), using procedures that
 Flyway installs but never runs. Each call is one transaction and can be re-run after a failure.
 

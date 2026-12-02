@@ -140,6 +140,7 @@ class LegacyAddressMapperTest {
                 () -> assertEquals("GB-SCT", mapper.toLegacyCountry("Scotland")),
                 () -> assertEquals("GB-WLS", mapper.toLegacyCountry("Wales")),
                 () -> assertEquals("GB-NIR", mapper.toLegacyCountry("Northern Ireland")),
+                () -> assertEquals("Channel Island", mapper.toLegacyCountry("Channel Islands")),
                 () -> assertEquals("United Kingdom", mapper.toLegacyCountry(null)),
                 () -> assertEquals("United Kingdom", mapper.toLegacyCountry(" ")),
                 () -> assertEquals("Canada", mapper.toLegacyCountry("Canada")));

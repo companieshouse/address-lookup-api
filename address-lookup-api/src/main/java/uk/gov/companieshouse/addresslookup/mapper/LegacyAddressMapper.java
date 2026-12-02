@@ -71,6 +71,7 @@ public interface LegacyAddressMapper {
             case "Scotland" -> "GB-SCT";
             case "Wales" -> "GB-WLS";
             case "Northern Ireland" -> "GB-NIR";
+            case "Channel Islands" -> "Channel Island";
             default -> country;
         };
     }

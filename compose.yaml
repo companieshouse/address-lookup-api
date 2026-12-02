@@ -1,4 +1,20 @@
 services:
+  dashboard:
+    profiles: ["dashboard"]
+    build:
+      context: ./address-lookup-api/address-lookup-dashboard
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      SERVER_PORT: "8081"
+      OS_API_KEY: ${OS_API_KEY:-}
+      DASHBOARD_OS_PACKAGE_NAME: ${DASHBOARD_OS_PACKAGE_NAME:-Address Lookup Service Data v2}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/address_lookup
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
   postgres:
     image: postgis/postgis:18-3.6
     platform: linux/amd64

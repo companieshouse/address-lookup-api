@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>OS NGD (National Geographic Database)</title>
+    <link rel="stylesheet" href="dashboard.css">
+    <script src="dashboard.js" defer></script>
+</head>
+<body>
+    <header class="topbar">
+        <div class="container topbar-content">
+            <a class="brand" href="./"><span class="brand-icon" aria-hidden="true">AL</span> Address Lookup <span class="brand-divider">/</span> Dashboard</a>
+            <span class="badge badge-neutral">Internal service</span>
+        </div>
+    </header>
+    <main class="container">
+        <div class="page-heading">
+            <div>
+                <p class="eyebrow">DATA OPERATIONS</p>
+                <h1>OS NGD (National Geographic Database)</h1>
+                <p class="muted">Address data, update history and ingestion health in one place.</p>
+            </div>
+            <div class="dashboard-controls">
+                <label for="history-days">History period</label>
+                <select id="history-days">
+                    <option value="30" selected>30 days</option>
+                    <option value="90">90 days</option>
+                </select>
+                <button type="button" id="refresh-button">Refresh data</button>
+            </div>
+        </div>
+        <p id="extended-history" class="notice diagnosis-notice" hidden>Extended history enabled: showing 90 days of OS publications and recorded sync activity.</p>
+        <aside class="notice">
+            <strong>Recorded release information</strong>
+            Row counts and update dates come from successful release records, not live table scans.
+            Added, deleted and updated totals, failed attempts and failure reasons are not recorded by the current audit schema.
+            Missing information is shown as "Not recorded", never as zero.
+        </aside>
+        <aside id="demo-notice" class="notice diagnosis-notice" hidden>
+            <strong>Demo data only - not real NGD updates</strong>
+            This dashboard contains illustrative release records and row counts.
+            No corresponding address data has been imported.
+        </aside>
+        <p id="load-status" role="status" class="history-footer">Loading dashboard data...</p>
+        <div id="load-error" class="notice failure-reason" role="alert" hidden></div>
+        <noscript><p class="notice">JavaScript is required to load dashboard data.</p></noscript>
+        <section class="card section-card" aria-labelledby="os-heading">
+            <div class="section-heading">
+                <div><h2 id="os-heading">OS published packages</h2>
+                    <p class="muted">Available CSV versions published in the last <span class="history-days-label">30</span> days. These are upstream publications, not completed imports. Date-only OS values use 00:00 UTC; the exact publication time is not supplied.</p></div>
+                <span class="badge badge-neutral">OS Downloads API</span>
+            </div>
+            <p id="os-status" class="empty-state" role="status">Loading OS metadata...</p>
+            <div id="os-metadata" hidden>
+                <dl id="os-package" class="identifiers empty-state"></dl>
+                <div class="table-scroll" role="region" aria-label="OS published versions" tabindex="0">
+                    <table>
+                        <caption class="sr-only">OS CSV versions published in the selected history period, newest first</caption>
+                        <thead><tr><th scope="col">Version ID</th><th scope="col">Published (UTC)</th><th scope="col">Supply type</th><th scope="col">Format</th></tr></thead>
+                        <tbody id="os-versions"></tbody>
+                    </table>
+                </div>
+                <div class="pagination-controls">
+                    <p id="os-visible-count" class="muted" role="status"></p>
+                    <div>
+                        <button type="button" id="os-load-more" aria-controls="os-versions" hidden>Load more</button>
+                        <button type="button" id="os-load-all" aria-controls="os-versions" hidden>Load all</button>
+                        <button type="button" id="os-show-less" aria-controls="os-versions" hidden>Show less</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <div id="dashboard-data" hidden>
+            <section aria-labelledby="summary-heading">
+                <h2 id="summary-heading" class="section-title">At a glance</h2>
+                <div class="metric-grid">
+                    <article class="card metric">
+                        <p class="metric-label">Total recorded address rows</p>
+                        <p class="metric-value" id="total-rows"></p>
+                        <p class="muted" id="table-count"></p>
+                    </article>
+                    <article class="card metric">
+                        <p class="metric-label">Last recorded successful update (UTC)</p>
+                        <p class="metric-value metric-date" id="last-updated"></p>
+                    </article>
+                    <article class="card metric">
+                        <p class="metric-label">Successful syncs (<span class="history-days-label">30</span> days)</p>
+                        <p class="metric-value" id="success-count"></p>
+                        <p class="muted">Applied initial and change updates</p>
+                    </article>
+                    <article class="card metric">
+                        <p class="metric-label">Failed syncs (<span class="history-days-label">30</span> days)</p>
+                        <p class="metric-value metric-unavailable">Not recorded</p>
+                        <p class="muted">Failure reasons are not recorded</p>
+                    </article>
+                </div>
+            </section>
+            <section class="card section-card" aria-labelledby="tables-heading">
+                <div class="section-heading">
+                    <div><h2 id="tables-heading">Current table metrics</h2><p class="muted">Latest recorded counts for enabled datasets, independent of the history period.</p></div>
+                    <span class="badge badge-neutral">Recorded counts</span>
+                </div>
+                <div class="table-scroll" role="region" aria-label="Current table metrics" tabindex="0">
+                    <table>
+                        <caption class="sr-only">Latest recorded row counts and update dates by enabled table</caption>
+                        <thead><tr><th scope="col">Table</th><th scope="col" class="number">Total rows</th><th scope="col">Last updated (UTC)</th></tr></thead>
+                        <tbody id="table-metrics"></tbody>
+                    </table>
+                </div>
+                <p id="tables-empty" class="empty-state" hidden>No enabled datasets are registered.</p>
+            </section>
+            <section class="card diagnosis-panel" aria-labelledby="diagnosis-heading">
+                <div><h2 id="diagnosis-heading">Diagnosis mode <span class="badge badge-neutral">Not implemented</span></h2><p class="muted">The history selector is available above. The production diagnosis feature flag and additional diagnostics will be added separately.</p></div>
+            </section>
+            <section aria-labelledby="history-heading">
+                <div class="section-heading history-heading">
+                    <div><h2 id="history-heading">Data sync activity</h2><p class="muted" id="history-description"></p></div>
+                    <span class="badge badge-neutral" id="activity-count"></span>
+                </div>
+                <div class="activity-list" id="activity-list"></div>
+                <p id="history-empty" class="card empty-state" hidden>No successful updates were recorded in the selected history period. Failed attempts are not recorded.</p>
+                <p class="history-footer">All dates and times shown in UTC. Only successfully applied releases are available.</p>
+            </section>
+        </div>
+    </main>
+    <footer class="container page-footer">Address Lookup Dashboard <span>Read-only release history</span></footer>
+</body>
+</html>

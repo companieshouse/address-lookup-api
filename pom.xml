@@ -17,6 +17,7 @@
         <module>release-model</module>
         <module>release-core</module>
         <module>address-lookup-api</module>
+        <module>address-lookup-api/address-lookup-dashboard</module>
         <module>lambdas/shared</module>
         <module>lambdas/discovery</module>
         <module>lambdas/download</module>

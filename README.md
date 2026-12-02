@@ -25,6 +25,38 @@ Local development uses the repository's PostGIS container. Royal Mail seed
 data is downloaded from the OS API (`OS_API_KEY` required) by
 `make db-reset`; no CSV is committed.
 
+## Dashboard application
+
+See the [dashboard README](address-lookup-api/address-lookup-dashboard/README.md) for local startup
+and usage instructions, including running it in Docker Desktop with
+`docker compose up -d --build dashboard` after packaging its JAR.
+
+`address-lookup-api/address-lookup-dashboard/` is a separate Spring Boot Maven module showing
+read-only recorded table metrics and 30 days of successful data sync history
+from PostgreSQL. Missing audit fields are explicitly labelled **Not recorded**.
+Diagnosis flags, authentication and ECS deployment are not implemented.
+Use the `local` profile for the same development database defaults as the API.
+For other environments, configure database credentials and read-only permissions
+as described in the dashboard README.
+
+Run it from the repository root with Java 25+ and Maven:
+
+```bash
+mvn -pl address-lookup-api/address-lookup-dashboard spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+Open <http://localhost:8081/address-lookup-dashboard/>. The health endpoint is
+<http://localhost:8081/address-lookup-dashboard/healthcheck>. Set `SERVER_PORT`
+to override the default port, which is separate from the API's default `8080`.
+
+Build an executable JAR or run the module's tests:
+
+```bash
+mvn -pl address-lookup-api/address-lookup-dashboard -am package
+java -jar address-lookup-api/address-lookup-dashboard/target/address-lookup-dashboard-unversioned.jar --spring.profiles.active=local
+mvn -pl address-lookup-api/address-lookup-dashboard -am test
+```
+
 ## Concourse pipeline commands
 
 From the repository root, use `make install-fly` to install the server-matched
@@ -53,6 +85,10 @@ See [COMMANDS.md](COMMANDS.md#concourse) for filtering, prerequisites and
 installation details.
 
 ## Running locally
+
+To import an already downloaded FULL release of all six datasets and record
+genuine dashboard history, see [the local FULL import workflow](database/README.md#local-full-import).
+This is separate from the Royal Mail-only repeatable seeds described below.
 
 Clone this repository and run Make commands from its root. A separate
 `docker-chs-development` checkout, `chs-dev` and Tilt are not required.

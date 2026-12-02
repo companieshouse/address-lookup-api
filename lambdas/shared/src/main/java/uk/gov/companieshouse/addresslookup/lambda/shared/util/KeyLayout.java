@@ -7,6 +7,11 @@ import java.util.regex.Pattern;
 
 /** Shared builders and parsers for Control and Landing S3 keys. */
 public class KeyLayout {
+    /** Fixed prefixes of the acquisition bucket (terraform/groups/s3). */
+    public static final String CONTROL_PREFIX = "control/";
+
+    public static final String LANDING_PREFIX = "landing/";
+
     private static final String PACKAGE_ID = "package ID";
     private static final String JSON_EXTENSION = ".json";
     private static final String DOWNLOADS_PREFIX = "downloads/";
@@ -17,6 +22,7 @@ public class KeyLayout {
                     "manifest/data_package_manifest\\.json|manifest/unpack_state\\.json|"
                             + "downloads/([a-z0-9_]+)\\.zip|"
                             + "downloads/([a-z0-9_]+)_orderSummary\\.json|"
+                            + "downloads/([a-z0-9_]+)\\.csv|"
                             + "downloads/([a-z0-9_]+)/([^/]+)");
 
     private KeyLayout() {}
@@ -69,26 +75,40 @@ public class KeyLayout {
     }
 
     public static String downloadCursorKey(String packageId) {
-        return "cursors/" + requireComponent(packageId, PACKAGE_ID) + JSON_EXTENSION;
+        return CONTROL_PREFIX
+                + "cursors/"
+                + requireComponent(packageId, PACKAGE_ID)
+                + JSON_EXTENSION;
     }
 
     public static String extractionCursorKey(String packageId) {
-        return "cursors/" + requireComponent(packageId, PACKAGE_ID) + ".extraction.json";
+        return CONTROL_PREFIX
+                + "cursors/"
+                + requireComponent(packageId, PACKAGE_ID)
+                + ".extraction.json";
     }
 
     public static String reconciliationCursorKey(String name) {
-        return "reconciliation/" + requireComponent(name, "reconciliation name") + JSON_EXTENSION;
+        return CONTROL_PREFIX
+                + "reconciliation/"
+                + requireComponent(name, "reconciliation name")
+                + JSON_EXTENSION;
     }
 
     public static String checksumKey(String key) {
-        return "metadata/checksums/"
+        return CONTROL_PREFIX
+                + "metadata/checksums/"
                 + uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.sha(
                         key.getBytes(java.nio.charset.StandardCharsets.UTF_8))
                 + JSON_EXTENSION;
     }
 
     public static String versionPrefix(PackageVersion version) {
-        return version.feed().prefix + "/" + version.packageId() + "/" + version.versionId() + "/";
+        return feedManifestPrefix(version.feed())
+                + version.packageId()
+                + "/"
+                + version.versionId()
+                + "/";
     }
 
     public static String dataPackageManifestKey(PackageVersion version) {
@@ -112,12 +132,19 @@ public class KeyLayout {
 
     public static String extractedCsvKey(PackageVersion version, Dataset dataset, String fileName) {
         requireCsvName(fileName);
+        if (version.feed() != Feed.DAILY_COU
+                && (dataset.datasetName() + ".csv").equals(fileName)) {
+            return versionPrefix(version) + DOWNLOADS_PREFIX + fileName;
+        }
         return versionPrefix(version) + DOWNLOADS_PREFIX + dataset.datasetName() + "/" + fileName;
     }
 
     public static LandingObject parseLandingObject(String key) {
         if (key == null) throw new IllegalArgumentException("Missing S3 key");
-        String[] parts = key.split("/", 4);
+        if (!key.startsWith(LANDING_PREFIX)) {
+            throw new IllegalArgumentException("Invalid landing object key");
+        }
+        String[] parts = key.substring(LANDING_PREFIX.length()).split("/", 4);
         if (parts.length != 4) throw new IllegalArgumentException("Invalid landing object key");
         Matcher match = LANDING_SUFFIX.matcher(parts[3]);
         if (!match.matches()) throw new IllegalArgumentException("Invalid landing object key");
@@ -138,9 +165,16 @@ public class KeyLayout {
             return new LandingObject(
                     version, Dataset.named(match.group(2)), LandingFileType.ORDER_SUMMARY, null);
         }
-        requireCsvName(match.group(4));
+        if (match.group(3) != null) {
+            var dataset = Dataset.named(match.group(3));
+            if (version.feed() == Feed.DAILY_COU) {
+                throw new IllegalArgumentException("Invalid landing object key");
+            }
+            return new LandingObject(version, dataset, LandingFileType.CSV, match.group(3) + ".csv");
+        }
+        requireCsvName(match.group(5));
         return new LandingObject(
-                version, Dataset.named(match.group(3)), LandingFileType.CSV, match.group(4));
+                version, Dataset.named(match.group(4)), LandingFileType.CSV, match.group(5));
     }
 
     public static PackageVersion parsePackageVersionManifestKey(String key) {
@@ -154,7 +188,7 @@ public class KeyLayout {
     public static boolean isDataPackageManifestKey(String key) {
         try {
             return parseLandingObject(key).fileType() == LandingFileType.MANIFEST;
-        } catch (IllegalArgumentException invalidKey) {
+        } catch (IllegalArgumentException _) {
             return false;
         }
     }
@@ -185,7 +219,7 @@ public class KeyLayout {
             String releaseId, Dataset dataset, FileType fileType, PackageVersion packageVersion) {}
 
     public static String feedManifestPrefix(Feed feed) {
-        return feed.prefix + "/";
+        return LANDING_PREFIX + feed.prefix + "/";
     }
 
     /**

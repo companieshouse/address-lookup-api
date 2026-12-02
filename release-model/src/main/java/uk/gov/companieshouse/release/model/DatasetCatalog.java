@@ -2,7 +2,6 @@ package uk.gov.companieshouse.release.model;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import java.util.Arrays;
 import java.util.List;
 
 public final class DatasetCatalog {
@@ -33,21 +32,27 @@ public final class DatasetCatalog {
         return "\"" + name + "\"";
     }
 
-    private static final List<Table> TABLES = load();
+    private static final List<Table> SCHEMAS = load();
+    private static final List<Table> TABLES = SCHEMAS;
 
     private static List<Table> load() {
         try (var in = DatasetCatalog.class.getResourceAsStream("/catalog.json")) {
             if (in == null) throw new IllegalStateException("Missing pinned OS catalog");
             var tables = List.of(new ObjectMapper().readValue(in, Table[].class));
-            long importableDatasets =
-                    Arrays.stream(Dataset.values()).filter(Dataset::supportsDatabaseImport).count();
-            if (tables.size() != importableDatasets
+            // Every dataset needs an entry: acquisition validates each CSV header against it.
+            if (tables.size() != Dataset.values().length
                     || tables.stream().map(Table::name).distinct().count() != tables.size())
                 throw new IllegalStateException(
-                        "Expected one distinct catalogue entry per importable OS dataset");
+                        "Expected one distinct catalogue entry per OS dataset");
             for (var table : tables) {
-                if (!Dataset.named(table.name()).supportsDatabaseImport())
-                    throw new IllegalStateException("No database mapping for " + table.name());
+                Dataset.named(table.name());
+                if (table.columns() == null || table.columns().isEmpty()
+                        || table.columns().stream().map(Column::name).distinct().count()
+                                != table.columns().size()
+                        || table.version() == null)
+                    throw new IllegalStateException("Invalid pinned schema for " + table.name());
+                if (table.physical() == null || table.key() == null)
+                    throw new IllegalStateException("Invalid import mapping for " + table.name());
             }
             return tables;
         } catch (Exception e) {
@@ -59,8 +64,12 @@ public final class DatasetCatalog {
         return TABLES;
     }
 
+    /** The datasets the import Lambda loads; the FULL procedures use os_control.schema_contract. */
     public static List<Dataset> datasets() {
-        return TABLES.stream().map(table -> Dataset.named(table.name())).toList();
+        return TABLES.stream()
+                .map(table -> Dataset.named(table.name()))
+                .filter(Dataset::supportsDatabaseImport)
+                .toList();
     }
 
     public static Table table(Dataset dataset) {
@@ -70,6 +79,18 @@ public final class DatasetCatalog {
                 .orElseThrow(
                         () ->
                                 new IllegalArgumentException(
-                                        "No pinned import schema for " + dataset.datasetName()));
+                                        "No pinned schema for " + dataset.datasetName()));
+    }
+
+    public static String extractionHeader(String name) {
+        return schema(name).header();
+    }
+
+    static Table schema(String name) {
+        return SCHEMAS.stream()
+                .filter(schema -> schema.name().equals(name))
+                .findFirst()
+                .orElseThrow(
+                        () -> new IllegalArgumentException("No pinned extraction schema for " + name));
     }
 }

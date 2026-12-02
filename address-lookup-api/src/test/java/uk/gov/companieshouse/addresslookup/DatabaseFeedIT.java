@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,7 +16,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
-import org.testcontainers.utility.MountableFile;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -34,10 +34,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -221,6 +217,7 @@ class DatabaseFeedIT {
 
         assertProductionMigrationsAreRepeatable(productionFlyway);
         assertProductionSchema();
+        assertActiveTablesHaveNoKeysOrIndexes();
 
         System.setProperty(
                 "als.local.seed.dir",
@@ -233,11 +230,12 @@ class DatabaseFeedIT {
         long seedCount;
         try (Stream<Path> files = Files.list(databaseRoot.resolve("local"))) {
             seedCount =
-                    files.filter(path -> path.getFileName().toString().endsWith(".sql")).count();
+                    files.filter(DatabaseFeedIT::isSeedScript).count();
         }
         // The CSV seeds are Java repeatable migrations and add to the SQL seed count.
         assertEquals(seedCount + 2, localFlyway.migrate().migrationsExecuted);
         assertLocalFixtures();
+        assertCreateActiveIndexesIsIdempotent();
 
         Map<String, Long> localRowCounts = new HashMap<>();
         for (String table : TABLES) {
@@ -270,449 +268,158 @@ class DatabaseFeedIT {
 
         assertSeedsPreservedRows(localRowCounts);
         assertLocalFixtures();
-
-        assertFullLoadProceduresImportIndexAndPromoteRepeatably(tempCsvSeeds);
     }
 
-    /**
-     * Runs the FULL import, index and promote procedures against a stand-in for aws_s3 that reads
-     * the Landing files from the container, covering re-runs, a failed completeness check and the
-     * swap.
-     */
-    private static void assertFullLoadProceduresImportIndexAndPromoteRepeatably(Path landing)
+    /** A synthetic seed reusing a CSV udprn makes the local callback fail on the primary key. */
+    @Test
+    void failsLocalMigrationWhenSyntheticSeedClashesWithCsvUdprn(@TempDir Path seeds)
             throws Exception {
-        Path fixtures = Path.of("src/test/resources/seed-csv");
-        long gbRows =
-                Files.readAllLines(fixtures.resolve("add_gb_royalmailaddress.csv")).size() - 1;
-        long islRows =
-                Files.readAllLines(fixtures.resolve("add_isl_royalmailaddress.csv")).size() - 1;
-        String directory = "/tmp/landing/full/p1/v1/";
-        for (String dataset : LANDING_DATASETS) {
-            POSTGRES.copyFileToContainer(
-                    MountableFile.forHostPath(fixtures.resolve(dataset + ".csv")),
-                    directory + dataset + ".csv");
-        }
-        String importCall = "CALL os_ingest.import_version('p1', 'v1', 'bucket', 'eu-west-2')";
+        Path databaseRoot = repositoryRoot().resolve("database");
+        Files.copy(
+                databaseRoot.resolve("local/afterMigrate.sql"), seeds.resolve("afterMigrate.sql"));
+        // Sorts after the CSV seeds, so it copies a row they have already loaded.
+        Files.writeString(
+                seeds.resolve("R__seed_zz_synthetic_clash.sql"),
+                "INSERT INTO os_data.add_gb_royalmailaddress_v2 SELECT * FROM"
+                        + " os_data.add_gb_royalmailaddress_v2 LIMIT 1;\n");
+        System.setProperty(
+                "als.local.seed.dir",
+                Path.of("src/test/resources/seed-csv").toAbsolutePath().toString());
         try (Connection connection = connection();
                 Statement statement = connection.createStatement()) {
-            // SECURITY DEFINER lets the non-superuser loader role read the container files.
-            statement.execute(
-                    "CREATE SCHEMA aws_s3; CREATE FUNCTION aws_s3.table_import_from_s3(t text, c"
-                        + " text, o text, b text, k text, r text) RETURNS text LANGUAGE plpgsql"
-                        + " SECURITY DEFINER AS $$ BEGIN EXECUTE format('COPY %s (%s) FROM %L WITH"
-                        + " %s', t, c, '/tmp/landing/' || k, o); RETURN 'ok'; END $$; CREATE ROLE"
-                        + " als_loader NOLOGIN; GRANT "
-                            + POSTGRES.getUsername()
-                            + " TO als_loader; "
-                            + "CREATE ROLE als_reader NOLOGIN; "
-                            + "GRANT USAGE ON SCHEMA address_lookup TO als_reader; "
-                            + "GRANT SELECT ON address_lookup.address_lookup TO als_reader; "
-                            + "GRANT SELECT ON os_data.add_gb_royalmailaddress_v2 TO als_reader "
-                            + "WITH GRANT OPTION");
-            long activeGbBefore =
-                    scalar(statement, "SELECT count(*) FROM os_data.add_gb_royalmailaddress_v2");
-            // the new datasets are registered disabled until Discovery and the release model
-            // support them
-            assertEquals(
-                    4,
-                    scalar(
-                            statement,
-                            "SELECT count(*) FROM os_control.schema_contract WHERE NOT enabled"));
-            statement.execute("UPDATE os_control.schema_contract SET enabled = true");
-            statement.execute("SET ROLE als_loader");
+            statement.execute("CREATE DATABASE clash");
+        }
+        Flyway clashFlyway =
+                Flyway.configure()
+                        .dataSource(
+                                POSTGRES.getJdbcUrl()
+                                        .replace("/" + POSTGRES.getDatabaseName(), "/clash"),
+                                POSTGRES.getUsername(),
+                                POSTGRES.getPassword())
+                        .locations(
+                                "filesystem:" + databaseRoot.resolve("migrations").toAbsolutePath(),
+                                "filesystem:" + seeds.toAbsolutePath(),
+                                "classpath:" + CSV_SEED_LOCATION)
+                        .load();
+        FlywayException failure = assertThrows(FlywayException.class, clashFlyway::migrate);
+        Throwable cause = failure;
+        while (cause != null && !(cause instanceof SQLException)) {
+            cause = cause.getCause();
+        }
+        assertNotNull(cause, "Expected a SQL cause for " + failure);
+        assertEquals("23505", ((SQLException) cause).getSQLState());
+        assertTrue(cause.getMessage().contains("add_gb_royalmailaddress_v2_pkey"));
+    }
 
-            assertImportFails(
-                    landing,
-                    directory,
-                    statement,
-                    importCall,
-                    "rel-1",
-                    gbRows + 1,
-                    islRows,
-                    "27700",
-                    "2.0",
-                    "Completeness check failed");
-            assertFalse(
-                    tableExists(
-                            statement,
-                            "os_stage.data_package_manifest WHERE release_id = 'rel-1'"));
-            assertImportFails(
-                    landing,
-                    directory,
-                    statement,
-                    importCall,
-                    "rel-1",
-                    gbRows,
-                    islRows,
-                    "4258",
-                    "2.0",
-                    "crs");
-            assertImportFails(
-                    landing,
-                    directory,
-                    statement,
-                    importCall,
-                    "rel-1",
-                    gbRows,
-                    islRows,
-                    "27700",
-                    "3.0",
-                    "schemaVersion");
+    private static boolean isSeedScript(Path path) {
+        String name = path.getFileName().toString();
+        return name.endsWith(".sql") && !name.equals("afterMigrate.sql");
+    }
 
-            String gbCsv = Files.readString(fixtures.resolve("add_gb_royalmailaddress.csv"));
-            Path badHeader = landing.resolve("bad-header.csv");
-            Files.writeString(badHeader, gbCsv.replaceFirst("^[^,]+", "not_a_column"));
-            POSTGRES.copyFileToContainer(
-                    MountableFile.forHostPath(badHeader),
-                    directory + "add_gb_royalmailaddress.csv");
-            writeAndCopyManifest(landing, directory, "rel-1", gbRows, islRows, "27700", "2.0");
-            assertTrue(
-                    assertThrows(SQLException.class, () -> statement.execute(importCall))
-                            .getMessage()
-                            .contains("header"));
-            POSTGRES.copyFileToContainer(
-                    MountableFile.forHostPath(fixtures.resolve("add_gb_royalmailaddress.csv")),
-                    directory + "add_gb_royalmailaddress.csv");
+    private static List<String> activeTableNames() {
+        List<String> names = new ArrayList<>(TABLES);
+        names.addAll(NGD_V3_DATASETS);
+        return names;
+    }
 
-            statement.execute(importCall);
-            statement.execute(importCall);
-            assertTrue(
-                    assertThrows(
-                                    SQLException.class,
-                                    () -> statement.execute("CALL os_ingest.promote('rel-1')"))
-                            .getMessage()
-                            .contains("Indexes are missing"));
-            assertEquals(
-                    0,
-                    scalar(
-                            statement,
-                            "SELECT count(*) FROM information_schema.columns WHERE table_schema ="
-                                + " 'os_stage_full' AND table_name LIKE '%_v2' AND column_name ="
-                                + " 'release_id' AND column_default IS NOT NULL"));
-            statement.execute("CALL os_ingest.build_indexes('rel-1')");
-            statement.execute("CALL os_ingest.build_indexes('rel-1')");
-
-            statement.execute("RESET ROLE");
-            promoteWhileReading();
-            statement.execute("SET ROLE als_loader");
-            statement.execute("CALL os_ingest.promote('rel-1')");
-            statement.execute("RESET ROLE");
-
-            assertEquals(
-                    gbRows + islRows,
-                    scalar(statement, "SELECT count(*) FROM address_lookup.address_lookup"));
-            assertEquals(
-                    gbRows,
-                    scalar(statement, "SELECT count(*) FROM os_data.add_gb_royalmailaddress_v2"));
-            assertEquals(
-                    activeGbBefore,
-                    scalar(statement, "SELECT count(*) FROM os_prev.add_gb_royalmailaddress_v2"));
-            assertEquals(
-                    0,
-                    scalar(
-                            statement,
-                            "SELECT count(*) FROM os_data.add_gb_royalmailaddress_v2 WHERE"
-                                + " release_id <> 'rel-1'"));
-            assertEquals(
-                    27700,
-                    scalar(
-                            statement,
-                            "SELECT Find_SRID('os_data', 'add_gb_royalmailaddress_v2',"
-                                + " 'geometry')"));
-            assertEquals(
-                    4258,
-                    scalar(
-                            statement,
-                            "SELECT Find_SRID('os_data', 'add_isl_royalmailaddress_v2',"
-                                + " 'geometry')"));
-            for (String dataset : NGD_V3_DATASETS) {
-                assertEquals(1, scalar(statement, "SELECT count(*) FROM os_data." + dataset));
+    // The versioned migrations alone must leave the active tables without keys or indexes, and
+    // the retired FULL staging, previous-version and promote objects must not exist.
+    private static void assertActiveTablesHaveNoKeysOrIndexes() throws SQLException {
+        try (Connection connection = connection();
+                Statement statement = connection.createStatement()) {
+            for (String table : activeTableNames()) {
                 assertEquals(
-                        dataset.startsWith("add_gb") ? 27700 : 4258,
+                        0,
                         scalar(
                                 statement,
-                                "SELECT Find_SRID('os_data', '" + dataset + "', 'geometry')"));
+                                "SELECT count(*) FROM pg_indexes WHERE schemaname = 'os_data' AND"
+                                        + " tablename = '"
+                                        + table
+                                        + "'"),
+                        "Unexpected index on " + table);
+                assertEquals(
+                        0,
+                        scalar(
+                                statement,
+                                "SELECT count(*) FROM pg_constraint WHERE conrelid ="
+                                        + " 'os_data."
+                                        + table
+                                        + "'::regclass AND contype IN ('p', 'u')"),
+                        "Unexpected key on " + table);
             }
-            assertEquals(1, scalar(statement, "SELECT count(*) FROM os_data.release_history"));
-            assertEquals(
-                    1,
-                    scalar(
-                            statement,
-                            "SELECT count(*) FROM os_data.release_history WHERE release_id ="
-                                + " 'rel-1' AND previous IS NULL AND mode = 'FULL'"));
-            assertEquals(
-                    2,
-                    scalar(
-                            statement,
-                            "SELECT count(*) FROM pg_indexes WHERE schemaname = 'os_data' "
-                                    + "AND tablename = 'add_gb_royalmailaddress_v2'"));
-
-            // The loader role created the staging tables; they must end up owned like the active
-            // ones.
             assertEquals(
                     0,
                     scalar(
                             statement,
-                            "SELECT count(*) FROM pg_tables WHERE schemaname = 'os_data' AND"
-                                + " tablename LIKE '%_royalmailaddress_v2' AND tableowner <>"
-                                + " current_user"));
-            assertEquals(
-                    1,
-                    scalar(
-                            statement,
-                            "SELECT count(*) FROM information_schema.role_table_grants WHERE"
-                                + " grantee = 'als_reader' AND table_schema = 'os_data' AND"
-                                + " table_name = 'add_gb_royalmailaddress_v2' AND is_grantable ="
-                                + " 'YES'"));
-            statement.execute("SET ROLE als_reader");
-            assertEquals(
-                    gbRows + islRows,
-                    scalar(statement, "SELECT count(*) FROM address_lookup.address_lookup"));
-            statement.execute("RESET ROLE");
-
-            // A second distinct FULL replaces the populated os_prev generation: os_prev must then
-            // hold
-            // rel-1 (not the original tables) while the view and os_data serve rel-2.
-            List<String> gbLines =
-                    Files.readAllLines(fixtures.resolve("add_gb_royalmailaddress.csv"));
-            Path shorterGb = landing.resolve("rel-2-gb.csv");
-            Files.write(shorterGb, gbLines.subList(0, gbLines.size() - 1));
-            POSTGRES.copyFileToContainer(
-                    MountableFile.forHostPath(shorterGb),
-                    directory + "add_gb_royalmailaddress.csv");
-            writeAndCopyManifest(
-                    landing, directory, "rel-2", gbRows - 1, islRows, "27700", "2.0", "2026-06-01");
-            statement.execute("SET ROLE als_loader");
-            statement.execute(importCall);
-            statement.execute("CALL os_ingest.build_indexes('rel-2')");
-            statement.execute("CALL os_ingest.promote('rel-2')");
-            statement.execute("RESET ROLE");
-
-            assertEquals(
-                    gbRows - 1,
-                    scalar(
-                            statement,
-                            "SELECT count(*) FROM os_data.add_gb_royalmailaddress_v2 "
-                                    + "WHERE release_id = 'rel-2'"));
-            assertEquals(
-                    gbRows - 1,
-                    scalar(statement, "SELECT count(*) FROM os_data.add_gb_royalmailaddress_v2"));
-            assertEquals(
-                    gbRows,
-                    scalar(
-                            statement,
-                            "SELECT count(*) FROM os_prev.add_gb_royalmailaddress_v2 "
-                                    + "WHERE release_id = 'rel-1'"));
-            assertEquals(
-                    gbRows,
-                    scalar(statement, "SELECT count(*) FROM os_prev.add_gb_royalmailaddress_v2"));
-            assertEquals(
-                    islRows,
-                    scalar(
-                            statement,
-                            "SELECT count(*) FROM os_prev.add_isl_royalmailaddress_v2 "
-                                    + "WHERE release_id = 'rel-1'"));
-            assertEquals(
-                    gbRows - 1 + islRows,
-                    scalar(statement, "SELECT count(*) FROM address_lookup.address_lookup"));
-            assertEquals(2, scalar(statement, "SELECT count(*) FROM os_data.release_history"));
+                            "SELECT count(*) FROM pg_namespace WHERE nspname IN ('os_prev',"
+                                    + " 'os_stage_full')"));
             assertEquals(
                     0,
                     scalar(
                             statement,
-                            "SELECT count(*) FROM pg_tables WHERE schemaname = 'os_prev' AND"
-                                + " tablename NOT LIKE '%_royalmailaddress_v2' AND tablename NOT IN"
-                                + " ('add_gb_builtaddress', 'add_gb_prebuildaddress',"
-                                + " 'add_isl_builtaddress', 'add_isl_prebuildaddress')"));
-
-            statement.execute("SET ROLE als_loader");
-            assertImportFails(
-                    landing,
-                    directory,
-                    statement,
-                    importCall,
-                    "rel-0",
-                    gbRows,
-                    islRows,
-                    "27700",
-                    "2.0",
-                    "older than the active data",
-                    "2026-04-01");
-            statement.execute("RESET ROLE");
+                            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid ="
+                                    + " p.pronamespace WHERE n.nspname = 'os_ingest' AND p.proname"
+                                    + " IN ('promote', 'promote_full', 'promote_cou',"
+                                    + " 'import_version', 'build_indexes')"));
+            assertEquals(
+                    0,
+                    scalar(
+                            statement,
+                            "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid ="
+                                    + " c.relnamespace WHERE n.nspname = 'os_stage' AND c.relkind ="
+                                    + " 'r' AND c.relname NOT IN ('data_package_manifest',"
+                                    + " 'import_ledger')"));
         }
     }
 
-    // Reproduces the read/promote deadlock: a reader holds a table lock, promote starts and waits
-    // for
-    // it, then a view read arrives. promote must lock the view first, so that read queues behind
-    // promote instead of deadlocking with it once the first reader finishes.
-    private static void promoteWhileReading() throws Exception {
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        try (Connection holder = connection();
-                Connection promoter = connection();
-                Connection reader = connection();
-                Statement monitor = connection().createStatement()) {
-            holder.setAutoCommit(false);
-            holder.createStatement()
-                    .executeQuery("SELECT count(*) FROM os_data.add_isl_royalmailaddress_v2");
-            promoter.createStatement().execute("SET ROLE als_loader");
-
-            Future<?> promotion =
-                    executor.submit(
-                            () -> {
-                                promoter.createStatement()
-                                        .execute("CALL os_ingest.promote('rel-1')");
-                                return null;
-                            });
-            awaitLockWait(monitor, "CALL os_ingest.promote%");
-            Future<Long> read =
-                    executor.submit(
-                            () ->
-                                    scalar(
-                                            reader.createStatement(),
-                                            "SELECT count(*) FROM address_lookup.address_lookup"));
-            awaitLockWait(monitor, "SELECT count(*) FROM address_lookup.address_lookup%");
-            holder.commit();
-
-            promotion.get(20, TimeUnit.SECONDS);
-            assertTrue(read.get(20, TimeUnit.SECONDS) > 0);
-        } finally {
-            executor.shutdownNow();
-        }
-    }
-
-    private static void awaitLockWait(Statement monitor, String queryPattern) throws SQLException {
-        String sql =
-                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-                        + "AND pid <> pg_backend_pid() AND query LIKE '"
-                        + queryPattern
-                        + "'";
-        for (int attempt = 0; attempt < 100; attempt++) {
-            if (scalar(monitor, sql) > 0) {
-                return;
+    private static Set<String> activeIndexSnapshot(Statement statement) throws SQLException {
+        Set<String> snapshot = new HashSet<>();
+        try (ResultSet result =
+                statement.executeQuery(
+                        "SELECT i.indexrelid, i.indrelid::regclass AS tbl, c.relname FROM pg_index"
+                                + " i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n"
+                                + " ON n.oid = c.relnamespace WHERE n.nspname = 'os_data' AND"
+                                + " i.indrelid::regclass::text <> 'os_data.release_history' AND"
+                                + " c.relname NOT LIKE 'release_history%'")) {
+            while (result.next()) {
+                snapshot.add(
+                        result.getLong("indexrelid")
+                                + "|"
+                                + result.getString("tbl")
+                                + "|"
+                                + result.getString("relname"));
             }
-            monitor.execute("SELECT pg_sleep(0.02)");
         }
-        throw new AssertionError("No session waiting for a lock: " + queryPattern);
+        return snapshot;
     }
 
-    private static void assertImportFails(
-            Path landing,
-            String directory,
-            Statement statement,
-            String importCall,
-            String releaseId,
-            long gbRows,
-            long islRows,
-            String gbSrid,
-            String schemaVersion,
-            String expectedMessage)
-            throws IOException {
-        assertImportFails(
-                landing,
-                directory,
-                statement,
-                importCall,
-                releaseId,
-                gbRows,
-                islRows,
-                gbSrid,
-                schemaVersion,
-                expectedMessage,
-                "2026-05-01");
-    }
+    // The local callback has built exactly the keys and indexes in index_definition; a second
+    // call finds them all present and changes nothing.
+    private static void assertCreateActiveIndexesIsIdempotent() throws SQLException {
+        try (Connection connection = connection();
+                Statement statement = connection.createStatement()) {
+            Set<String> expectedNames = new HashSet<>();
+            try (ResultSet result =
+                    statement.executeQuery("SELECT index_name FROM os_control.index_definition")) {
+                while (result.next()) {
+                    expectedNames.add(result.getString(1));
+                }
+            }
+            assertEquals(12, expectedNames.size());
+            Set<String> before = activeIndexSnapshot(statement);
+            assertEquals(
+                    expectedNames,
+                    before.stream()
+                            .map(entry -> entry.substring(entry.lastIndexOf('|') + 1))
+                            .collect(Collectors.toSet()));
+            for (String table : TABLES) {
+                assertPrimaryKey(connection, table);
+                assertPostcodeIndex(connection, table);
+            }
 
-    private static void assertImportFails(
-            Path landing,
-            String directory,
-            Statement statement,
-            String importCall,
-            String releaseId,
-            long gbRows,
-            long islRows,
-            String gbSrid,
-            String schemaVersion,
-            String expectedMessage,
-            String target)
-            throws IOException {
-        writeAndCopyManifest(
-                landing, directory, releaseId, gbRows, islRows, gbSrid, schemaVersion, target);
-        SQLException failure =
-                assertThrows(SQLException.class, () -> statement.execute(importCall));
-        assertTrue(failure.getMessage().contains(expectedMessage), failure::getMessage);
-    }
-
-    private static void writeAndCopyManifest(
-            Path landing,
-            String directory,
-            String releaseId,
-            long gbRows,
-            long islRows,
-            String gbSrid,
-            String schemaVersion)
-            throws IOException {
-        writeAndCopyManifest(
-                landing,
-                directory,
-                releaseId,
-                gbRows,
-                islRows,
-                gbSrid,
-                schemaVersion,
-                "2026-05-01");
-    }
-
-    private static void writeAndCopyManifest(
-            Path landing,
-            String directory,
-            String releaseId,
-            long gbRows,
-            long islRows,
-            String gbSrid,
-            String schemaVersion,
-            String target)
-            throws IOException {
-        Files.writeString(
-                landing.resolve("manifest.json"),
-                "{\"releaseId\":\""
-                        + releaseId
-                        + "\",\"mode\":\"FULL\",\"target\":\""
-                        + target
-                        + "\","
-                        + "\"dataPackageId\":\"p1\",\"versionId\":\"v1\","
-                        + "\"add_gb_royalmailaddress\":{\"summary\":{\"recordCount\":"
-                        + gbRows
-                        + ",\"schemaVersion\":\""
-                        + schemaVersion
-                        + "\","
-                        + "\"crs\":\"http://www.opengis.net/def/crs/EPSG/0/"
-                        + gbSrid
-                        + "\"}},"
-                        + "\"add_isl_royalmailaddress\":{\"summary\":{\"recordCount\":"
-                        + islRows
-                        + ",\"schemaVersion\":\"2.0\","
-                        + "\"crs\":\"http://www.opengis.net/def/crs/EPSG/0/4258\"}}"
-                        + ngdV3Manifest("add_gb_builtaddress", "27700")
-                        + ngdV3Manifest("add_gb_prebuildaddress", "27700")
-                        + ngdV3Manifest("add_isl_builtaddress", "4258")
-                        + ngdV3Manifest("add_isl_prebuildaddress", "4258")
-                        + "}");
-        POSTGRES.copyFileToContainer(
-                MountableFile.forHostPath(landing.resolve("manifest.json")),
-                directory + "manifest.json");
-    }
-
-    private static String ngdV3Manifest(String dataset, String srid) {
-        return ",\""
-                + dataset
-                + "\":{\"summary\":{\"recordCount\":1,\"schemaVersion\":\"3.0\","
-                + "\"crs\":\"http://www.opengis.net/def/crs/EPSG/0/"
-                + srid
-                + "\"}}";
-    }
-
-    private static boolean tableExists(Statement statement, String fromClause) throws SQLException {
-        return scalar(statement, "SELECT count(*) FROM " + fromClause) > 0;
+            statement.execute("CALL os_control.create_active_indexes()");
+            assertEquals(before, activeIndexSnapshot(statement));
+        }
     }
 
     private static long scalar(Statement statement, String sql) throws SQLException {
@@ -723,7 +430,7 @@ class DatabaseFeedIT {
     }
 
     private static void assertProductionMigrationsAreRepeatable(Flyway productionFlyway) {
-        assertEquals(17, productionFlyway.migrate().migrationsExecuted);
+        assertEquals(7, productionFlyway.migrate().migrationsExecuted);
         productionFlyway.validate();
         assertEquals(0, productionFlyway.migrate().migrationsExecuted);
     }
@@ -819,8 +526,6 @@ class DatabaseFeedIT {
                 assertRelation(connection, "os_data." + table, true);
                 assertRelation(connection, "os_data." + table.replace("_v2", "_v1"), false);
                 assertPhysicalColumns(connection, table);
-                assertPrimaryKey(connection, table);
-                assertPostcodeIndex(connection, table);
             }
             Set<String> activeTables = new HashSet<>(TABLES);
             activeTables.add("release_history");
@@ -871,14 +576,14 @@ class DatabaseFeedIT {
     private static void assertAls143Objects(Connection connection) throws SQLException {
         assertRelation(connection, "os_stage.data_package_manifest", true);
         assertRelation(connection, "os_stage.import_ledger", true);
-        assertRelation(connection, "os_stage.add_gb_royalmailaddress", true);
-        assertRelation(connection, "os_stage.add_isl_royalmailaddress", true);
+        assertRelation(connection, "os_stage.add_gb_royalmailaddress", false);
+        assertRelation(connection, "os_stage.add_isl_royalmailaddress", false);
         assertRelation(connection, "os_data.release_history", true);
         for (String dataset : NGD_V3_DATASETS) {
             assertRelation(connection, "os_data." + dataset, true);
-            assertRelation(connection, "os_stage." + dataset, true);
+            assertRelation(connection, "os_stage." + dataset, false);
             assertRelation(connection, "os_data." + dataset + "_altadd", false);
-            assertStagingColumnsMatchCsvHeader(connection, dataset);
+            assertActiveColumnsMatchCsvHeader(connection, dataset);
         }
         try (Statement statement = connection.createStatement()) {
             assertEquals(
@@ -917,7 +622,7 @@ class DatabaseFeedIT {
         }
     }
 
-    private static void assertStagingColumnsMatchCsvHeader(Connection connection, String dataset)
+    private static void assertActiveColumnsMatchCsvHeader(Connection connection, String dataset)
             throws SQLException {
         try {
             List<String> header =
@@ -934,7 +639,7 @@ class DatabaseFeedIT {
                     ResultSet result =
                             statement.executeQuery(
                                     "SELECT column_name FROM information_schema.columns "
-                                            + "WHERE table_schema = 'os_stage' AND table_name = '"
+                                            + "WHERE table_schema = 'os_data' AND table_name = '"
                                             + dataset
                                             + "' AND column_name <> 'release_id' ORDER BY"
                                             + " ordinal_position")) {
@@ -943,26 +648,6 @@ class DatabaseFeedIT {
                 }
             }
             assertEquals(header, columns);
-
-            String file = "/tmp/staging-check/" + dataset + ".csv";
-            POSTGRES.copyFileToContainer(
-                    MountableFile.forHostPath(
-                            Path.of("src/test/resources/seed-csv/" + dataset + ".csv")),
-                    file);
-            String columnList =
-                    header.stream().map(c -> "\"" + c + "\"").collect(Collectors.joining(","));
-            try (Statement statement = connection.createStatement()) {
-                statement.execute(
-                        "COPY os_stage."
-                                + dataset
-                                + " ("
-                                + columnList
-                                + ") FROM '"
-                                + file
-                                + "' WITH (FORMAT csv, HEADER true)");
-                assertEquals(1, scalar(statement, "SELECT count(*) FROM os_stage." + dataset));
-                statement.execute("DELETE FROM os_stage." + dataset);
-            }
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }

@@ -61,7 +61,7 @@ installation details.
 Clone this repository and run Make commands from its root. A separate
 `docker-chs-development` checkout, `chs-dev` and Tilt are not required.
 
-Install Java 21+, Maven, Make, Bash, `jq`, `curl`, `lsof` and `ps`, and ensure
+Install Java 25+, Maven, Make, Bash, `jq`, `curl`, `lsof` and `ps`, and ensure
 Maven can access the project's dependency repositories. Docker must be
 running with Docker Compose v2 available.
 
@@ -270,20 +270,44 @@ handlers that use them; they are not API startup requirements.
 | `MAX_EXTRACTED_BYTES` | Maximum extracted size in bytes. | `1073741824` (1 GiB) |
 | `ACQUISITION_SWEEP_LIMIT` | Acquisition reconciliation sweep limit. | `20` |
 | `ROYAL_MAIL_SCHEMA` | Configured Royal Mail dataset schema version. | `1.0`; must agree with the pinned release contract. |
+| `NGD_ADDRESS_SCHEMA` | Configured built address and pre-build address dataset schema version. | `3.0`; must agree with `os_control.schema_contract`. |
 
 Discovery attempts every configured daily package, reporting package-specific failures
 after the remaining packages have been attempted. Download skips an existing ZIP only
 when its supplier MD5 and current S3 version match the stored checksum evidence;
 missing or stale artefacts are overwritten at the deterministic key.
+FULL ZIP extraction uploads only the primary `<dataset>.csv`; recognised ancillary CSV
+members are skipped without inflating them. The separate `orderSummary.json` files
+are still copied. Extraction waits until the ZIP and order summary for every dataset
+declared in the completion manifest are present before initialising unpack state.
+The Scan Lambda is retained as a buildable, non-deployable historical module, but its
+handler rejects invocations and its `uk.gov.companieshouse.address-lookup.ingest`
+notifications are retired by design. FULL extraction checks Landing scan tags directly
+instead of consuming `ExtractRequested` or publishing `DatasetReady`, `ManifestReady`
+and `StepRejected`.
+COU extraction and dispatch are out of scope and require a separate implementation.
+Check deployed EventBridge rules and Step Functions for consumers of the retired source
+before rollout; this repository does not define those integrations.
+On retry, a completed ZIP member with an unchanged output version is skipped without
+re-inflating its payload; missing outputs are recovered from the pinned ZIP. Outputs
+without member checkpoints are verified through the idempotent upload path before adoption.
+Existing in-progress FULL versions with ancillary member checkpoints
+must finish under the old policy before switching to this one; completed outputs are
+not removed automatically.
 
 ### Import and release settings
 
 Landing key support recognises all six Royal Mail, Built Address and Prebuild Address
-feature types, including package `26088`. CSV keys use
-`<feed>/<packageId>/<versionId>/downloads/<feature type>/<entry>.csv`.
+feature types, including package `26088`. Primary FULL CSVs use
+`landing/<feed>/<packageId>/<versionId>/downloads/<feature type>.csv`, matching the FULL
+database loader. COU CSVs and optional FULL side files use
+`landing/<feed>/<packageId>/<versionId>/downloads/<feature type>/<entry>.csv`.
+`KeyLayout` puts every Landing key under `landing/` and every Control key (cursors,
+reconciliation, checksum evidence) under `control/`, the fixed prefixes of the
+acquisition bucket in `terraform/groups/s3`.
 `KeyLayout.LandingObject.isMainCsv()` identifies `<feature type>.csv`; other safe
-CSV entry names are supported as sub-tables. This is key support only: extraction
-and database import remain limited to the pinned Royal Mail catalogue.
+CSV entry names are supported as sub-tables. FULL versions extracted with the earlier
+nested primary-CSV layout need their output relocated or re-extracted before database import.
 
 The importer reads `lambdas/import/src/main/resources/importer.properties`
 and requires both `CONTROL_BUCKET` for reconciliation cursors and `LANDING_BUCKET`

@@ -21,9 +21,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Stateless router for GuardDuty scan results. It never touches S3 or stores state; duplicate
- * events are republished and downstream processing must be repeatable. A failed publish throws so
- * that the invocation is retried.
+ * Historical GuardDuty routing contract. The retired handler never calls this service, and
+ * Commands refuses to publish ingestion events.
  */
 @Component
 public final class ScanResultsService {
@@ -98,7 +97,7 @@ public final class ScanResultsService {
         ObjectKey parsed;
         try {
             parsed = KeyLayout.parseObjectKey(key);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             parsed = null;
         }
         if (!SOURCE.equals(text(input, "source"))

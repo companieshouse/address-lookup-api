@@ -1,5 +1,6 @@
 package uk.gov.companieshouse.addresslookup.service;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
@@ -21,14 +22,17 @@ public class AddressLookupService {
     private final RoyalMailAddressLookupRepository royalMailAddressLookupRepository;
     private final LegacyAddressMapper legacyAddressMapper;
     private final RoyalMailAddressMapper royalMailAddressMapper;
+    private final boolean excludeNotYetBuilt;
 
     public AddressLookupService(
             RoyalMailAddressLookupRepository royalMailAddressLookupRepository,
             LegacyAddressMapper legacyAddressMapper,
-            RoyalMailAddressMapper royalMailAddressMapper) {
+            RoyalMailAddressMapper royalMailAddressMapper,
+            @Value("${exclude.not-yet-built}") boolean excludeNotYetBuilt) {
         this.royalMailAddressLookupRepository = royalMailAddressLookupRepository;
         this.legacyAddressMapper = legacyAddressMapper;
         this.royalMailAddressMapper = royalMailAddressMapper;
+        this.excludeNotYetBuilt = excludeNotYetBuilt;
     }
 
     public List<RoyalMailAddressDto> lookupByPostcode(String postcode) {
@@ -55,12 +59,14 @@ public class AddressLookupService {
     private List<RoyalMailAddressLookup> findByPostcode(String postcode) {
         String normalizedPostcode = normalizePostcode(postcode);
         try {
-            return royalMailAddressLookupRepository.findByNormalizedPostcode(normalizedPostcode);
+            return royalMailAddressLookupRepository.findByNormalizedPostcode(
+                    normalizedPostcode, excludeNotYetBuilt);
         } catch (DataAccessException exception) {
             if (!hasSerializationFailure(exception)) {
                 throw exception;
             }
-            return royalMailAddressLookupRepository.findByNormalizedPostcode(normalizedPostcode);
+            return royalMailAddressLookupRepository.findByNormalizedPostcode(
+                    normalizedPostcode, excludeNotYetBuilt);
         }
     }
 

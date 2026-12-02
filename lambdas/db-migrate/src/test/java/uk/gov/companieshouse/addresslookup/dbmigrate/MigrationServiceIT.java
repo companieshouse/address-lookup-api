@@ -74,7 +74,8 @@ class MigrationServiceIT {
                     "V2026.015__create_ngd_builtaddress_staging_tables.sql",
                     "V2026.016__register_ngd_builtaddress_datasets.sql",
                     "V2026.017__use_contract_table_names_in_full_procedures.sql",
-                    "V2026.018__build_full_geometry_and_enable_ngd_datasets.sql");
+                    "V2026.018__build_full_geometry_and_enable_ngd_datasets.sql",
+                    "V2026.019__expose_royalmail_filter_columns.sql");
 
     private String database;
 
@@ -105,7 +106,7 @@ class MigrationServiceIT {
         var first = run(snapshot, Command.MIGRATE);
         assertEquals("SUCCESS", first.get("status"));
         assertEquals(BASELINE, first.get("applied"));
-        assertEquals("2026.018", first.get("schemaVersion"));
+        assertEquals("2026.019", first.get("schemaVersion"));
         assertTrue(viewExists("address_lookup", "address_lookup"));
         assertEquals(
                 0,
@@ -117,7 +118,7 @@ class MigrationServiceIT {
         var validate = run(snapshot, Command.VALIDATE);
         assertEquals(true, validate.get("valid"));
         assertEquals(List.of(), validate.get("pending"));
-        assertEquals("2026.018", validate.get("schemaVersion"));
+        assertEquals("2026.019", validate.get("schemaVersion"));
     }
 
     @Test

@@ -8,9 +8,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessException;
@@ -35,11 +35,16 @@ class AddressLookupServiceTest {
 
     @Mock private RoyalMailAddressMapper royalMailAddressMapper;
 
-    @InjectMocks private AddressLookupService service;
+    private AddressLookupService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new AddressLookupService(repository, legacyAddressMapper, royalMailAddressMapper, false);
+    }
 
     @Test
     void lookupByPostcodeMapsTheRepositoryResults() {
-        when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of());
+        when(repository.findByNormalizedPostcode("AB12CD", false)).thenReturn(List.of());
         when(royalMailAddressMapper.toDtos(List.of())).thenReturn(List.of());
 
         assertEquals(List.of(), service.lookupByPostcode("AB12CD"));
@@ -48,12 +53,24 @@ class AddressLookupServiceTest {
     }
 
     @Test
+    void forwardsTheConfiguredExclusionFlagToTheRepository() {
+        AddressLookupService flagEnabledService =
+                new AddressLookupService(
+                        repository, legacyAddressMapper, royalMailAddressMapper, true);
+        when(repository.findByNormalizedPostcode("AB12CD", true)).thenReturn(List.of());
+
+        assertEquals(List.of(), flagEnabledService.lookupLegacyAddressesByPostcode("AB12CD"));
+
+        verify(repository).findByNormalizedPostcode("AB12CD", true);
+    }
+
+    @Test
     void lookupNormalizesLowercasePostcode() {
-        when(repository.findByNormalizedPostcode("WF27QD")).thenReturn(List.of());
+        when(repository.findByNormalizedPostcode("WF27QD", false)).thenReturn(List.of());
 
         assertEquals(List.of(), service.lookupLegacyAddressesByPostcode("wf27qd"));
 
-        verify(repository).findByNormalizedPostcode("WF27QD");
+        verify(repository).findByNormalizedPostcode("WF27QD", false);
     }
 
     @Test
@@ -61,7 +78,7 @@ class AddressLookupServiceTest {
         RoyalMailAddressLookup address = mock(RoyalMailAddressLookup.class);
         LegacyAddress expected =
                 new LegacyAddress("AB1 2CD", "Address", null, null, "Town", "GB-ENG");
-        when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of(address));
+        when(repository.findByNormalizedPostcode("AB12CD", false)).thenReturn(List.of(address));
         when(legacyAddressMapper.toLegacyAddress(address)).thenReturn(expected);
 
         assertEquals(List.of(expected), service.lookupLegacyAddressesByPostcode("AB12CD"));
@@ -72,7 +89,7 @@ class AddressLookupServiceTest {
         RoyalMailAddressLookup address = mock(RoyalMailAddressLookup.class);
         LegacyAddress expected =
                 new LegacyAddress("AB1 2CD", "Address", null, null, "Town", "GB-ENG");
-        when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of(address));
+        when(repository.findByNormalizedPostcode("AB12CD", false)).thenReturn(List.of(address));
         when(legacyAddressMapper.toLegacyAddressWithoutPremise(address)).thenReturn(expected);
 
         assertEquals(Optional.of(expected), service.lookupLegacyAddressByPostcode("AB12CD"));
@@ -80,7 +97,7 @@ class AddressLookupServiceTest {
 
     @Test
     void lookupLegacyAddressReturnsEmptyWhenNoResultsExist() {
-        when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of());
+        when(repository.findByNormalizedPostcode("AB12CD", false)).thenReturn(List.of());
 
         assertEquals(Optional.empty(), service.lookupLegacyAddressByPostcode("AB12CD"));
     }
@@ -88,20 +105,20 @@ class AddressLookupServiceTest {
     @Test
     void retriesSerializationFailureOnceAndReturnsSuccessfulResult() {
         DataAccessException serializationFailure = dataAccessFailure("40001");
-        when(repository.findByNormalizedPostcode("AB12CD"))
+        when(repository.findByNormalizedPostcode("AB12CD", false))
                 .thenThrow(serializationFailure)
                 .thenReturn(List.of());
 
         assertEquals(List.of(), service.lookupLegacyAddressesByPostcode("AB12CD"));
 
-        verify(repository, times(2)).findByNormalizedPostcode("AB12CD");
+        verify(repository, times(2)).findByNormalizedPostcode("AB12CD", false);
     }
 
     @Test
     void propagatesSecondSerializationFailureWithoutFurtherRetry() {
         DataAccessException firstFailure = dataAccessFailure("40001");
         DataAccessException secondFailure = dataAccessFailure("40001");
-        when(repository.findByNormalizedPostcode("AB12CD"))
+        when(repository.findByNormalizedPostcode("AB12CD", false))
                 .thenThrow(firstFailure)
                 .thenThrow(secondFailure);
 
@@ -111,13 +128,13 @@ class AddressLookupServiceTest {
                         () -> service.lookupLegacyAddressesByPostcode("AB12CD"));
 
         assertSame(secondFailure, thrown);
-        verify(repository, times(2)).findByNormalizedPostcode("AB12CD");
+        verify(repository, times(2)).findByNormalizedPostcode("AB12CD", false);
     }
 
     @Test
     void doesNotRetryAnUnrelatedSqlState() {
         DataAccessException failure = dataAccessFailure("23505");
-        when(repository.findByNormalizedPostcode("AB12CD")).thenThrow(failure);
+        when(repository.findByNormalizedPostcode("AB12CD", false)).thenThrow(failure);
 
         DataAccessException thrown =
                 assertThrows(
@@ -125,7 +142,7 @@ class AddressLookupServiceTest {
                         () -> service.lookupLegacyAddressesByPostcode("AB12CD"));
 
         assertSame(failure, thrown);
-        verify(repository, times(1)).findByNormalizedPostcode("AB12CD");
+        verify(repository, times(1)).findByNormalizedPostcode("AB12CD", false);
     }
 
     private static DataAccessException dataAccessFailure(String sqlState) {

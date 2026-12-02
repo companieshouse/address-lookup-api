@@ -4,7 +4,7 @@ import com.amazonaws.services.lambda.runtime.Context;
 import com.amazonaws.services.lambda.runtime.RequestHandler;
 
 import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AcquisitionApplication;
-import uk.gov.companieshouse.addresslookup.lambda.unzip.service.ExtractionReconciler;
+import uk.gov.companieshouse.addresslookup.lambda.unzip.service.ExtractionService;
 
 import java.util.Map;
 
@@ -15,12 +15,11 @@ public final class Handler implements RequestHandler<Map<String, Object>, String
         }
     }
 
-    private final ExtractionReconciler service =
-            AcquisitionApplication.start(ExtractionReconciler.class);
+    private final ExtractionService service = AcquisitionApplication.start(ExtractionService.class);
 
     public String handleRequest(Map<String, Object> event, Context context) {
         try {
-            return service.reconcile(context);
+            return service.unzip(event, context);
         } catch (Exception e) {
             String reason = e.getMessage();
             throw new UnzipFailureException("unzip failed {" + reason + "}", e);

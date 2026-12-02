@@ -21,8 +21,6 @@ Prefixes are object keys, not directories. No empty folder objects are created.
 | `landing_retention_days` | `number` | `30` | Days before Landing objects tagged `retention=download` expire. |
 | `noncurrent_retention_days` | `number` | `30` | Days before noncurrent versions of those objects expire. |
 | `audit_retention_days` | `number` | `365` | Days before noncurrent Control versions expire. |
-| `reconciliation_lambda_arns` | `map(string)` | `{}` | Deployed Lambda ARNs keyed by `extraction` or `import`. Each gets a reconciliation schedule. |
-| `reconciliation_schedule` | `string` | `rate(5 minutes)` | EventBridge schedule expression for reconciliation. |
 
 ## Outputs
 
@@ -76,21 +74,6 @@ A GuardDuty Malware Protection plan scans new objects under `landing/` only.
 
 GuardDuty Malware Protection for S3 must be available in the account. One plan
 is allowed per bucket.
-
-## Reconciliation
-
-For each entry in `reconciliation_lambda_arns`, this group creates an
-EventBridge rule on `reconciliation_schedule` that invokes the Lambda. The
-Lambda resumes from its cursor in `control/` and processes any `landing/`
-manifests it has not yet handled, for example after a missed scan event.
-Leave the map empty until the Lambdas are deployed. For example:
-
-```hcl
-reconciliation_lambda_arns = {
-  extraction = "arn:aws:lambda:eu-west-2:<account>:function:<extraction>"
-  import     = "arn:aws:lambda:eu-west-2:<account>:function:<import>"
-}
-```
 
 ## Database import
 

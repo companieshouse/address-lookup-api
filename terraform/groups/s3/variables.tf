@@ -45,21 +45,3 @@ variable "audit_retention_days" {
   description = "Days before noncurrent control object versions expire"
   default     = 365
 }
-
-# Reconciliation
-variable "reconciliation_lambda_arns" {
-  type        = map(string)
-  description = "Deployed Lambda ARNs to invoke on the reconciliation schedule, keyed by extraction or import"
-  default     = {}
-
-  validation {
-    condition     = alltrue([for name, arn in var.reconciliation_lambda_arns : contains(["extraction", "import"], name) && length(trimspace(arn)) > 0])
-    error_message = "reconciliation_lambda_arns keys must be extraction or import, with non-empty Lambda ARNs."
-  }
-}
-
-variable "reconciliation_schedule" {
-  type        = string
-  description = "EventBridge schedule expression for extraction and import reconciliation"
-  default     = "rate(5 minutes)"
-}

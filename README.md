@@ -294,9 +294,12 @@ not removed automatically.
 
 Landing key support recognises all six Royal Mail, Built Address and Prebuild Address
 feature types, including package `26088`. Primary FULL CSVs use
-`<feed>/<packageId>/<versionId>/downloads/<feature type>.csv`, matching the FULL database
-loader. COU CSVs and optional FULL side files use
-`<feed>/<packageId>/<versionId>/downloads/<feature type>/<entry>.csv`.
+`landing/<feed>/<packageId>/<versionId>/downloads/<feature type>.csv`, matching the FULL
+database loader. COU CSVs and optional FULL side files use
+`landing/<feed>/<packageId>/<versionId>/downloads/<feature type>/<entry>.csv`.
+`KeyLayout` puts every Landing key under `landing/` and every Control key (cursors,
+reconciliation, checksum evidence) under `control/`, the fixed prefixes of the
+acquisition bucket in `terraform/groups/s3`.
 `KeyLayout.LandingObject.isMainCsv()` identifies `<feature type>.csv`; other safe
 CSV entry names are supported as sub-tables. FULL versions extracted with the earlier
 nested primary-CSV layout need their output relocated or re-extracted before database import.

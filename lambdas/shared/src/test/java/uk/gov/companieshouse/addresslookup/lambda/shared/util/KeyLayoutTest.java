@@ -14,7 +14,8 @@ class KeyLayoutTest {
     void buildsAndParsesPerVersionLandingKeys() {
         for (var feed : KeyLayout.Feed.values()) {
             var version = new KeyLayout.PackageVersion(feed, "24833", "150450");
-            String prefix = feed.name().toLowerCase(java.util.Locale.ROOT) + "/24833/150450/";
+            String prefix =
+                    "landing/" + feed.name().toLowerCase(java.util.Locale.ROOT) + "/24833/150450/";
             String manifest = KeyLayout.dataPackageManifestKey(version);
             String state = KeyLayout.unpackStateKey(version);
             assertEquals(prefix + "manifest/data_package_manifest.json", manifest);
@@ -90,8 +91,8 @@ class KeyLayoutTest {
 
     @Test
     void buildsPerPackageCursorKeys() {
-        assertEquals("cursors/24833.json", KeyLayout.downloadCursorKey("24833"));
-        assertEquals("cursors/24833.extraction.json", KeyLayout.extractionCursorKey("24833"));
+        assertEquals("control/cursors/24833.json", KeyLayout.downloadCursorKey("24833"));
+        assertEquals("control/cursors/24833.extraction.json", KeyLayout.extractionCursorKey("24833"));
         assertThrows(IllegalArgumentException.class, () -> KeyLayout.downloadCursorKey("../24833"));
     }
 
@@ -100,21 +101,23 @@ class KeyLayoutTest {
     @ValueSource(
             strings = {
                 "",
-                "initial_full/package.id/150450/manifest/data_package_manifest.json",
-                "initial_full/24833/version.id/manifest/data_package_manifest.json",
-                "initial_full//150450/manifest/data_package_manifest.json",
-                "initial_full/24833//manifest/data_package_manifest.json",
-                "initial_full/../150450/manifest/data_package_manifest.json",
-                "initial_full/24833/../manifest/data_package_manifest.json",
-                "initial_full/24833/150450/downloads/unknown.zip",
-                "initial_full/24833/150450/downloads/add_gb_royalmailaddress/../data.csv",
-                "initial_full/24833/150450/downloads/add_gb_royalmailaddress/a..csv",
-                "initial_full/24833/150450/downloads/add_gb_royalmailaddress/data.txt",
-                "initial_full/24833/150450/downloads/add_gb_royalmailaddress/.csv",
-                "initial_full/24833/150450/downloads/add_gb_royalmailaddress/data file.csv",
-                "initial_full/24833/150450/downloads/add_gb_royalmailaddress/data\\file.csv",
-                "initial_full/24833/150450/downloads/add_gb_royalmailaddress/data.csv/extra",
-                "daily_cou/24833/150450/downloads/add_gb_royalmailaddress.csv",
+                "landing/initial_full/package.id/150450/manifest/data_package_manifest.json",
+                "landing/initial_full/24833/version.id/manifest/data_package_manifest.json",
+                "landing/initial_full//150450/manifest/data_package_manifest.json",
+                "landing/initial_full/24833//manifest/data_package_manifest.json",
+                "landing/initial_full/../150450/manifest/data_package_manifest.json",
+                "landing/initial_full/24833/../manifest/data_package_manifest.json",
+                "landing/initial_full/24833/150450/downloads/unknown.zip",
+                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/../data.csv",
+                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/a..csv",
+                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data.txt",
+                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/.csv",
+                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data file.csv",
+                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data\\file.csv",
+                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data.csv/extra",
+                "landing/daily_cou/24833/150450/downloads/add_gb_royalmailaddress.csv",
+                "initial_full/24833/150450/manifest/data_package_manifest.json",
+                "control/initial_full/24833/150450/manifest/data_package_manifest.json",
                 "other/24833/150450/manifest/data_package_manifest.json"
             })
     void rejectsInvalidLandingKeys(String key) {

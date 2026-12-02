@@ -44,7 +44,7 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.testsupport.TestContext
 import uk.gov.companieshouse.release.model.DatasetCatalog;
 
 final class FullVersionExtractionTest {
-  private static final String PREFIX = "initial_full/24833/150450/";
+  private static final String PREFIX = "landing/initial_full/24833/150450/";
   private static final String DATASET = "add_isl_royalmailaddress";
   private static final String ZIP = PREFIX + "downloads/" + DATASET + ".zip";
   private static final String SUMMARY = PREFIX + "downloads/" + DATASET + "_orderSummary.json";

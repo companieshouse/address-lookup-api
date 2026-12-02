@@ -47,6 +47,7 @@ class BootstrapVerifierTest {
                 new BootstrapVerifier(probe).verify(FakeDatabase.ready().connection, MASTER, OWNER);
 
         assertEquals("3.6.0", report.postgisVersion());
+        assertNull(report.awsS3Version());
         assertEquals(BootstrapVerifier.DatabaseState.EMPTY, report.databaseState());
         assertEquals("REFUSED", report.plaintext());
         assertEquals("TLSv1.3", report.sslMinProtocolVersion());
@@ -95,6 +96,53 @@ class BootstrapVerifierTest {
 
         assertTrue(e.report().failures().contains("postgis is not in pg_extension"));
         assertTrue(e.report().failures().contains("role address_lookup_owner does not exist"));
+    }
+
+    @Test
+    void reportsAwsS3OnAuroraWhenTheOwnerCanImport() throws Exception {
+      FakeDatabase db =
+          FakeDatabase.ready()
+              .returns("pg_available_extensions", row(1))
+              .returns("extname = 'aws_s3'", row("1.2"))
+              .returns("has_function_privilege", row(true, true));
+
+      BootstrapVerifier.Report report =
+          new BootstrapVerifier(probe).verify(db.connection, MASTER, OWNER);
+
+      assertEquals("1.2", report.awsS3Version());
+      assertTrue(report.failures().isEmpty(), report.failures().toString());
+    }
+
+    @Test
+    void failsOnAuroraWithoutAwsS3() throws Exception {
+      FakeDatabase db = FakeDatabase.ready().returns("pg_available_extensions", row(1));
+
+      BootstrapVerifier.VerificationException e =
+          assertThrows(
+              BootstrapVerifier.VerificationException.class,
+              () -> new BootstrapVerifier(probe).verify(db.connection, MASTER, OWNER));
+
+      assertEquals(List.of("aws_s3 is not in pg_extension"), e.report().failures());
+    }
+
+    @Test
+    void failsWhenTheSchemaOwnerCannotRunAwsS3() throws Exception {
+      FakeDatabase db =
+          FakeDatabase.ready()
+              .returns("pg_available_extensions", row(1))
+              .returns("extname = 'aws_s3'", row("1.2"))
+              .returns("has_function_privilege", row(false, false));
+
+      BootstrapVerifier.VerificationException e =
+          assertThrows(
+              BootstrapVerifier.VerificationException.class,
+              () -> new BootstrapVerifier(probe).verify(db.connection, MASTER, OWNER));
+
+      assertEquals(
+          List.of(
+              OWNER + " lacks USAGE on schema aws_s3 or aws_commons",
+              OWNER + " lacks EXECUTE on aws_s3 or aws_commons functions"),
+          e.report().failures());
     }
 
     @Test

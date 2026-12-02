@@ -32,6 +32,8 @@ Connected as the master user (the only code that uses it):
    functions, so it can run the FULL import. Local PostgreSQL skips this step.
 4. Verifies, and fails the invocation if anything is wrong:
    * `postgis` is in `pg_extension`
+   * on Aurora, `aws_s3` is in `pg_extension` and the owner has `USAGE` on `aws_s3` and `aws_commons` and
+     `EXECUTE` on all their functions (reported as `awsS3Version`; `null` on local PostgreSQL)
    * the owner exists, can log in, isn't a superuser or in `rds_superuser`, isn't the master user, and has the grants above
    * the database is **EMPTY** (no schemas or relations except PostGIS's own) or **MIGRATED**
      (`flyway_schema_history` exists). **NOT_EMPTY** fails with the offending objects listed, because Flyway
@@ -97,7 +99,7 @@ FN=address-lookup-db-bootstrap-$ENV
 terraform output -json db_bootstrap_result
 aws lambda invoke --function-name "$FN" --cli-binary-format raw-in-base64-out \
   --payload '{"command":"verify"}' /dev/stdout
-#   databaseState EMPTY before the first Flyway run, MIGRATED after; postgisVersion set;
+#   databaseState EMPTY before the first Flyway run, MIGRATED after; postgisVersion and awsS3Version set;
 #   schemaOwner != master; plaintext REFUSED; sslMinProtocolVersion "TLSv1.3"; tls12 REFUSED; tls13 ACCEPTED
 
 # Parameters are SecureStrings with the customer-managed key:
@@ -193,7 +195,7 @@ After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2
 | <a name="output_database_name"></a> [database\_name](#output\_database\_name) | Name of the application database |
 | <a name="output_database_port"></a> [database\_port](#output\_database\_port) | Port the Aurora PostgreSQL cluster listens on |
 | <a name="output_db_bootstrap_function_name"></a> [db\_bootstrap\_function\_name](#output\_db\_bootstrap\_function\_name) | The db-bootstrap Lambda; invoke with {"command":"verify"} to re-check the database |
-| <a name="output_db_bootstrap_result"></a> [db\_bootstrap\_result](#output\_db\_bootstrap\_result) | The last bootstrap's verification report (PostGIS version, owner, database state, TLS checks) |
+| <a name="output_db_bootstrap_result"></a> [db\_bootstrap\_result](#output\_db\_bootstrap\_result) | The last bootstrap's verification report (PostGIS and aws_s3 versions, owner, database state, TLS checks) |
 | <a name="output_master_credentials_parameter_name"></a> [master\_credentials\_parameter\_name](#output\_master\_credentials\_parameter\_name) | SecureString with the master credentials; read only by the db-bootstrap Lambda |
 | <a name="output_reader_endpoint"></a> [reader\_endpoint](#output\_reader\_endpoint) | Reader endpoint for the Aurora PostgreSQL cluster |
 | <a name="output_schema_owner_credentials_parameter_name"></a> [schema\_owner\_credentials\_parameter\_name](#output\_schema\_owner\_credentials\_parameter\_name) | SecureString with the schema owner's username, password and jdbcUrl; read by the db-bootstrap and db-migrate Lambdas |

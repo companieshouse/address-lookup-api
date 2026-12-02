@@ -59,6 +59,6 @@ output "db_bootstrap_function_name" {
 }
 
 output "db_bootstrap_result" {
-  description = "The last bootstrap's verification report (PostGIS version, owner, database state, TLS checks)"
+  description = "The last bootstrap's verification report (PostGIS and aws_s3 versions, owner, database state, TLS checks)"
   value       = jsondecode(aws_lambda_invocation.db_bootstrap.result)
 }

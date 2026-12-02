@@ -46,6 +46,9 @@ public final class DownloadService {
 
     private static final String REASON_CODE_ZIP_FILE_UPLOAD_FAILURE = "ZIP_FILE_UPLOAD_FAILURE";
 
+    // terraform/groups/s3 expires Landing objects with this tag after landing_retention_days.
+    static final String RETENTION_TAGGING = "retention=download";
+
     private final S3Client s3;
     private final OsClient os;
     private final AcquisitionProperties properties;
@@ -201,7 +204,8 @@ public final class DownloadService {
                             landingBucket,
                             zipUploadS3Path,
                             expectedDatasetMd5,
-                            properties.maxZipBytes());
+                            properties.maxZipBytes(),
+                            RETENTION_TAGGING);
         } catch (StreamingS3.ChecksumMismatchException e) {
             throw handleChecksumException(
                     e, manifestReleaseId, downloadCommandDataset, zipUploadS3Path);

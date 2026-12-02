@@ -46,6 +46,8 @@ IAM limits each function to:
   Listing the bucket root is denied.
 * versioned reads (`s3:GetObjectVersion`, and `s3:GetObjectVersionTagging` for the
   GuardDuty tag check in Extraction and Upload), because the code reads by `versionId`.
+* `s3:PutObjectTagging` for Download. It tags each ZIP `retention=download` when it
+  creates the upload, so the `terraform/groups/s3` lifecycle rule expires it.
 
 The code must:
 

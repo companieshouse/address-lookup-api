@@ -17,9 +17,10 @@ locals {
 
   # Object actions each function may take on its feed prefixes. The bucket is
   # versioned and the code reads objects and GuardDuty tags by versionId, which
-  # needs the *Version actions.
+  # needs the *Version actions. Download tags its ZIPs retention=download when
+  # it creates the upload, which needs s3:PutObjectTagging.
   feed_actions = {
-    download   = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:AbortMultipartUpload"]
+    download   = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:PutObjectTagging", "s3:AbortMultipartUpload"]
     extraction = ["s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectTagging", "s3:GetObjectVersionTagging", "s3:PutObject", "s3:AbortMultipartUpload"]
     upload     = ["s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectTagging", "s3:GetObjectVersionTagging", "s3:PutObject"]
   }

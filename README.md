@@ -276,7 +276,10 @@ missing or stale artefacts are overwritten at the deterministic key.
 
 Landing key support recognises all six Royal Mail, Built Address and Prebuild Address
 feature types, including package `26088`. CSV keys use
-`<feed>/<packageId>/<versionId>/downloads/<feature type>/<entry>.csv`.
+`landing/<feed>/<packageId>/<versionId>/downloads/<feature type>/<entry>.csv`.
+`KeyLayout` puts every Landing key under `landing/` and every Control key (cursors,
+reconciliation, checksum evidence) under `control/`, the fixed prefixes of the
+acquisition bucket in `terraform/groups/s3`.
 `KeyLayout.LandingObject.isMainCsv()` identifies `<feature type>.csv`; other safe
 CSV entry names are supported as sub-tables. This is key support only: extraction
 and database import remain limited to the pinned Royal Mail catalogue.

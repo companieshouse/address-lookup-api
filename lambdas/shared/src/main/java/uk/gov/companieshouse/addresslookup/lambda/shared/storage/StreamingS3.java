@@ -102,12 +102,31 @@ public final class StreamingS3 {
                     NoSuchAlgorithmException,
                     ChecksumMismatchException,
                     ExistingObjectVerificationException {
+        return putOverwrite(in, bucket, key, expectedMd5, limit, null);
+    }
+
+    /**
+     * As {@link #putOverwrite(InputStream, String, String, String, long)}, with object tags (URL
+     * query form, for example {@code retention=download}) set when the upload is created.
+     */
+    public Uploaded putOverwrite(
+            InputStream in,
+            String bucket,
+            String key,
+            String expectedMd5,
+            long limit,
+            String tagging)
+            throws IOException,
+                    NoSuchAlgorithmException,
+                    ChecksumMismatchException,
+                    ExistingObjectVerificationException {
         return put(
                 in,
                 new ObjectTarget(bucket, key),
                 limit,
                 expectedMd5 == null ? ChecksumVerifier.none() : ChecksumVerifier.md5(expectedMd5),
-                ExistingObjectPolicy.overwrite());
+                ExistingObjectPolicy.overwrite(),
+                tagging);
     }
 
     public static String checksumKey(String key) {
@@ -124,8 +143,25 @@ public final class StreamingS3 {
                     NoSuchAlgorithmException,
                     ChecksumMismatchException,
                     ExistingObjectVerificationException {
+        return put(in, target, limit, verifier, policy, null);
+    }
+
+    private Uploaded put(
+            InputStream in,
+            ObjectTarget target,
+            long limit,
+            ChecksumVerifier verifier,
+            ExistingObjectPolicy policy,
+            String tagging)
+            throws IOException,
+                    NoSuchAlgorithmException,
+                    ChecksumMismatchException,
+                    ExistingObjectVerificationException {
+        // Tags set here apply to the completed object, so they never overwrite tags added later
+        // (for example GuardDuty's scan result).
         String uploadId =
-                s3.createMultipartUpload(b -> b.bucket(target.bucket()).key(target.key()))
+                s3.createMultipartUpload(
+                                b -> b.bucket(target.bucket()).key(target.key()).tagging(tagging))
                         .uploadId();
         LOG.info("Multipart upload started", target.logFields());
 

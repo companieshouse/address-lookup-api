@@ -1,4 +1,3 @@
-data "aws_caller_identity" "current" {}
 
 data "aws_kms_key" "acquisition" {
   key_id = local.kms_key_id

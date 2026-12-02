@@ -47,6 +47,24 @@ class DatabaseBootstrapTest {
     }
 
     @Test
+    void installsAwsS3AndGrantsItToTheOwnerOnAurora() throws Exception {
+        FakeDatabase db = new FakeDatabase().returns("FROM pg_available_extensions", row(1));
+
+        DatabaseBootstrap.bootstrap(db.connection, "master", OWNER);
+
+        assertEquals(
+                List.of(
+                        "CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE",
+                        "GRANT USAGE ON SCHEMA aws_commons TO \"address_lookup_owner\"",
+                        "GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA aws_commons TO"
+                            + " \"address_lookup_owner\"",
+                        "GRANT USAGE ON SCHEMA aws_s3 TO \"address_lookup_owner\"",
+                        "GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA aws_s3 TO"
+                            + " \"address_lookup_owner\""),
+                db.executed.subList(5, db.executed.size()));
+    }
+
+    @Test
     void reRunningUpdatesTheExistingRole() throws Exception {
         FakeDatabase db = new FakeDatabase().returns("SELECT 1 FROM pg_roles", row(1));
 

@@ -22,6 +22,12 @@ variable "instances" {
   }
 }
 
+variable "deletion_protection" {
+  type        = bool
+  description = "Whether the Aurora cluster can be deleted. Set per environment in the profile vars; see the README's rebuild steps."
+  default     = true
+}
+
 variable "release_bucket_name" {
   type        = string
   description = "The S3 bucket holding the db-bootstrap Lambda release artefact"

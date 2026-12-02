@@ -70,7 +70,6 @@ A GuardDuty Malware Protection plan scans new objects under `landing/` only.
   role. The role can manage the GuardDuty EventBridge rule, enable bucket
   notifications, read and tag `landing/` objects, and use the bucket key
   through S3.
-- `prevent_destroy` protects the plan, the role and its policy.
 
 GuardDuty Malware Protection for S3 must be available in the account. One plan
 is allowed per bucket.

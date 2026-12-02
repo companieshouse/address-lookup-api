@@ -42,6 +42,12 @@ public final class Commands {
         send(action, Map.of("planKey", planKey, "dataset", dataset));
     }
 
+    // Keep the historical signature for the buildable retired scan module; never publish.
+    @SuppressWarnings("java:S1172")
+    public void sendIngestion(String action, Map<String, ?> payload) {
+        throw new UnsupportedOperationException("Scan ingestion events have been retired");
+    }
+
     private void send(String action, Map<String, ?> payload)
             throws CommandDispatchException {
         String detail;

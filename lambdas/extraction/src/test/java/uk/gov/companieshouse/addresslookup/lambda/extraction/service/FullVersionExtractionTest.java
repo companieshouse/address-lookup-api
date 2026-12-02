@@ -397,7 +397,9 @@ final class FullVersionExtractionTest {
     assertEquals(503, failure.statusCode());
     assertCheckpointAfterAncillaryUploadFails(members, ancillary, failOnce);
 
+    clearInvocations(s3);
     assertEquals(ExtractionResult.Status.COMPLETE, service.extract(REQUEST, fullContext).status());
+    assertNoZipMemberPayloadRead(fake.objects.get(ZIP), DATASET + ".csv");
     verify(s3, atLeastOnce())
         .getObject(
             argThat((GetObjectRequest request) ->
@@ -491,14 +493,16 @@ final class FullVersionExtractionTest {
 
     var mismatch =
         assertThrows(IllegalArgumentException.class, () -> service.extract(REQUEST, fullContext));
-    assertTrue(mismatch.getMessage().contains("Completed ZIP member content changed"));
+    assertTrue(
+        mismatch.getMessage().contains("Existing checksum evidence differs from the extracted CSV"),
+        mismatch::getMessage);
     assertFalse(state().path("files").path(ZIP).has("members"));
-    assertEquals(uploadsBeforeRetry, fake.uploadCounter);
+    assertEquals(uploadsBeforeRetry + 1, fake.uploadCounter);
     fake.objects.put(evidenceKey, evidence);
 
     assertEquals(
         ExtractionResult.Status.IN_PROGRESS, service.extract(REQUEST, fullContext).status());
-    assertEquals(uploadsBeforeRetry + 1, fake.uploadCounter);
+    assertEquals(uploadsBeforeRetry + 3, fake.uploadCounter);
     assertEquals(List.of(CSV, ancillary), fake.completedKeys);
     assertEquals(
         CSV,
@@ -551,11 +555,10 @@ final class FullVersionExtractionTest {
             .path(DATASET + ".csv")
             .path("versionId")
             .asText());
-    members.put(DATASET + ".csv", header() + "\nchanged\n");
-    fake.objects.put(ZIP, zip(members));
-    var changedContent =
+    fake.versions.put(ZIP, "zip-v2");
+    var changedSource =
         assertThrows(IllegalArgumentException.class, () -> service.extract(REQUEST, fullContext));
-    assertTrue(changedContent.getMessage().contains("Completed ZIP member content changed"));
+    assertTrue(changedSource.getMessage().contains("FULL file changed after scan"));
     assertEquals("PENDING", state().path("files").path(ZIP).path("status").asText());
   }
 
@@ -1202,18 +1205,17 @@ final class FullVersionExtractionTest {
         skippedContent.length(),
         state().path("files").path(ZIP).path("members").path(skippedName).path("bytes").asLong());
 
-    int nameAt = indexOf(archive, skippedName.getBytes(StandardCharsets.UTF_8));
+    assertNoZipMemberPayloadRead(archive, skippedName);
+  }
+
+  private void assertNoZipMemberPayloadRead(byte[] archive, String name) {
+    int nameAt = indexOf(archive, name.getBytes(StandardCharsets.UTF_8));
     assertTrue(nameAt >= 30);
     int extraLength =
         Short.toUnsignedInt(
             ByteBuffer.wrap(archive).order(ByteOrder.LITTLE_ENDIAN).getShort(nameAt - 2));
-    long skippedStart = nameAt + skippedName.length() + extraLength;
-    long skippedEnd =
-        skippedStart
-            + (compressed
-                ? compressedSizeFromCentralDirectory(archive, skippedName)
-                : skippedContent.length())
-            - 1;
+    long payloadStart = nameAt + name.length() + extraLength;
+    long payloadEnd = payloadStart + compressedSizeFromCentralDirectory(archive, name) - 1;
     var requests = org.mockito.ArgumentCaptor.forClass(GetObjectRequest.class);
     verify(s3, atLeastOnce()).getObject(requests.capture());
     for (GetObjectRequest request : requests.getAllValues()) {
@@ -1224,8 +1226,8 @@ final class FullVersionExtractionTest {
       long start = Long.parseLong(bounds[0]);
       long end = Long.parseLong(bounds[1]);
       assertTrue(
-          end < skippedStart || start > skippedEnd,
-          "Range overlaps skipped ZIP member payload: " + request.range());
+          end < payloadStart || start > payloadEnd,
+          "Range overlaps ZIP member payload: " + request.range());
     }
   }
 

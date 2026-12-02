@@ -13,14 +13,11 @@ import java.io.PushbackInputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import java.security.DigestInputStream;
-import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,8 +44,6 @@ import uk.gov.companieshouse.logging.LoggerFactory;
 public final class ExtractionComponent {
   private static final Logger LOG = LoggerFactory.getLogger(ExtractionComponent.class.getName());
   private static final int MAX_CSV_HEADER_BYTES = 64 * 1024;
-  private static final int DRAIN_BUFFER_BYTES = 1024 * 1024;
-  private static final long PROGRESS_INTERVAL_BYTES = 256L * 1024 * 1024;
   private static final String TOO_MANY_ZIP_ENTRIES = "Too many ZIP entries";
   private static final String BYTES_FIELD = "bytes";
   private static final String ACTION_FIELD = "action";
@@ -254,15 +249,16 @@ public final class ExtractionComponent {
     String outputKey =
         session.prefix() + (action == EntryAction.LOAD ? "" : session.dataset() + "/") + name;
     PriorMember prior = resolvePrior(session, name, outputKey, action);
-    ExtractedMember extracted =
-        action == EntryAction.SKIP
-            ? new ExtractedMember(null, entry.getSize())
-            : extractMember(session, entry, action, prior, outputKey);
-    if (action == EntryAction.SKIP && prior.member() != null) {
+    if (prior.member() != null && (action == EntryAction.SKIP || prior.checkpointed())) {
       check(
-          prior.member().bytes() == extracted.bytes(),
+          prior.member().bytes() == entry.getSize(),
           "Completed ZIP member size changed: " + name);
     }
+    long bytes = prior.member() != null ? prior.member().bytes() : entry.getSize();
+    ExtractedMember extracted =
+        action == EntryAction.SKIP || prior.checkpointed()
+            ? new ExtractedMember(null, bytes)
+            : extractMember(session, entry, action, prior, outputKey);
     if (!prior.checkpointed()) {
       Member completed =
           extracted.uploaded() == null
@@ -393,15 +389,6 @@ public final class ExtractionComponent {
                         prior.previouslyRecovering()),
                     progress ->
                         logUploadProgress(name, "RECOVER", limited, session.context(), progress));
-      } else if (prior.member() != null) {
-        var digest = MessageDigest.getInstance("SHA-256");
-        drainReplay(new DigestInputStream(content, digest), limited, name, session.context());
-        check(
-            prior.member().sha256().equals(HexFormat.of().formatHex(digest.digest())),
-            "Completed ZIP member content changed: " + name);
-        check(
-            prior.member().bytes() == limited.entryExpanded,
-            "Completed ZIP member size changed: " + name);
       } else {
         uploaded =
             new StreamingS3(s3, session.context()::getRemainingTimeInMillis)
@@ -540,36 +527,6 @@ public final class ExtractionComponent {
         outputKey,
         required(evidence, "versionId"),
         required(evidence, "sha256"));
-  }
-
-  private static void drainReplay(
-      InputStream content, VerifiedEntryInputStream limited, String name, Context context)
-      throws IOException {
-    byte[] buffer = new byte[DRAIN_BUFFER_BYTES];
-    long started = System.nanoTime();
-    long nextProgress = PROGRESS_INTERVAL_BYTES;
-    while (content.read(buffer) != -1) {
-      if (limited.entryExpanded >= nextProgress) {
-        LOG.info(
-            "FULL ZIP member progress",
-            Map.of(
-                MEMBER_FIELD,
-                name,
-                ACTION_FIELD,
-                "REPLAY",
-                EXPANDED_BYTES_FIELD,
-                limited.entryExpanded,
-                COMPRESSED_BYTES_FIELD,
-                limited.entryCompressed,
-                "read_inflate_ms",
-                millis(System.nanoTime() - started),
-                "upload_ms",
-                0,
-                REMAINING_MS_FIELD,
-                context.getRemainingTimeInMillis()));
-        nextProgress = limited.entryExpanded + PROGRESS_INTERVAL_BYTES;
-      }
-    }
   }
 
   private static long millis(long nanos) {

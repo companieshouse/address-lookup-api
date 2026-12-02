@@ -275,6 +275,17 @@ FULL ZIP extraction uploads only the primary `<dataset>.csv`; recognised ancilla
 members are skipped without inflating them. The separate `orderSummary.json` files
 are still copied. Extraction waits until the ZIP and order summary for every dataset
 declared in the completion manifest are present before initialising unpack state.
+The Scan Lambda is retained as a buildable, non-deployable historical module, but its
+handler rejects invocations and its `uk.gov.companieshouse.address-lookup.ingest`
+notifications are retired by design. FULL extraction checks Landing scan tags directly
+instead of consuming `ExtractRequested` or publishing `DatasetReady`, `ManifestReady`
+and `StepRejected`.
+COU extraction and dispatch are out of scope and require a separate implementation.
+Check deployed EventBridge rules and Step Functions for consumers of the retired source
+before rollout; this repository does not define those integrations.
+On retry, a completed ZIP member with an unchanged output version is skipped without
+re-inflating its payload; missing outputs are recovered from the pinned ZIP. Outputs
+without member checkpoints are verified through the idempotent upload path before adoption.
 Existing in-progress FULL versions with ancillary member checkpoints
 must finish under the old policy before switching to this one; completed outputs are
 not removed automatically.

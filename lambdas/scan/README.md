@@ -1,4 +1,12 @@
-# Scan Lambda
+# Scan Lambda (retired)
+
+This module is retained to compile and test the historical scan router, not to deploy it.
+The handler rejects every invocation and `Commands.sendIngestion` cannot publish events.
+The Maven module produces no shaded Lambda deployment artefact. The routing contract
+below is historical and must not be used to configure new EventBridge consumers.
+FULL extraction checks Landing scan tags directly; COU extraction is a separate task.
+Before rollout, verify that deployed EventBridge rules and Step Functions do not depend
+on `uk.gov.companieshouse.address-lookup.ingest`; they are not defined in this repository.
 
 Build target and Lambda runtime: Java 25.
 

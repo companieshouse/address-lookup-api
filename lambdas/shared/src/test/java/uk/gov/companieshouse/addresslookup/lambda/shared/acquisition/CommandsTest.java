@@ -62,6 +62,16 @@ final class CommandsTest {
     }
 
     @Test
+    void retiredIngestionCommandsCannotPublishEvents() {
+        var failure =
+                assertThrows(
+                        UnsupportedOperationException.class,
+                        () -> commands.sendIngestion("ExtractRequested", Map.of()));
+        assertEquals("Scan ingestion events have been retired", failure.getMessage());
+        verifyNoInteractions(events);
+    }
+
+    @Test
     void wrapsSerialisationFailure() throws Exception {
         var json = mock(ObjectMapper.class);
         var failure = new JsonProcessingException("serialisation failed") {};

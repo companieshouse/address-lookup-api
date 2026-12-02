@@ -38,6 +38,8 @@ Connected as the master user (the only code that uses it):
    * the database is **EMPTY** (no schemas or relations except PostGIS's own) or **MIGRATED**
      (`flyway_schema_history` exists). **NOT_EMPTY** fails with the offending objects listed, because Flyway
      would stop with a "non-empty schema" error
+   * when **MIGRATED**, `flyway_schema_history` has no failed migrations. The report shows the latest applied
+     version (`flywayVersion`) and the failure count (`failedMigrations`)
    * `ssl_min_protocol_version` is `TLSv1.3`, and its own connection uses TLS 1.3
    * a client without TLS is refused. Aurora applies `rds.force_ssl` through pg_hba.conf and doesn't expose it as a
      setting, so the probe sends a startup message for the role `address_lookup_tls_probe` (it need not exist)
@@ -152,7 +154,8 @@ terraform output -json db_bootstrap_result
 aws lambda invoke --function-name "$FN" --cli-binary-format raw-in-base64-out \
   --payload '{"command":"verify"}' /dev/stdout
 #   databaseState EMPTY before the first Flyway run, MIGRATED after; postgisVersion and awsS3Version set;
-#   schemaOwner != master; plaintext REFUSED; sslMinProtocolVersion "TLSv1.3"; tls12 REFUSED; tls13 ACCEPTED
+#   schemaOwner != master; plaintext REFUSED; sslMinProtocolVersion "TLSv1.3"; tls12 REFUSED; tls13 ACCEPTED;
+#   tables lists every application table and view; flywayVersion and failedMigrations 0 once MIGRATED
 
 # Parameters are SecureStrings with the customer-managed key:
 aws ssm describe-parameters --parameter-filters "Key=Name,Option=BeginsWith,Values=/address-lookup/$ENV/db/" \

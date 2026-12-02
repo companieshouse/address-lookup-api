@@ -36,6 +36,9 @@ public final class BootstrapVerifier {
             String schemaOwner,
             DatabaseState databaseState,
             List<String> objects,
+            List<String> tables,
+            String flywayVersion,
+            Integer failedMigrations,
             String plaintext,
             String sslMinProtocolVersion,
             String connectionTls,
@@ -70,6 +73,29 @@ public final class BootstrapVerifier {
                                   AND d.objid = n.oid AND d.deptype = 'e')
             ) objects ORDER BY name LIMIT 20
             """;
+
+    /** Every application table and view, extension-owned ones excluded; views are suffixed. */
+    private static final String TABLES_SQL =
+            """
+            SELECT n.nspname || '.' || c.relname
+                   || CASE c.relkind WHEN 'v' THEN ' (view)' WHEN 'm' THEN ' (materialized view)' ELSE '' END
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind IN ('r', 'p', 'v', 'm')
+              AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%'
+              AND NOT c.relispartition
+              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
+                              AND d.objid = c.oid AND d.deptype = 'e')
+            ORDER BY 1
+            """;
+
+    private static final String FLYWAY_VERSION_SQL =
+            """
+            SELECT version FROM public.flyway_schema_history
+            WHERE success AND version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1
+            """;
+
+    private static final String FLYWAY_FAILED_SQL =
+            "SELECT count(*) FROM public.flyway_schema_history WHERE NOT success";
 
     private static final String OWNER_SQL =
             """
@@ -126,9 +152,20 @@ public final class BootstrapVerifier {
         String awsS3 = checkAwsS3(master, schemaOwner, failures);
 
         List<String> objects = List.of();
+        String flywayVersion = null;
+        Integer failedMigrations = null;
         DatabaseState state;
         if (string(master, HISTORY_SQL, null) != null) {
             state = DatabaseState.MIGRATED;
+            flywayVersion = string(master, FLYWAY_VERSION_SQL, null);
+            String failed = string(master, FLYWAY_FAILED_SQL, null);
+            failedMigrations = failed == null ? 0 : Integer.parseInt(failed);
+            if (failedMigrations > 0) {
+                failures.add(
+                        "flyway_schema_history has "
+                                + failedMigrations
+                                + " failed migration(s); fix them, then run the db-migrate repair");
+            }
         } else {
             objects = strings(master, OBJECTS_SQL);
             state = objects.isEmpty() ? DatabaseState.EMPTY : DatabaseState.NOT_EMPTY;
@@ -189,6 +226,9 @@ public final class BootstrapVerifier {
                         schemaOwner,
                         state,
                         objects,
+                        strings(master, TABLES_SQL),
+                        flywayVersion,
+                        failedMigrations,
                         plaintext,
                         minProtocol,
                         connectionTls,

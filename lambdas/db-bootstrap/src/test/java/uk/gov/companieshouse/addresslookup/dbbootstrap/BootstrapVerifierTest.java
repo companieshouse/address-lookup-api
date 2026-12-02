@@ -49,6 +49,9 @@ class BootstrapVerifierTest {
         assertEquals("3.6.0", report.postgisVersion());
         assertNull(report.awsS3Version());
         assertEquals(BootstrapVerifier.DatabaseState.EMPTY, report.databaseState());
+        assertEquals(List.of(), report.tables());
+        assertNull(report.flywayVersion());
+        assertNull(report.failedMigrations());
         assertEquals("REFUSED", report.plaintext());
         assertEquals("TLSv1.3", report.sslMinProtocolVersion());
         assertEquals("REFUSED", report.tls12());
@@ -61,12 +64,43 @@ class BootstrapVerifierTest {
         FakeDatabase db =
                 FakeDatabase.ready()
                         .returns("relname = 'flyway_schema_history'", row("public"))
-                        .returns("UNION ALL", row("os_data.address"));
+                        .returns("UNION ALL", row("os_data.address"))
+                        .returns("ORDER BY installed_rank", row("2026.007"))
+                        .returns("NOT success", row(0))
+                        .returns(
+                                "' (view)'",
+                                row("address_lookup.address_lookup (view)"),
+                                row("public.flyway_schema_history"));
 
         BootstrapVerifier.Report report =
                 new BootstrapVerifier(probe).verify(db.connection, MASTER, OWNER);
 
         assertEquals(BootstrapVerifier.DatabaseState.MIGRATED, report.databaseState());
+        assertEquals("2026.007", report.flywayVersion());
+        assertEquals(0, report.failedMigrations());
+        assertEquals(
+                List.of("address_lookup.address_lookup (view)", "public.flyway_schema_history"),
+                report.tables());
+        assertEquals(List.of(), report.objects());
+        assertTrue(report.failures().isEmpty(), report.failures().toString());
+    }
+
+    @Test
+    void failsWhenFlywayHistoryHasAFailedMigration() throws Exception {
+        FakeDatabase db =
+                FakeDatabase.ready()
+                        .returns("relname = 'flyway_schema_history'", row("public"))
+                        .returns("ORDER BY installed_rank", row("2026.006"))
+                        .returns("NOT success", row(1));
+
+        BootstrapVerifier.VerificationException e =
+                assertThrows(
+                        BootstrapVerifier.VerificationException.class,
+                        () -> new BootstrapVerifier(probe).verify(db.connection, MASTER, OWNER));
+
+        assertEquals(1, e.report().failedMigrations());
+        assertEquals("2026.006", e.report().flywayVersion());
+        assertTrue(e.getMessage().contains("1 failed migration(s)"), e.getMessage());
     }
 
     @Test

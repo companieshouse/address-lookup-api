@@ -29,6 +29,8 @@ Prefixes are object keys, not directories. No empty folder objects are created.
 | `source_bucket` | Bucket name. Set `CONTROL_BUCKET` and `LANDING_BUCKET` to this value. |
 | `acquisition_prefixes` | The `control/` and `landing/` prefixes. |
 | `kms_key_arn` | The KMS key used for bucket encryption. |
+| `guardduty_malware_protection_plan_id` | The GuardDuty Malware Protection plan for `landing/`. |
+| `guardduty_role_arn` | The IAM role GuardDuty assumes to scan and tag objects. |
 
 ## Bucket settings
 
@@ -56,6 +58,21 @@ Manifests and archives are not tagged, so they do not expire. Download must add
 the `retention=download` tag; until it does, Landing objects do not expire.
 
 The retention periods are placeholders. Agree them before staging and live.
+
+## Malware scanning
+
+A GuardDuty Malware Protection plan scans new objects under `landing/` only.
+`control/` is not scanned.
+
+- Tagging is enabled. GuardDuty adds a `GuardDutyMalwareScanStatus` tag to each
+  scanned object. Downstream Lambdas read the tag before they use an object.
+- GuardDuty assumes the `address-lookup-<environment>-guardduty-malware-scan`
+  role. The role can manage the GuardDuty EventBridge rule, enable bucket
+  notifications, read and tag `landing/` objects, and use the bucket key
+  through S3.
+
+GuardDuty Malware Protection for S3 must be available in the account. One plan
+is allowed per bucket.
 
 ## Database import
 

@@ -63,10 +63,11 @@ final class CommandsTest {
 
     @Test
     void retiredIngestionCommandsCannotPublishEvents() {
+        var payload = Map.<String, Object>of();
         var failure =
                 assertThrows(
                         UnsupportedOperationException.class,
-                        () -> commands.sendIngestion("ExtractRequested", Map.of()));
+                        () -> commands.sendIngestion("ExtractRequested", payload));
         assertEquals("Scan ingestion events have been retired", failure.getMessage());
         verifyNoInteractions(events);
     }

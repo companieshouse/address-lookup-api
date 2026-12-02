@@ -9,10 +9,12 @@ import org.junit.jupiter.api.Test;
 class HandlerTest {
     @Test
     void retiredHandlerRejectsInvocations() {
+        var handler = new Handler();
+        var event = Map.<String, Object>of();
         var failure =
                 assertThrows(
                         UnsupportedOperationException.class,
-                        () -> new Handler().handleRequest(Map.of(), null));
+                        () -> handler.handleRequest(event, null));
         assertEquals("Scan Lambda has been retired", failure.getMessage());
     }
 }

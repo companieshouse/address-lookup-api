@@ -53,7 +53,7 @@ public final class DatabaseBootstrap {
             }
 
             // The schema owner cannot create roles, so the Upload Lambda group role is created here
-            // and migration V2026.009 grants its privileges.
+            // and migration V2026.006 grants its privileges.
             if (!roleExists(master, UPLOAD_ROLE)) {
                 execute(master, quoted(master, "CREATE ROLE %I NOLOGIN", UPLOAD_ROLE));
             }

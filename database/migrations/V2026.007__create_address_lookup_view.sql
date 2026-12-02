@@ -1,7 +1,7 @@
--- Jira: ALS-83
+-- Jira: ALS-188
 -- Purpose: Expose the Royal Mail v2 GB and ISL tables through one lookup view.
 -- Author/team: Address Lookup Service
--- Date: 2026-10-13
+-- Date: 2026-12-01
 CREATE VIEW address_lookup.address_lookup AS
 SELECT
     'GB-' || gb.udprn::text AS id,

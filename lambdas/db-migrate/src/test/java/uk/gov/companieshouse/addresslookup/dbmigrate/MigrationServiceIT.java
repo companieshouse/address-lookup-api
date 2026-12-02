@@ -59,22 +59,11 @@ class MigrationServiceIT {
             List.of(
                     "V2026.001__create_postgis_and_schemas.sql",
                     "V2026.002__create_dataset_contract.sql",
-                    "V2026.003__create_royalmailaddress_v2_tables.sql",
-                    "V2026.004__create_address_lookup_view.sql",
-                    "V2026.005__create_staging_manifest_and_import_ledger.sql",
-                    "V2026.006__create_staging_ngd_tables.sql",
-                    "V2026.007__create_release_history.sql",
-                    "V2026.008__create_completeness_check.sql",
-                    "V2026.009__create_upload_lambda_role.sql",
-                    "V2026.010__create_full_staging_schema.sql",
-                    "V2026.011__create_full_import_procedure.sql",
-                    "V2026.012__create_full_build_indexes_procedure.sql",
-                    "V2026.013__create_full_promote_procedure.sql",
-                    "V2026.014__create_ngd_builtaddress_tables.sql",
-                    "V2026.015__create_ngd_builtaddress_staging_tables.sql",
-                    "V2026.016__register_ngd_builtaddress_datasets.sql",
-                    "V2026.017__use_contract_table_names_in_full_procedures.sql",
-                    "V2026.018__build_full_geometry_and_enable_ngd_datasets.sql");
+                    "V2026.003__create_active_tables_and_release_history.sql",
+                    "V2026.004__create_staging_manifest_and_import_ledger.sql",
+                    "V2026.005__create_release_functions_and_active_indexes.sql",
+                    "V2026.006__create_upload_lambda_role.sql",
+                    "V2026.007__create_address_lookup_view.sql");
 
     private String database;
 
@@ -105,7 +94,7 @@ class MigrationServiceIT {
         var first = run(snapshot, Command.MIGRATE);
         assertEquals("SUCCESS", first.get("status"));
         assertEquals(BASELINE, first.get("applied"));
-        assertEquals("2026.018", first.get("schemaVersion"));
+        assertEquals("2026.007", first.get("schemaVersion"));
         assertTrue(viewExists("address_lookup", "address_lookup"));
         assertEquals(
                 0,
@@ -117,7 +106,7 @@ class MigrationServiceIT {
         var validate = run(snapshot, Command.VALIDATE);
         assertEquals(true, validate.get("valid"));
         assertEquals(List.of(), validate.get("pending"));
-        assertEquals("2026.018", validate.get("schemaVersion"));
+        assertEquals("2026.007", validate.get("schemaVersion"));
     }
 
     @Test

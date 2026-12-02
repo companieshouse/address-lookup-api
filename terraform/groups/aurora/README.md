@@ -171,7 +171,7 @@ psql "host=$HOST dbname=addressdb sslmode=require" -c "SELECT extname FROM pg_ex
 psql "host=$HOST dbname=addressdb sslmode=require ssl_max_protocol_version=TLSv1.2" -c 'SELECT 1'  # refused
 ```
 
-After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2026.004 applied with no
+After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2026.007 applied with no
 "non-empty schema" error.
 
 <!-- BEGIN_TF_DOCS -->

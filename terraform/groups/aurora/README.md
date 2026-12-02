@@ -89,6 +89,58 @@ Lambdas read the parameter on every invocation, so nothing is redeployed; the ne
 `info` uses the new password. Rotating the master password in Vault is applied by the aurora module
 and the master parameter in the same apply.
 
+## Rebuilding cidev from scratch
+
+Use this to drop every table in cidev and recreate them. Do not use a Flyway migration for it: a
+migration runs in every environment, so staging and live would create, drop and recreate their tables.
+Flyway `clean` is disabled in `db-migrate` on purpose.
+
+`deletion_protection` is `false` in the cidev profile and `true` in staging and live. Staging and live
+can't be deleted this way.
+
+1. Make sure the last `cidev-aurora-apply` ran with `deletion_protection = false`:
+
+   ```sh
+   aws rds describe-db-clusters --db-cluster-identifier cidev-address-rds \
+     --query 'DBClusters[0].DeletionProtection'   # false
+   ```
+
+2. The module takes a final snapshot named `cidev-address-rds-final`. The destroy fails if one already
+   exists from an earlier rebuild, so check first and delete the old one if you don't need it:
+
+   ```sh
+   aws rds describe-db-cluster-snapshots --db-cluster-snapshot-identifier cidev-address-rds-final
+   ```
+
+3. Destroy `db-migrate` first. Its security group rules point at the Aurora and SSM endpoint security
+   groups, and AWS won't delete those groups while the rules exist. Use the same `TF_VAR_*` values as a
+   local plan (Vault credentials, `release_bucket_name`, `release_artifact_key`, `snapshot_bucket_name`):
+
+   ```sh
+   terraform-runner -g db-migrate -p development-eu-west-2 -e cidev -c destroy
+   ```
+
+4. Destroy this group (with `TF_VAR_release_bucket_name` and `TF_VAR_db_bootstrap_release_artifact_key`
+   set). Deleting the cluster takes about 10 minutes; the Lambda security groups can take longer while
+   AWS releases their network interfaces.
+
+   ```sh
+   terraform-runner -g aurora -p development-eu-west-2 -e cidev -c destroy
+   ```
+
+5. Rebuild through the pipeline, in order:
+   1. `cidev-aurora-plan`, then `cidev-aurora-apply`. The cluster ID changes, so the bootstrap runs on the
+      empty database: PostGIS, aws_s3, the schema owner, then verify.
+   2. `cidev-s3-plan`, then `cidev-s3-apply`. This re-attaches the `s3Import` role
+      (`aws_rds_cluster_role_association.aurora_import`), which was removed with the old cluster.
+   3. `cidev-db-migrate-lambda-plan`, then `cidev-db-migrate-lambda-apply`.
+   4. `cidev-db-schema-migrate`. Flyway creates every table from `V2026.001`.
+
+6. Check: `terraform output -json db_bootstrap_result` shows `databaseState` `EMPTY` (before step 5.4),
+   and Flyway `info` shows every migration applied.
+
+The cidev API can't reach the database between steps 3 and 5.4.
+
 ## Verifying the acceptance criteria
 
 ```sh
@@ -185,6 +237,7 @@ After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2
 | <a name="input_db_bootstrap_release_artifact_key"></a> [db\_bootstrap\_release\_artifact\_key](#input\_db\_bootstrap\_release\_artifact\_key) | Key of the db-bootstrap Lambda code (address-lookup-db-bootstrap-<version>.zip) in the release bucket | `string` | n/a | yes |
 | <a name="input_db_bootstrap_timeout_seconds"></a> [db\_bootstrap\_timeout\_seconds](#input\_db\_bootstrap\_timeout\_seconds) | Timeout, in seconds, for the db-bootstrap Lambda | `number` | `120` | no |
 | <a name="input_db_migrate_function_name"></a> [db\_migrate\_function\_name](#input\_db\_migrate\_function\_name) | function\_name of the db-migrate Lambda (terraform/groups/db-migrate); its role may read the schema-owner parameter through the SSM endpoint | `string` | `"address-lookup-db-migrate"` | no |
+| <a name="input_deletion_protection"></a> [deletion\_protection](#input\_deletion\_protection) | Whether the Aurora cluster can be deleted. Set per environment in the profile vars; see the README's rebuild steps. | `bool` | `true` | no |
 | <a name="input_environment"></a> [environment](#input\_environment) | The environment name, defined in environments vars. | `string` | n/a | yes |
 | <a name="input_hashicorp_vault_password"></a> [hashicorp\_vault\_password](#input\_hashicorp\_vault\_password) | The password used when retrieving configuration from Hashicorp Vault | `string` | n/a | yes |
 | <a name="input_hashicorp_vault_username"></a> [hashicorp\_vault\_username](#input\_hashicorp\_vault\_username) | The username used when retrieving configuration from Hashicorp Vault | `string` | n/a | yes |

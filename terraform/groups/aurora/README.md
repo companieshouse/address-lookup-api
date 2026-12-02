@@ -9,7 +9,7 @@ migration Lambdas read from Parameter Store.
 | What | Details |
 |------|---------|
 | Aurora cluster | `<env>-address-rds`, database `addressdb`, terraform-modules `aws/aurora`. |
-| S3 import | `rds.allowed_extensions` permits `aws_s3` and `aws_commons`; Aurora security-group egress on TCP 443 to the regional AWS-managed S3 prefix list. Confirm a route to S3 exists from the database subnets and any endpoint policy permits the acquisition bucket. The `s3Import` role is associated by `terraform/groups/s3`. The bootstrap installs `aws_s3` (with `aws_commons`) and lets the schema owner run it. |
+| S3 import | `rds.allowed_extensions` permits `aws_s3` and `aws_commons`; Aurora security-group egress on TCP 443 to the regional AWS-managed S3 prefix list. Confirm a route to S3 exists from the database subnets and any endpoint policy permits the acquisition bucket. The `s3Import` role (`address-lookup-<env>-s3-import`, `s3-import.tf`) is created and associated here; it can list and read `landing/` in `address-lookup-<env>-acquisition` (`terraform/groups/s3`) and decrypt with `alias/<aws_profile>/environment-services-kms`. The bootstrap installs `aws_s3` (with `aws_commons`) and lets the schema owner run it. |
 | TLS | Cluster parameter group: `rds.force_ssl=1`, `ssl_min_protocol_version=TLSv1.3` (the agreed post-quantum readiness step). Both the master and schema-owner jdbcUrls use `sslmode=require`: always encrypted, with no CA file in the repo or the Lambda zips. The cluster refuses non-TLS and pre-1.3 connections. |
 | Credentials | SecureStrings `/address-lookup/<env>/db/master` and `/address-lookup/<env>/db/schema-owner` = `{"username","password","jdbcUrl"}` (writer endpoint), written from Vault by `module.credentials` and encrypted with `alias/<aws_profile>/environment-services-kms`. |
 | SSM endpoint | Interface endpoint `address-lookup-<env>-ssm` (private DNS off) and its security group `address-lookup-<env>-ssm-endpoint`. Its policy lets the bootstrap Lambda read both parameters and the db-migrate Lambda's role read only the schema owner's. `terraform/groups/db-migrate` looks both up by Name tag. |
@@ -152,7 +152,10 @@ After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2
 
 | Name | Type |
 |------|------|
+| [aws_iam_role.aurora_import](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
+| [aws_iam_role_policy.aurora_import](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_lambda_invocation.db_bootstrap](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_invocation) | resource |
+| [aws_rds_cluster_role_association.aurora_import](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/rds_cluster_role_association) | resource |
 | [aws_security_group.ssm_endpoint](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
 | [aws_vpc_endpoint.ssm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_endpoint) | resource |
 | [aws_vpc_security_group_egress_rule.db_bootstrap_dns](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
@@ -162,6 +165,8 @@ After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2
 | [aws_vpc_security_group_ingress_rule.ssm_endpoint_from_db_bootstrap](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.db_bootstrap](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.aurora_import](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.aurora_import_assume_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.ssm_endpoint](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_kms_key.parameters](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/kms_key) | data source |
 | [aws_subnets.data](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/subnets) | data source |
@@ -198,6 +203,7 @@ After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2
 | <a name="output_db_bootstrap_result"></a> [db\_bootstrap\_result](#output\_db\_bootstrap\_result) | The last bootstrap's verification report (PostGIS and aws_s3 versions, owner, database state, TLS checks) |
 | <a name="output_master_credentials_parameter_name"></a> [master\_credentials\_parameter\_name](#output\_master\_credentials\_parameter\_name) | SecureString with the master credentials; read only by the db-bootstrap Lambda |
 | <a name="output_reader_endpoint"></a> [reader\_endpoint](#output\_reader\_endpoint) | Reader endpoint for the Aurora PostgreSQL cluster |
+| <a name="output_s3_import_role_arn"></a> [s3\_import\_role\_arn](#output\_s3\_import\_role\_arn) | The s3Import role associated with the cluster; reads landing/ in the acquisition bucket |
 | <a name="output_schema_owner_credentials_parameter_name"></a> [schema\_owner\_credentials\_parameter\_name](#output\_schema\_owner\_credentials\_parameter\_name) | SecureString with the schema owner's username, password and jdbcUrl; read by the db-bootstrap and db-migrate Lambdas |
 | <a name="output_security_group_id"></a> [security\_group\_id](#output\_security\_group\_id) | The Aurora cluster's security group |
 | <a name="output_ssm_endpoint_dns_name"></a> [ssm\_endpoint\_dns\_name](#output\_ssm\_endpoint\_dns\_name) | DNS name of the SSM interface endpoint (AWS\_ENDPOINT\_URL\_SSM) |

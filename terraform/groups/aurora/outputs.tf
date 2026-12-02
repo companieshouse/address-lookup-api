@@ -62,3 +62,8 @@ output "db_bootstrap_result" {
   description = "The last bootstrap's verification report (PostGIS and aws_s3 versions, owner, database state, TLS checks)"
   value       = jsondecode(aws_lambda_invocation.db_bootstrap.result)
 }
+
+output "s3_import_role_arn" {
+  description = "The s3Import role associated with the cluster; reads landing/ in the acquisition bucket"
+  value       = aws_iam_role.aurora_import.arn
+}

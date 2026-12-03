@@ -4,6 +4,8 @@ locals {
   name_prefix               = "${local.stack_name}-${var.environment}"
   global_prefix             = "global-${var.environment}"
   service_name              = "address-lookup-api"
+  database_service_name     = "address-rds"
+  database_port             = data.aws_rds_cluster.aurora.port
   container_port            = "8080"
   eric_port                 = "10000"
   docker_repo               = "address-lookup-api"

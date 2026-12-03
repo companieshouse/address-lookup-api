@@ -352,6 +352,22 @@ final class FullVersionExtractionTest {
   }
 
   @Test
+  void truncatedDeflateDataIsReportedAsInvalidZip() throws Exception {
+    fake.scanStatus.put(ZIP, "NO_THREATS_FOUND");
+    var rnd = new java.util.Random(1);
+    var body = new StringBuilder(header()).append('\n');
+    for (int i = 0; i < 20_000; i++) body.append(rnd.nextLong()).append('\n');
+    byte[] zip = zip(Map.of(DATASET + ".csv", body.toString()));
+    // Local header is 30 + name bytes; cut the compressed data short by zeroing nothing but shrinking the stream.
+    int dataStart = 30 + (DATASET + ".csv").length();
+    byte[] broken = zip.clone();
+    java.util.Arrays.fill(broken, dataStart + 1000, dataStart + 1000 + 64, (byte) 0);
+    java.util.Arrays.fill(broken, dataStart + 1064, broken.length - 400, (byte) 0);
+    fake.objects.put(ZIP, broken);
+    assertRejected("INVALID_ZIP");
+  }
+
+  @Test
   void failedZipRemainsPendingAndCanBeRetried() throws Exception {
     fake.scanStatus.put(ZIP, "NO_THREATS_FOUND");
     fake.objects.put(ZIP, zip(Map.of("../bad.csv", "bad")));

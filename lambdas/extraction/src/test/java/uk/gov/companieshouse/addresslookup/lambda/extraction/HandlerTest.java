@@ -8,13 +8,24 @@ import com.amazonaws.services.lambda.runtime.Context;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
+import java.util.zip.ZipException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+import uk.gov.companieshouse.addresslookup.lambda.extraction.exception.ArchiveValidationException;
+import uk.gov.companieshouse.addresslookup.lambda.extraction.exception.CsvHeaderException;
+import uk.gov.companieshouse.addresslookup.lambda.extraction.exception.ExtractionFailureException;
+import uk.gov.companieshouse.addresslookup.lambda.extraction.exception.MissingPrimaryCsvException;
+import uk.gov.companieshouse.addresslookup.lambda.extraction.exception.PermanentExtractionException;
+import uk.gov.companieshouse.addresslookup.lambda.extraction.exception.TransientExtractionException;
 import uk.gov.companieshouse.addresslookup.lambda.extraction.service.ExtractionComponent;
 import uk.gov.companieshouse.addresslookup.lambda.extraction.service.ExtractionResult;
 import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AcquisitionApplication;
@@ -58,9 +69,64 @@ class HandlerTest {
 
     var thrown =
         assertThrows(
-            Handler.ExtractionFailureException.class,
+            PermanentExtractionException.class,
             () -> handler.handleRequest(TEST_EVENT, context));
     assertSame(failure, thrown.getCause());
+  }
+
+  @Test
+  void classifiesDeadlineAsTransient() throws Exception {
+    var failure = new IOException("Multipart upload deadline approaching");
+    Mockito.when(service.extract(TEST_EVENT, context)).thenThrow(failure);
+
+    assertThrows(
+        TransientExtractionException.class,
+        () -> handler.handleRequest(TEST_EVENT, context));
+  }
+
+  @Test
+  void classifiesS3ServerErrorAsTransientAndNotFoundAsPermanent() throws Exception {
+    Mockito.when(service.extract(TEST_EVENT, context))
+        .thenThrow(S3Exception.builder().statusCode(503).build())
+        .thenThrow(S3Exception.builder().statusCode(404).build());
+
+    assertThrows(
+        TransientExtractionException.class,
+        () -> handler.handleRequest(TEST_EVENT, context));
+    assertThrows(
+        PermanentExtractionException.class,
+        () -> handler.handleRequest(TEST_EVENT, context));
+  }
+
+  @ParameterizedTest
+  @MethodSource("validationFailures")
+  void classifiesValidationFailureAsPermanent(IOException failure) throws Exception {
+    Mockito.when(service.extract(TEST_EVENT, context)).thenThrow(failure);
+
+    var thrown =
+        assertThrows(
+            PermanentExtractionException.class,
+            () -> handler.handleRequest(TEST_EVENT, context));
+    assertSame(failure, thrown.getCause());
+  }
+
+  static Stream<IOException> validationFailures() {
+    return Stream.of(
+        new ArchiveValidationException("Unexpected ZIP member path"),
+        new CsvHeaderException("Header mismatch"),
+        new MissingPrimaryCsvException("CSV_NOT_FOUND"),
+        new ZipException("invalid CEN header"));
+  }
+
+  @Test
+  void namesExceptionWhenMessageIsNull() throws Exception {
+    Mockito.when(service.extract(TEST_EVENT, context)).thenThrow(new IllegalStateException());
+
+    var thrown =
+        assertThrows(
+            ExtractionFailureException.class,
+            () -> handler.handleRequest(TEST_EVENT, context));
+    assertEquals("extraction failed {IllegalStateException}", thrown.getMessage());
   }
 
   @Test
@@ -70,7 +136,7 @@ class HandlerTest {
 
     var thrown =
         assertThrows(
-            Handler.ExtractionFailureException.class,
+            TransientExtractionException.class,
             () -> handler.handleRequest(TEST_EVENT, context));
     assertEquals("extraction failed {Something went wrong!!}", thrown.getMessage());
     assertSame(failure, thrown.getCause());

@@ -261,6 +261,8 @@ handlers that use them; they are not API startup requirements.
 | `CONTROL_BUCKET` | Unscanned storage for acquisition cursors and operational control state. | Unset; configure for handlers using control storage. |
 | `LANDING_BUCKET` | GuardDuty-scanned storage for manifests and downloaded or extracted data. | Unset; configure for handlers using landing storage. |
 | `EVENT_BUS` | EventBridge bus for acquisition commands. | No default; required when publishing commands. |
+| `UPLOAD_PART_SIZE_MB` | Extraction multipart part size, 8-256. Pooled buffers use part size x `UPLOAD_PARALLELISM` x 2 and must fit in half the heap. | `32` |
+| `UPLOAD_PARALLELISM` | Extraction concurrent part uploads, 1-16. | `8` |
 | `MAX_ZIP_BYTES` | Maximum ZIP size in bytes. | `21474836480` (20 GiB) |
 | `MAX_EXTRACTED_BYTES` | Maximum extracted size in bytes. | `1073741824` (1 GiB) |
 | `ACQUISITION_SWEEP_LIMIT` | Acquisition reconciliation sweep limit. | `20` |
@@ -289,6 +291,13 @@ without member checkpoints are verified through the idempotent upload path befor
 Existing in-progress FULL versions with ancillary member checkpoints
 must finish under the old policy before switching to this one; completed outputs are
 not removed automatically.
+
+Extraction invocations fail with `TransientExtractionException` when a re-invocation can
+succeed (S3 5xx or 429 responses, AWS SDK client errors, other I/O errors) and
+`PermanentExtractionException` otherwise, including invalid ZIPs, CSV header mismatches
+and missing primary CSVs.
+This repository does not define the Step Function that invokes extraction, so nothing
+here acts on the split yet; its retry policy must be agreed against these names.
 
 ### Import and release settings
 

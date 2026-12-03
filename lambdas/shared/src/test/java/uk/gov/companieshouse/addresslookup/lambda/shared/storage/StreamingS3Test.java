@@ -21,11 +21,14 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import software.amazon.awssdk.core.ResponseInputStream;
@@ -158,6 +161,45 @@ final class StreamingS3Test {
   }
 
   @Test
+  void rejectsBufferPoolLargerThanHalfTheHeap() {
+    long mb = 1024 * 1024;
+    StreamingS3.checkBufferBudget(32 * mb, 8, 2048 * mb);
+    assertThrows(
+        RuntimeException.class, () -> StreamingS3.checkBufferBudget(256 * mb, 16, 8192 * mb));
+  }
+
+  @Test
+  void sharesOneDeadlineAcrossUploadAndDigestWaits() throws Exception {
+    var requestedNanos = new ArrayList<Long>();
+    var slowUpload =
+        new CompletableFuture<String>() {
+          @Override
+          public String get(long timeout, TimeUnit unit) {
+            requestedNanos.add(unit.toNanos(timeout));
+            var until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(100);
+            while (System.nanoTime() < until) {
+              LockSupport.parkNanos(1_000_000);
+            }
+            return "part";
+          }
+        };
+    var digest =
+        new CompletableFuture<Void>() {
+          @Override
+          public Void get(long timeout, TimeUnit unit) {
+            requestedNanos.add(unit.toNanos(timeout));
+            return null;
+          }
+        };
+
+    assertEquals("part", StreamingS3.awaitAll(1_000, slowUpload, digest, digest));
+
+    assertEquals(TimeUnit.MILLISECONDS.toNanos(1_000), requestedNanos.getFirst());
+    assertTrue(requestedNanos.get(1) <= TimeUnit.MILLISECONDS.toNanos(900));
+    assertTrue(requestedNanos.get(2) <= requestedNanos.get(1));
+  }
+
+  @Test
   void rejectsUploadWhenLambdaDeadlineIsNear() throws Exception {
     var s3 = mock(S3Client.class);
     stubMultipartUpload(s3, "new-version");
@@ -167,7 +209,8 @@ final class StreamingS3Test {
 
     var failure =
         assertThrows(
-            IllegalArgumentException.class, () -> upload.putIdempotent(source, BUCKET, KEY, 100));
+            StreamingS3.DeadlineApproachingException.class,
+            () -> upload.putIdempotent(source, BUCKET, KEY, 100));
 
     assertEquals("Lambda deadline approaching; retry with a new object key", failure.getMessage());
     verify(s3).abortMultipartUpload(any(Consumer.class));
@@ -294,12 +337,36 @@ final class StreamingS3Test {
   }
 
   @Test
+  void pipelinedDigestsMatchWholeContentAcrossManyParts() throws Exception {
+    var s3 = mock(S3Client.class);
+    stubMultipartUpload(s3, "new-version");
+    when(s3.putObject(any(Consumer.class), any(RequestBody.class)))
+        .thenReturn(PutObjectResponse.builder().build());
+    byte[] content = new byte[10_000];
+    for (int i = 0; i < content.length; i++) content[i] = (byte) (i * 31);
+
+    var uploaded =
+        new StreamingS3(s3, () -> 900_000, new ReleaseStore(s3), 7)
+            .putIdempotentWithProgress(
+                new ByteArrayInputStream(content), BUCKET, KEY, 100_000, progress -> {});
+
+    assertEquals(
+        java.util.HexFormat.of()
+            .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(content)),
+        uploaded.sha256());
+    assertEquals(
+        java.util.HexFormat.of()
+            .formatHex(java.security.MessageDigest.getInstance("MD5").digest(content)),
+        uploaded.md5());
+  }
+
+  @Test
   void uploadsPartsConcurrentlyButCompletesInPartOrder() throws Exception {
     var s3 = mock(S3Client.class);
     stubMultipartUpload(s3, "new-version");
     when(s3.putObject(any(Consumer.class), any(RequestBody.class)))
         .thenReturn(PutObjectResponse.builder().build());
-    var started = new CountDownLatch(4);
+    var started = new CountDownLatch(5);
     var release = new CountDownLatch(1);
     var active = new AtomicInteger();
     var maximum = new AtomicInteger();
@@ -339,8 +406,8 @@ final class StreamingS3Test {
                       KEY,
                       100,
                       progress::add));
-      assertTrue(started.await(5, TimeUnit.SECONDS), "four parts should overlap");
-      assertEquals(4, maximum.get());
+      assertTrue(started.await(5, TimeUnit.SECONDS), "all five parts should overlap");
+      assertEquals(5, maximum.get());
       release.countDown();
       assertEquals(10, future.get(5, TimeUnit.SECONDS).bytes());
       assertEquals(5, progress.size());
@@ -536,6 +603,38 @@ final class StreamingS3Test {
             () -> upload.putIdempotent(source, BUCKET, KEY, Long.MAX_VALUE));
 
     assertEquals("Object exceeds configured streaming budget", failure.getMessage());
+  }
+
+  @Test
+  void keepsInterruptFlagWhenCancelledWhileStoppingUploadWorkers() {
+    var s3 = mock(S3Client.class);
+    stubMultipartUpload(s3, "new-version");
+    var failure = new IOException("source failed");
+    InputStream source =
+        new InputStream() {
+          @Override
+          public int read() throws IOException {
+            Thread.currentThread().interrupt();
+            throw failure;
+          }
+
+          @Override
+          public int read(byte[] buffer, int offset, int length) throws IOException {
+            return read();
+          }
+        };
+
+    var upload = new StreamingS3(s3, () -> 900_000, new ReleaseStore(s3), 1);
+
+    var thrown = assertThrows(IOException.class, () -> upload.putIdempotent(source, BUCKET, KEY, 100));
+
+    assertSame(failure, thrown);
+    assertTrue(Thread.currentThread().isInterrupted());
+  }
+
+  @AfterEach
+  void clearInterruptFlag() {
+    Thread.interrupted();
   }
 
   @Test

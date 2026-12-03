@@ -10,14 +10,19 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -35,9 +40,15 @@ public final class StreamingS3 {
   static final String KEY_FIELD = "key";
   static final String SHA_256 = "SHA-256";
   private static final int DEFAULT_PART_SIZE_BYTES = 256 * 1024 * 1024;
-  private static final int PARALLEL_PART_SIZE_BYTES = 64 * 1024 * 1024;
-  private static final int PARALLEL_UPLOADS = 4;
+  private static final int DEFAULT_PARALLEL_PART_SIZE_MB = 32;
+  private static final int DEFAULT_PARALLEL_UPLOADS = 8;
+  static final String PART_SIZE_ENV = "UPLOAD_PART_SIZE_MB";
+  static final String PARALLELISM_ENV = "UPLOAD_PARALLELISM";
   private static final int MAX_PARTS = 10_000;
+  // Parts are read in slices so hashing starts before the whole part is read, and buffers grow lazily.
+  private static final int READ_SLICE_BYTES = 4 * 1024 * 1024;
+  // Extra buffers let the reader keep reading while the oldest part's upload or digest finishes.
+  private static final int IN_FLIGHT_PER_UPLOAD = 2;
   private static final long DEADLINE_MARGIN_MILLIS = 30_000;
   private static final String S3_VERSIONING_MESSAGE = "S3 versioning must be enabled";
   private static final String DEADLINE_MESSAGE =
@@ -48,6 +59,13 @@ public final class StreamingS3 {
   public static final class ChecksumMismatchException extends Exception {
     public ChecksumMismatchException(String expected, String actual) {
       super("OS MD5 checksum mismatch: expected=" + expected + " actual=" + actual);
+    }
+  }
+
+  /** The Lambda is about to time out; a retry with a fresh invocation can succeed. */
+  public static final class DeadlineApproachingException extends IOException {
+    DeadlineApproachingException() {
+      super(DEADLINE_MESSAGE);
     }
   }
 
@@ -78,17 +96,65 @@ public final class StreamingS3 {
   private final S3Client s3;
   private final LongSupplier remaining;
   private final int partSizeBytes;
+  private final int parallelPartSizeBytes;
+  private final int parallelUploads;
   private final ExistingObjectPolicy reuseExisting;
 
   public StreamingS3(S3Client s3, LongSupplier remaining) {
-    this(s3, remaining, new ReleaseStore(s3), DEFAULT_PART_SIZE_BYTES);
+    this(
+        s3,
+        remaining,
+        new ReleaseStore(s3),
+        DEFAULT_PART_SIZE_BYTES,
+        boundedEnv(PART_SIZE_ENV, DEFAULT_PARALLEL_PART_SIZE_MB, 8, 256) * 1024 * 1024,
+        boundedEnv(PARALLELISM_ENV, DEFAULT_PARALLEL_UPLOADS, 1, 16));
+    checkBufferBudget(parallelPartSizeBytes, parallelUploads, Runtime.getRuntime().maxMemory());
+  }
+
+  static void checkBufferBudget(long partSizeBytes, int uploads, long maxHeapBytes) {
+    long pooled = partSizeBytes * uploads * IN_FLIGHT_PER_UPLOAD;
+    check(
+        pooled <= maxHeapBytes / 2,
+        PART_SIZE_ENV + " x " + PARALLELISM_ENV + " needs " + (pooled >> 20)
+            + " MB of buffers, over half of the " + (maxHeapBytes >> 20) + " MB heap");
   }
 
   StreamingS3(S3Client s3, LongSupplier remaining, ReleaseStore releaseStore, int partSizeBytes) {
+    this(
+        s3,
+        remaining,
+        releaseStore,
+        partSizeBytes,
+        DEFAULT_PARALLEL_PART_SIZE_MB * 1024 * 1024,
+        DEFAULT_PARALLEL_UPLOADS);
+  }
+
+  private StreamingS3(
+      S3Client s3,
+      LongSupplier remaining,
+      ReleaseStore releaseStore,
+      int partSizeBytes,
+      int parallelPartSizeBytes,
+      int parallelUploads) {
     this.s3 = s3;
     this.remaining = remaining;
     this.partSizeBytes = partSizeBytes;
+    this.parallelPartSizeBytes = parallelPartSizeBytes;
+    this.parallelUploads = parallelUploads;
     this.reuseExisting = ExistingObjectPolicy.reuseIfIdentical(s3, releaseStore);
+  }
+
+  private static int boundedEnv(String name, int fallback, int min, int max) {
+    String raw = System.getenv(name);
+    if (raw == null || raw.isBlank()) return fallback;
+    int value;
+    try {
+      value = Integer.parseInt(raw.trim());
+    } catch (NumberFormatException e) {
+      throw new IllegalArgumentException(name + " must be an integer", e);
+    }
+    check(value >= min && value <= max, name + " must be between " + min + " and " + max);
+    return value;
   }
 
   public Uploaded put(InputStream in, String bucket, String key, String expectedMd5, long limit)
@@ -166,7 +232,7 @@ public final class StreamingS3 {
             recovery.allowExisting()),
         null,
         progress,
-        new UploadChecks(
+        new UploadOptions(
             ChecksumVerifier.none(), new RecoveryExpectation(recovery.sha256(), recovery.bytes())));
   }
 
@@ -220,10 +286,10 @@ public final class StreamingS3 {
         ExistingObjectPolicy.overwrite(),
         null,
         null,
-        new UploadChecks(
+        new UploadOptions(
             expectedMd5 == null ? ChecksumVerifier.none() : ChecksumVerifier.md5(expectedMd5),
-            null),
-        tagging);
+            null,
+            tagging));
   }
 
   public static String checksumKey(String key) {
@@ -243,26 +309,16 @@ public final class StreamingS3 {
           ChecksumMismatchException,
           ExistingObjectVerificationException {
     return put(
-        in, target, limit, policy, beforeCompletion, progress, new UploadChecks(verifier, null));
+        in, target, limit, policy, beforeCompletion, progress, new UploadOptions(verifier, null));
   }
 
   private record RecoveryExpectation(String sha256, long bytes) {}
 
-  private record UploadChecks(ChecksumVerifier supplier, RecoveryExpectation recovery) {}
-
-  private Uploaded put(
-      InputStream in,
-      ObjectTarget target,
-      long limit,
-      ExistingObjectPolicy policy,
-      BeforeCompletion beforeCompletion,
-      ProgressListener progress,
-      UploadChecks checks)
-      throws IOException,
-          NoSuchAlgorithmException,
-          ChecksumMismatchException,
-          ExistingObjectVerificationException {
-    return put(in, target, limit, policy, beforeCompletion, progress, checks, null);
+  private record UploadOptions(
+      ChecksumVerifier supplier, RecoveryExpectation recovery, String tagging) {
+    UploadOptions(ChecksumVerifier supplier, RecoveryExpectation recovery) {
+      this(supplier, recovery, null);
+    }
   }
 
   private Uploaded put(
@@ -272,36 +328,56 @@ public final class StreamingS3 {
       ExistingObjectPolicy policy,
       BeforeCompletion beforeCompletion,
       ProgressListener progress,
-      UploadChecks checks,
-      String tagging)
+      UploadOptions options)
       throws IOException,
           NoSuchAlgorithmException,
           ChecksumMismatchException,
           ExistingObjectVerificationException {
     String uploadId =
-        s3.createMultipartUpload(b -> b.bucket(target.bucket()).key(target.key()).tagging(tagging))
+        s3.createMultipartUpload(
+                b -> b.bucket(target.bucket()).key(target.key()).tagging(options.tagging()))
             .uploadId();
     LOG.info("Multipart upload started", target.logFields());
 
     try {
       var streamed = uploadParts(in, target, uploadId, limit, progress);
 
-      if (checks.recovery() != null) {
+      if (options.recovery() != null) {
         check(
-            checks.recovery().bytes() == streamed.bytes()
-                && checks.recovery().sha256().equals(streamed.sha256()),
+            options.recovery().bytes() == streamed.bytes()
+                && options.recovery().sha256().equals(streamed.sha256()),
             "Recovered ZIP member differs from recorded checksum: " + target.key());
       }
       // Complete the multipart upload only after proving the supplier checksum matches.
-      checks.supplier().verify(streamed.md5());
+      options.supplier().verify(streamed.md5());
       if (beforeCompletion != null) {
         beforeCompletion.run();
       }
+      long completeStarted = System.nanoTime();
       String version = completeUpload(target, uploadId, streamed, policy);
+      LOG.info(
+          "Multipart upload assembled",
+          Map.of(
+              BUCKET_FIELD,
+              target.bucket(),
+              KEY_FIELD,
+              target.key(),
+              "complete_ms",
+              (System.nanoTime() - completeStarted) / 1_000_000));
 
       var uploaded =
           new Uploaded(target.key(), version, streamed.sha256(), streamed.md5(), streamed.bytes());
+      long evidenceStarted = System.nanoTime();
       saveChecksumEvidence(target, uploaded, policy);
+      LOG.info(
+          "Checksum evidence saved",
+          Map.of(
+              BUCKET_FIELD,
+              target.bucket(),
+              KEY_FIELD,
+              target.key(),
+              "evidence_ms",
+              (System.nanoTime() - evidenceStarted) / 1_000_000));
       return uploaded;
     } catch (Exception e) {
       abortIncompleteUpload(target, uploadId, e);
@@ -322,21 +398,28 @@ public final class StreamingS3 {
     var md5 = md5ForIntegrity();
     var sha256 = MessageDigest.getInstance(SHA_256);
     long total = 0;
+    // Uploads are synchronous here, so one buffer is reused for every part.
+    var buffer = new PartBuffer(partSizeBytes);
 
     while (true) {
-      check(remaining.getAsLong() > DEADLINE_MARGIN_MILLIS, DEADLINE_MESSAGE);
+      check(remaining.getAsLong() > DEADLINE_MARGIN_MILLIS, DeadlineApproachingException::new);
 
-      byte[] bytes = in.readNBytes(partSizeBytes);
-      if (bytes.length == 0) {
+      int length = 0;
+      int slice;
+      while (length < partSizeBytes
+          && (slice = buffer.fillSlice(in, length, partSizeBytes)) > 0) {
+        length += slice;
+      }
+      if (length == 0) {
         break;
       }
-      total += bytes.length;
+      total += length;
       check(
           total <= limit && parts.size() < MAX_PARTS, "Object exceeds configured streaming budget");
 
-      md5.update(bytes);
-      sha256.update(bytes);
-      parts.add(uploadPart(target, uploadId, parts.size() + 1, bytes));
+      md5.update(buffer.data(), 0, length);
+      sha256.update(buffer.data(), 0, length);
+      parts.add(uploadPart(target, uploadId, parts.size() + 1, buffer.data(), length));
     }
 
     check(total > 0, "Empty object");
@@ -347,59 +430,100 @@ public final class StreamingS3 {
         HexFormat.of().formatHex(sha256.digest()));
   }
 
+  /** A reusable part buffer that grows on demand up to its cap, so small objects stay small. */
+  private static final class PartBuffer {
+    private final int cap;
+    private byte[] data = new byte[0];
+
+    PartBuffer(int cap) {
+      this.cap = cap;
+    }
+
+    byte[] data() {
+      return data;
+    }
+
+    /** Reads up to one slice at {@code from}; returns 0 only at end of stream or when full. */
+    int fillSlice(InputStream in, int from, int max) throws IOException {
+      int want = Math.min(READ_SLICE_BYTES, Math.min(max, cap) - from);
+      if (want <= 0) return 0;
+      if (data.length < from + want) {
+        data = Arrays.copyOf(data, Math.clamp(data.length * 2L, from + want, cap));
+      }
+      int read = 0;
+      while (read < want) {
+        int n = in.read(data, from + read, want - read);
+        if (n < 0) break;
+        read += n;
+      }
+      return read;
+    }
+  }
+
   private record UploadedPart(CompletedPart part, long uploadNanos) {}
 
   private record PendingPart(
-      Future<UploadedPart> future, int number, long bytes, long readNanos, long digestNanos) {}
+      Future<UploadedPart> future,
+      Future<?> md5Done,
+      Future<?> sha256Done,
+      PartBuffer buffer,
+      int number,
+      long bytes,
+      long readNanos) {}
 
   // S3 requests may ignore cancellation; close() must not block the Lambda beyond the 5s cleanup.
   @SuppressWarnings({"java:S2093", "java:S2095"})
   private StreamedParts uploadPartsConcurrent(
       InputStream in, ObjectTarget target, String uploadId, long limit, ProgressListener progress)
       throws IOException, NoSuchAlgorithmException {
+    var executor = Executors.newFixedThreadPool(parallelUploads, namedThreads("s3-upload"));
+    var digestNanos = new AtomicLong();
+    var digests =
+        new DigestPipeline(md5ForIntegrity(), MessageDigest.getInstance(SHA_256), digestNanos);
+    int maxInFlight = parallelUploads * IN_FLIGHT_PER_UPLOAD;
     var pending = new ArrayDeque<PendingPart>();
+    // At most maxInFlight buffers exist; one is recycled only after its upload and digests end.
+    var freeBuffers = new ArrayDeque<PartBuffer>();
+    int bufferSize = Math.min(partSizeBytes, parallelPartSizeBytes);
     var parts = new ArrayList<CompletedPart>();
-    var md5 = md5ForIntegrity();
-    var sha256 = MessageDigest.getInstance(SHA_256);
-    var executor = Executors.newFixedThreadPool(PARALLEL_UPLOADS);
     long total = 0;
-    long readNanos = 0;
-    long digestNanos = 0;
+    var readNanos = new AtomicLong();
     long uploadNanos = 0;
     long startedAt = System.nanoTime();
     boolean finished = false;
     try {
       while (true) {
-        if (pending.size() == PARALLEL_UPLOADS) {
-          uploadNanos += collectPart(pending.peekFirst(), parts, progress, uploadNanos, startedAt);
-          pending.removeFirst();
+        if (pending.size() == maxInFlight) {
+          uploadNanos +=
+              collectPart(pending.peekFirst(), parts, progress, uploadNanos, startedAt, digestNanos);
+          freeBuffers.add(pending.removeFirst().buffer());
         }
-        check(remaining.getAsLong() > DEADLINE_MARGIN_MILLIS, DEADLINE_MESSAGE);
+        check(remaining.getAsLong() > DEADLINE_MARGIN_MILLIS, DeadlineApproachingException::new);
 
-        long started = System.nanoTime();
-        byte[] bytes = in.readNBytes(Math.min(partSizeBytes, PARALLEL_PART_SIZE_BYTES));
-        readNanos += System.nanoTime() - started;
-        if (bytes.length == 0) break;
-        total += bytes.length;
+        var buffer = freeBuffers.isEmpty() ? new PartBuffer(bufferSize) : freeBuffers.poll();
+        int length = fillBuffer(in, buffer, bufferSize, digests, readNanos);
+        if (length == 0) break;
+        total += length;
         check(
             total <= limit && parts.size() + pending.size() < MAX_PARTS,
             "Object exceeds configured streaming budget");
 
-        started = System.nanoTime();
-        md5.update(bytes);
-        sha256.update(bytes);
-        digestNanos += System.nanoTime() - started;
+        byte[] bytes = buffer.data();
+        final int partLength = length;
         int number = parts.size() + pending.size() + 1;
         var part =
             executor.submit(() -> {
               long uploadStarted = System.nanoTime();
-              var completed = uploadPart(target, uploadId, number, bytes);
+              var completed = uploadPart(target, uploadId, number, bytes, partLength);
               return new UploadedPart(completed, System.nanoTime() - uploadStarted);
             });
-        pending.addLast(new PendingPart(part, number, total, readNanos, digestNanos));
+        pending.addLast(
+            new PendingPart(
+                part, digests.md5Done(), digests.sha256Done(), buffer, number, total, readNanos.get()));
       }
       while (!pending.isEmpty()) {
-        uploadNanos += collectPart(pending.peekFirst(), parts, progress, uploadNanos, startedAt);
+        uploadNanos +=
+            collectPart(pending.peekFirst(), parts, progress, uploadNanos, startedAt, digestNanos);
         pending.removeFirst();
       }
       check(total > 0, "Empty object");
@@ -407,24 +531,104 @@ public final class StreamingS3 {
       return new StreamedParts(
           parts,
           total,
-          HexFormat.of().formatHex(md5.digest()),
-          HexFormat.of().formatHex(sha256.digest()));
+          HexFormat.of().formatHex(digests.md5.digest()),
+          HexFormat.of().formatHex(digests.sha256.digest()));
     } finally {
-      if (!finished) {
-        pending.forEach(part -> part.future().cancel(true));
-        executor.shutdownNow();
-        try {
-          if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
-            LOG.error("Multipart upload workers did not stop after cancellation", target.logFields());
-          }
-        } catch (InterruptedException _) {
-          Thread.currentThread().interrupt();
-        }
-      } else {
-        executor.shutdown();
-      }
-      if (finished || executor.isTerminated()) executor.close();
+      stopWorkers(finished, pending, executor, digests, target);
     }
+  }
+
+  private static int fillBuffer(
+      InputStream in, PartBuffer buffer, int bufferSize, DigestPipeline digests, AtomicLong readNanos)
+      throws IOException {
+    int length = 0;
+    while (length < bufferSize) {
+      long started = System.nanoTime();
+      int slice = buffer.fillSlice(in, length, bufferSize);
+      readNanos.addAndGet(System.nanoTime() - started);
+      if (slice == 0) break;
+      digests.submit(buffer.data(), length, slice);
+      length += slice;
+    }
+    return length;
+  }
+
+  private void stopWorkers(
+      boolean finished,
+      Deque<PendingPart> pending,
+      ExecutorService executor,
+      DigestPipeline digests,
+      ObjectTarget target) {
+    if (finished) {
+      executor.shutdown();
+      digests.shutdown();
+      executor.close();
+      return;
+    }
+    pending.forEach(part -> part.future().cancel(true));
+    executor.shutdownNow();
+    digests.shutdownNow();
+    try {
+      if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+        LOG.error("Multipart upload workers did not stop after cancellation", target.logFields());
+      }
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
+    if (executor.isTerminated()) executor.close();
+  }
+
+  /** Hashes parts on single-threaded executors so each digest sees bytes in order. */
+  private static final class DigestPipeline {
+    private final MessageDigest md5;
+    private final MessageDigest sha256;
+    private final AtomicLong nanos;
+    private final ExecutorService md5Executor = Executors.newSingleThreadExecutor(namedThreads("s3-md5"));
+    private final ExecutorService sha256Executor =
+        Executors.newSingleThreadExecutor(namedThreads("s3-sha256"));
+    private Future<Void> md5Done;
+    private Future<Void> sha256Done;
+
+    DigestPipeline(MessageDigest md5, MessageDigest sha256, AtomicLong nanos) {
+      this.md5 = md5;
+      this.sha256 = sha256;
+      this.nanos = nanos;
+    }
+
+    void submit(byte[] data, int offset, int length) {
+      md5Done = md5Executor.submit(() -> timedUpdate(md5, data, offset, length));
+      sha256Done = sha256Executor.submit(() -> timedUpdate(sha256, data, offset, length));
+    }
+
+    private Void timedUpdate(MessageDigest digest, byte[] bytes, int offset, int length) {
+      long started = System.nanoTime();
+      digest.update(bytes, offset, length);
+      nanos.addAndGet(System.nanoTime() - started);
+      return null;
+    }
+
+    Future<Void> md5Done() {
+      return md5Done;
+    }
+
+    Future<Void> sha256Done() {
+      return sha256Done;
+    }
+
+    void shutdown() {
+      md5Executor.shutdown();
+      sha256Executor.shutdown();
+    }
+
+    void shutdownNow() {
+      md5Executor.shutdownNow();
+      sha256Executor.shutdownNow();
+    }
+  }
+
+  private static ThreadFactory namedThreads(String prefix) {
+    var counter = new AtomicLong();
+    return task -> new Thread(task, prefix + "-" + counter.incrementAndGet());
   }
 
   private long collectPart(
@@ -432,12 +636,14 @@ public final class StreamingS3 {
       List<CompletedPart> parts,
       ProgressListener progress,
       long uploadNanos,
-      long startedAt)
+      long startedAt,
+      AtomicLong digestNanos)
       throws IOException {
     try {
       long waitMillis = remaining.getAsLong() - DEADLINE_MARGIN_MILLIS;
-      check(waitMillis > 0, DEADLINE_MESSAGE);
-      UploadedPart uploaded = pending.future().get(waitMillis, TimeUnit.MILLISECONDS);
+      check(waitMillis > 0, DeadlineApproachingException::new);
+      UploadedPart uploaded =
+          awaitAll(waitMillis, pending.future(), pending.md5Done(), pending.sha256Done());
       parts.add(uploaded.part());
       long cumulativeUploadNanos = uploadNanos + uploaded.uploadNanos();
       progress.onPart(
@@ -445,7 +651,7 @@ public final class StreamingS3 {
               pending.number(),
               pending.bytes(),
               pending.readNanos(),
-              pending.digestNanos(),
+              digestNanos.get(),
               cumulativeUploadNanos,
               System.nanoTime() - startedAt));
       return uploaded.uploadNanos();
@@ -461,8 +667,19 @@ public final class StreamingS3 {
     }
   }
 
+  /** Waits for every future within one shared budget and returns the first future's result. */
+  static <T> T awaitAll(long budgetMillis, Future<T> first, Future<?>... rest)
+      throws InterruptedException, ExecutionException, TimeoutException {
+    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budgetMillis);
+    T result = first.get(budgetMillis, TimeUnit.MILLISECONDS);
+    for (Future<?> future : rest) {
+      future.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+    }
+    return result;
+  }
+
   private CompletedPart uploadPart(
-      ObjectTarget target, String uploadId, int partNumber, byte[] bytes) {
+      ObjectTarget target, String uploadId, int partNumber, byte[] bytes, int length) {
     var response =
         s3.uploadPart(
             b ->
@@ -470,10 +687,12 @@ public final class StreamingS3 {
                     .key(target.key())
                     .uploadId(uploadId)
                     .partNumber(partNumber)
-                    .contentLength((long) bytes.length),
+                    .contentLength((long) length),
             // An upload may retry the body; reuse the immutable part without copying it.
             RequestBody.fromContentProvider(
-                () -> new ByteArrayInputStream(bytes), bytes.length, "application/octet-stream"));
+                () -> new ByteArrayInputStream(bytes, 0, length),
+                length,
+                "application/octet-stream"));
     return CompletedPart.builder().partNumber(partNumber).eTag(response.eTag()).build();
   }
 

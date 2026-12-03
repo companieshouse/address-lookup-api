@@ -85,7 +85,12 @@ public final class Handler implements RequestHandler<Map<String, Object>, Map<St
                     DatabaseBootstrap.bootstrap(connection, master.username(), owner);
                 }
                 BootstrapVerifier.Report report =
-                        verifier().verify(connection, master, owner.username());
+                        verifier()
+                                .verify(
+                                        connection,
+                                        master,
+                                        owner.username(),
+                                        () -> connector.connect(owner));
                 Map<String, Object> result =
                         JSON.convertValue(
                                 report,

@@ -113,6 +113,11 @@ final class FakeDatabase {
                             Object value = rows.get(cursor.get())[(int) call.getArgument(0) - 1];
                             return value == null ? null : value.toString();
                         });
+        when(rs.getInt(anyInt()))
+                .thenAnswer(
+                        call ->
+                                ((Number) rows.get(cursor.get())[(int) call.getArgument(0) - 1])
+                                        .intValue());
         when(rs.getBoolean(anyInt()))
                 .thenAnswer(
                         call -> (Boolean) rows.get(cursor.get())[(int) call.getArgument(0) - 1]);

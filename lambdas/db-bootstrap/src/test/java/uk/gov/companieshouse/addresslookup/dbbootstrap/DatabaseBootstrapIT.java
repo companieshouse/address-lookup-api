@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 
@@ -43,11 +44,15 @@ class DatabaseBootstrapIT {
             DatabaseBootstrap.bootstrap(connection, master.username(), owner);
             assertEquals(
                     BootstrapVerifier.DatabaseState.EMPTY,
-                    verifier.verify(connection, master, owner.username()).databaseState());
+                    verifier.verify(
+                                    connection, master, owner.username(), () -> connect(owner))
+                            .databaseState());
             DatabaseBootstrap.bootstrap(connection, master.username(), owner);
             assertEquals(
                     BootstrapVerifier.DatabaseState.EMPTY,
-                    verifier.verify(connection, master, owner.username()).databaseState());
+                    verifier.verify(
+                                    connection, master, owner.username(), () -> connect(owner))
+                            .databaseState());
         }
 
         Flyway flyway =
@@ -97,9 +102,11 @@ class DatabaseBootstrapIT {
         }
         try (Connection connection = connect(master)) {
             DatabaseBootstrap.bootstrap(connection, master.username(), owner);
-            assertEquals(
-                    BootstrapVerifier.DatabaseState.MIGRATED,
-                    verifier.verify(connection, master, owner.username()).databaseState());
+            BootstrapVerifier.Report report =
+                    verifier.verify(connection, master, owner.username(), () -> connect(owner));
+            assertEquals(BootstrapVerifier.DatabaseState.MIGRATED, report.databaseState());
+            assertEquals("2026.007", report.flywayVersion());
+            assertEquals(0, report.failedMigrations());
         }
     }
 
@@ -119,7 +126,11 @@ class DatabaseBootstrapIT {
                             BootstrapVerifier.VerificationException.class,
                             () ->
                                     new BootstrapVerifier(null)
-                                            .verify(connection, master, owner.username()));
+                                            .verify(
+                                                    connection,
+                                                    master,
+                                                    owner.username(),
+                                                    () -> connect(owner)));
 
             assertEquals(
                     BootstrapVerifier.DatabaseState.NOT_EMPTY, exception.report().databaseState());
@@ -157,7 +168,7 @@ class DatabaseBootstrapIT {
                 master.jdbcUrl(), "address_lookup_owner", "bootstrap-owner-password");
     }
 
-    private static Connection connect(DatabaseCredentials credentials) throws Exception {
+    private static Connection connect(DatabaseCredentials credentials) throws SQLException {
         return DriverManager.getConnection(
                 credentials.jdbcUrl(), credentials.username(), credentials.password());
     }

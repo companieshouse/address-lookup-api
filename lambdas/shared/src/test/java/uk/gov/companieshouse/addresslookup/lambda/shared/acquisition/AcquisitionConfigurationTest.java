@@ -44,7 +44,7 @@ final class AcquisitionConfigurationTest {
                         IllegalArgumentException.class,
                         () -> configuration.osClient(properties, keys));
 
-        assertEquals("Missing OS_API_KEY_PARAMETER", failure.getMessage());
+        assertEquals("Missing OS_API_KEY", failure.getMessage());
         verifyNoInteractions(keys);
     }
 

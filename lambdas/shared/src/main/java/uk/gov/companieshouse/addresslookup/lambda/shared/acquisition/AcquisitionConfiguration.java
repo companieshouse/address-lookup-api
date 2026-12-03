@@ -37,7 +37,7 @@ public class AcquisitionConfiguration {
         return new OsClient(
                 keys.read(
                         AcquisitionProperties.required(
-                                properties.osApiKeyParameter(), "OS_API_KEY_PARAMETER")),
+                                properties.osApiKeyParameter(), "OS_API_KEY")),
                 properties.connectTimeout(),
                 properties.requestTimeout());
     }

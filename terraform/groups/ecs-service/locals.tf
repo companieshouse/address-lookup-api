@@ -12,7 +12,8 @@ locals {
   lb_listener_paths = [
     "/address-lookup-api/*",
     "/multiple-addresses/*",
-    "/postcode/*"
+    "/postcode/*",
+    "/healthcheck"
   ]
   healthcheck_path           = "/address-lookup-api/healthcheck" # healthcheck path for address-lookup-api
   healthcheck_matcher        = "200"

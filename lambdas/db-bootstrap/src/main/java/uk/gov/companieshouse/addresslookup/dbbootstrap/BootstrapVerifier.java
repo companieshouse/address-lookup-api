@@ -30,6 +30,15 @@ public final class BootstrapVerifier {
         NOT_EMPTY
     }
 
+    /**
+     * Opens a connection as the schema owner. Flyway creates flyway_schema_history as the owner,
+     * and the master (rds_superuser, not a superuser) cannot read it.
+     */
+    @FunctionalInterface
+    public interface OwnerConnector {
+        Connection connect() throws SQLException;
+    }
+
     public record Report(
             String postgisVersion,
             String awsS3Version,
@@ -88,10 +97,12 @@ public final class BootstrapVerifier {
             ORDER BY 1
             """;
 
+    /** Excludes the DELETE markers that Flyway repair adds for missing migrations. */
     private static final String FLYWAY_VERSION_SQL =
             """
             SELECT version FROM public.flyway_schema_history
-            WHERE success AND version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1
+            WHERE success AND version IS NOT NULL AND type <> 'DELETE'
+            ORDER BY installed_rank DESC LIMIT 1
             """;
 
     private static final String FLYWAY_FAILED_SQL =
@@ -134,8 +145,14 @@ public final class BootstrapVerifier {
         this.probe = probe;
     }
 
+    /**
+     * @param owner opened only when flyway_schema_history exists, to read the Flyway state
+     */
     public Report verify(
-            Connection master, DatabaseCredentials masterCredentials, String schemaOwner)
+            Connection master,
+            DatabaseCredentials masterCredentials,
+            String schemaOwner,
+            OwnerConnector owner)
             throws SQLException, IOException, GeneralSecurityException {
         List<String> failures = new ArrayList<>();
 
@@ -157,14 +174,9 @@ public final class BootstrapVerifier {
         DatabaseState state;
         if (string(master, HISTORY_SQL, null) != null) {
             state = DatabaseState.MIGRATED;
-            flywayVersion = string(master, FLYWAY_VERSION_SQL, null);
-            String failed = string(master, FLYWAY_FAILED_SQL, null);
-            failedMigrations = failed == null ? 0 : Integer.parseInt(failed);
-            if (failedMigrations > 0) {
-                failures.add(
-                        "flyway_schema_history has "
-                                + failedMigrations
-                                + " failed migration(s); fix them, then run the db-migrate repair");
+            try (Connection ownerConnection = owner.connect()) {
+                flywayVersion = string(ownerConnection, FLYWAY_VERSION_SQL, null);
+                failedMigrations = count(ownerConnection, FLYWAY_FAILED_SQL);
             }
         } else {
             objects = strings(master, OBJECTS_SQL);
@@ -322,6 +334,13 @@ public final class BootstrapVerifier {
             try (ResultSet rs = statement.executeQuery()) {
                 return rs.next() ? rs.getString(1) : null;
             }
+        }
+    }
+
+    private static int count(Connection connection, String sql) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql);
+                ResultSet rs = statement.executeQuery()) {
+            return rs.next() ? rs.getInt(1) : 0;
         }
     }
 

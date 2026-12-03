@@ -1,6 +1,8 @@
 package uk.gov.companieshouse.addresslookup;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -28,8 +30,7 @@ class PostcodeControllerIT extends AddressTestBaseIT {
     void shouldReturnAddressGBPostcode() throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/postcode")
-                                .queryParam("postcode", "WF27QD")
+                        get("/postcode/{postcode}", "WF27QD")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.postcode").value("WF2 7QD"))
@@ -39,15 +40,15 @@ class PostcodeControllerIT extends AddressTestBaseIT {
                 .andExpect(jsonPath("$.country").value("GB-ENG"));
     }
 
+
     /** Verifies each approved regional fixture through the legacy single-address endpoint. */
     @ParameterizedTest
-    @MethodSource("uk.gov.companieshouse.addresslookup.BorderPostcodeFixtures#cases")
+    @MethodSource("uk.gov.companieshouse.addresslookup.BorderPostcodeFixtures#postcodeCases")
     void shouldReturnAddressForBorderPostcodes(
             String postcode, String expectedPostcode, String expectedCountry) throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/postcode")
-                                .queryParam("postcode", postcode)
+                        get("/postcode/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.postcode").value(expectedPostcode))
@@ -65,8 +66,7 @@ class PostcodeControllerIT extends AddressTestBaseIT {
             throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/postcode")
-                                .queryParam("postcode", postcode)
+                        get("/postcode/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.postcode").value(expectedPostcode))
@@ -97,10 +97,11 @@ class PostcodeControllerIT extends AddressTestBaseIT {
     void shouldReturnNotFoundForInvalidPostcodes(String postcode) throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/postcode")
-                                .queryParam("postcode", postcode)
+                        get("/postcode/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(header().doesNotExist("Content-Type"))
+                .andExpect(content().string(""));
     }
 
     @ParameterizedTest
@@ -108,8 +109,42 @@ class PostcodeControllerIT extends AddressTestBaseIT {
     void shouldReturnNotFoundForUnknownPostcodes(String postcode) throws Exception {
         this.mockMvc
                 .perform(
+                        get("/postcode/{postcode}", postcode)
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().doesNotExist("Content-Type"))
+                .andExpect(content().string(""));
+    }
+
+    @Test
+    void shouldAcceptLowerCasePostcodeWithoutSpace() throws Exception {
+        this.mockMvc
+                .perform(
+                        get("/postcode/{postcode}", "wf27qd")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.postcode").value("WF2 7QD"));
+    }
+
+    /** Legacy has no route for an empty postcode, so Go returns its default plain-text 404. */
+    @Test
+    void shouldReturnNotFoundForEmptyPostcode() throws Exception {
+        this.mockMvc
+                .perform(
+                        get("/postcode/{postcode}", "")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentType("text/plain;charset=UTF-8"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(content().string("404 page not found\n"));
+    }
+
+    @Test
+    void shouldReturnNotFoundForTheRemovedQueryParameterRoute() throws Exception {
+        this.mockMvc
+                .perform(
                         get("/address-lookup-api/postcode")
-                                .queryParam("postcode", postcode)
+                                .queryParam("postcode", "WF27QD")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isNotFound());
     }
@@ -122,8 +157,7 @@ class PostcodeControllerIT extends AddressTestBaseIT {
     void shouldVerifyPremiseFieldDoesNotExist() throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/postcode")
-                                .queryParam("postcode", "WF27QD")
+                        get("/postcode/{postcode}", "WF27QD")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.premise").doesNotExist());
@@ -133,8 +167,8 @@ class PostcodeControllerIT extends AddressTestBaseIT {
         return Stream.of(
                 Arguments.of("BT100BU", "BT10 0BU", "PORTER PARK", "BELFAST", "GB-NIR"),
                 Arguments.of("BT513TU", "BT51 3TU", "GRANARY CLOSE", "COLERAINE", "GB-NIR"),
-                Arguments.of("GY80EE", "GY8 0EE", "LES NOUETTES", "GUERNSEY", "Channel Islands"),
+                Arguments.of("GY80EE", "GY8 0EE", "LES NOUETTES", "GUERNSEY", "Channel Island"),
                 Arguments.of("IM11BD", "IM1 1BD", "PRINCES STREET", "ISLE OF MAN", "Isle of Man"),
-                Arguments.of("JE27ND", "JE2 7ND", "LANGLEY PARK", "JERSEY", "Channel Islands"));
+                Arguments.of("JE27ND", "JE2 7ND", "LANGLEY PARK", "JERSEY", "Channel Island"));
     }
 }

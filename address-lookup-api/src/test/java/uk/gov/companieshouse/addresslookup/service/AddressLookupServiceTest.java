@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -62,20 +63,82 @@ class AddressLookupServiceTest {
         LegacyAddress expected =
                 new LegacyAddress("AB1 2CD", "Address", null, null, "Town", "GB-ENG");
         when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of(address));
-        when(legacyAddressMapper.toLegacyAddress(address)).thenReturn(expected);
+        when(legacyAddressMapper.toLegacyAddress(address, "GB-SCT")).thenReturn(expected);
 
         assertEquals(List.of(expected), service.lookupLegacyAddressesByPostcode("AB12CD"));
     }
 
     @Test
-    void lookupLegacyAddressMapsTheFirstResult() {
+    void lookupLegacyAddressesPassesOneCountryFromTheUpperCasedRequestPostcode() {
+        RoyalMailAddressLookup firstAddress = mock(RoyalMailAddressLookup.class);
+        RoyalMailAddressLookup secondAddress = mock(RoyalMailAddressLookup.class);
+        LegacyAddress legacyAddress = new LegacyAddress("DG8 9JA", "1", "Street", "", "Town", "");
+        when(repository.findByNormalizedPostcode("DG89JA"))
+                .thenReturn(List.of(firstAddress, secondAddress));
+        when(legacyAddressMapper.toLegacyAddress(firstAddress, "")).thenReturn(legacyAddress);
+        when(legacyAddressMapper.toLegacyAddress(secondAddress, "")).thenReturn(legacyAddress);
+
+        service.lookupLegacyAddressesByPostcode("dg89ja");
+
+        verify(legacyAddressMapper).toLegacyAddress(firstAddress, "");
+        verify(legacyAddressMapper).toLegacyAddress(secondAddress, "");
+    }
+
+    @Test
+    void lookupLegacyAddressesLeavesOutAddressesWithABlankPremise() {
+        RoyalMailAddressLookup withPremise = mock(RoyalMailAddressLookup.class);
+        RoyalMailAddressLookup emptyPremise = mock(RoyalMailAddressLookup.class);
+        RoyalMailAddressLookup blankPremise = mock(RoyalMailAddressLookup.class);
+        RoyalMailAddressLookup nullPremise = mock(RoyalMailAddressLookup.class);
+        LegacyAddress expected = new LegacyAddress("AB1 2CD", "1", "Street", "", "Town", "GB-SCT");
+        when(repository.findByNormalizedPostcode("AB12CD"))
+                .thenReturn(List.of(withPremise, emptyPremise, blankPremise, nullPremise));
+        when(legacyAddressMapper.toLegacyAddress(withPremise, "GB-SCT")).thenReturn(expected);
+        when(legacyAddressMapper.toLegacyAddress(emptyPremise, "GB-SCT"))
+                .thenReturn(new LegacyAddress("AB1 2CD", "", "Street", "", "Town", "GB-SCT"));
+        when(legacyAddressMapper.toLegacyAddress(blankPremise, "GB-SCT"))
+                .thenReturn(new LegacyAddress("AB1 2CD", " ", "Street", "", "Town", "GB-SCT"));
+        when(legacyAddressMapper.toLegacyAddress(nullPremise, "GB-SCT"))
+                .thenReturn(new LegacyAddress("AB1 2CD", null, "Street", "", "Town", "GB-SCT"));
+
+        assertEquals(List.of(expected), service.lookupLegacyAddressesByPostcode("AB12CD"));
+    }
+
+    @Test
+    void lookupLegacyAddressKeepsAnAddressWithoutAPremise() {
         RoyalMailAddressLookup address = mock(RoyalMailAddressLookup.class);
-        LegacyAddress expected =
-                new LegacyAddress("AB1 2CD", "Address", null, null, "Town", "GB-ENG");
+        LegacyAddress expected = new LegacyAddress("AB1 2CD", null, "Street", "", "Town", "GB-SCT");
         when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of(address));
-        when(legacyAddressMapper.toLegacyAddressWithoutPremise(address)).thenReturn(expected);
+        when(legacyAddressMapper.toLegacyAddressWithoutPremise(address, "GB-SCT"))
+                .thenReturn(expected);
 
         assertEquals(Optional.of(expected), service.lookupLegacyAddressByPostcode("AB12CD"));
+    }
+
+    @Test
+    void lookupLegacyAddressPassesNullCountryForABorderAreaPostcode() {
+        RoyalMailAddressLookup address = mock(RoyalMailAddressLookup.class);
+        when(repository.findByNormalizedPostcode("DG89JA")).thenReturn(List.of(address));
+
+        service.lookupLegacyAddressByPostcode("dg89ja");
+
+        verify(legacyAddressMapper).toLegacyAddressWithoutPremise(address, null);
+    }
+
+    @Test
+    void lookupLegacyAddressMapsTheFirstResult() {
+        RoyalMailAddressLookup address = mock(RoyalMailAddressLookup.class);
+        RoyalMailAddressLookup secondAddress = mock(RoyalMailAddressLookup.class);
+        LegacyAddress expected =
+                new LegacyAddress("AB1 2CD", "Address", null, null, "Town", "GB-ENG");
+        when(repository.findByNormalizedPostcode("AB12CD"))
+                .thenReturn(List.of(address, secondAddress));
+        when(legacyAddressMapper.toLegacyAddressWithoutPremise(address, "GB-SCT"))
+                .thenReturn(expected);
+
+        assertEquals(Optional.of(expected), service.lookupLegacyAddressByPostcode("AB12CD"));
+
+        verify(legacyAddressMapper, never()).toLegacyAddressWithoutPremise(secondAddress, "GB-SCT");
     }
 
     @Test

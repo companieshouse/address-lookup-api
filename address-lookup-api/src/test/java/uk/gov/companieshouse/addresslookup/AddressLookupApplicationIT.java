@@ -3,6 +3,8 @@ package uk.gov.companieshouse.addresslookup;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -78,5 +80,15 @@ class AddressLookupApplicationIT {
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    /** The legacy health check answers like legacy and does not replace the Actuator one. */
+    @Test
+    void shouldReturn200WithAnEmptyBodyFromTheLegacyHealthcheck() throws Exception {
+        this.mockMvc
+                .perform(get("/healthcheck").header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Content-Type"))
+                .andExpect(content().string(""));
     }
 }

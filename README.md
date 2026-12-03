@@ -10,16 +10,20 @@ modules handle downloading, validating and loading that data into the
 database. Postcode requests query PostgreSQL directly; they do not call OS
 live or use PostgreSQL as a fallback cache.
 
-The API exposes three lookup endpoints under `/address-lookup-api`:
+The API exposes three lookup endpoints:
 
-- `GET /addresses?postcode=...`: structured address records, including
+- `GET /address-lookup-api/addresses?postcode=...`: structured address records, including
   identifiers and coordinates, with the requested postcode and result count.
   Returns HTTP 404 for an empty postcode or one containing spaces or special
   characters, and HTTP 400 for other malformed postcodes.
-- `GET /multiple-addresses?postcode=...`: a list of legacy addresses with
+- `GET /multiple-addresses/{postcode}`: a list of legacy addresses with
   premise, address lines, post town and country.
-- `GET /postcode?postcode=...`: one legacy address without premise, or HTTP
+- `GET /postcode/{postcode}`: one legacy address without premise, or HTTP
   404 when no address is found.
+
+The two legacy endpoints use the same paths as the legacy postcode lookup
+service, with no `/address-lookup-api` prefix, so that callers can switch to
+this API without changes.
 
 Local development uses the repository's PostGIS container. Royal Mail seed
 data is downloaded from the OS API (`OS_API_KEY` required) by
@@ -94,7 +98,7 @@ no change reloads nothing; a missing CSV is skipped and logged. The seed classes
 `address-lookup-api/src/local/java` and are compiled as test sources, so the
 production jar and image contain no seed code, local SQL or CSV. Only
 `-Plocal-seed` (used by `scripts/local-services.sh`) builds them into a local
-jar and gives `postgresql` and `structured-logging` compile scope. A full load is about 33 million rows and takes
+jar and gives `postgresql` compile scope. A full load is about 33 million rows and takes
 about 12 minutes. It needs `OS_API_KEY` (environment or `../.env`) and the
 script checks free disk space first (override with `MIN_FREE_KB`); allow at
 least 60 GB, including the Docker volume for staging table, tables and indexes.
@@ -187,7 +191,8 @@ curl "http://localhost:8080/address-lookup-api/addresses?postcode=WF27QD"
 Look up addresses in the legacy response format:
 
 ```bash
-curl "http://localhost:8080/address-lookup-api/multiple-addresses?postcode=WF27QD"
+curl "http://localhost:8080/multiple-addresses/WF27QD"
+curl "http://localhost:8080/postcode/WF27QD"
 ```
 
 The local PostGIS database is exposed on port `5433` to avoid clashing with any

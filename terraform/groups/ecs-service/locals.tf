@@ -12,7 +12,10 @@ locals {
   kms_alias                 = "alias/${var.aws_profile}/environment-services-kms"
   lb_listener_rule_priority = 991
   lb_listener_paths = [
-    "/address-lookup-api/*"
+    "/address-lookup-api/*",
+    "/multiple-addresses/*",
+    "/postcode/*",
+    "/healthcheck"
   ]
   healthcheck_path           = "/address-lookup-api/healthcheck" # healthcheck path for address-lookup-api
   healthcheck_matcher        = "200"

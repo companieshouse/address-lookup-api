@@ -10,6 +10,8 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.PropertySource;
 
 import software.amazon.awssdk.services.eventbridge.EventBridgeClient;
+import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
+import software.amazon.awssdk.services.ssm.SsmClient;
 
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
 import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AwsClientsConfiguration;
@@ -25,9 +27,17 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AwsClientsConfi
 public class AcquisitionConfiguration {
 
     @Bean
-    OsClient osClient(AcquisitionProperties properties) {
+    OsApiKeySource osApiKeySource(SsmClient ssm, SecretsManagerClient secrets) {
+        return new OsApiKeySource(ssm, secrets);
+    }
+
+    // A singleton: the key is read once per execution environment, at cold start.
+    @Bean
+    OsClient osClient(AcquisitionProperties properties, OsApiKeySource keys) {
         return new OsClient(
-                AcquisitionProperties.required(properties.osApiKey(), "OS_API_KEY"),
+                keys.read(
+                        AcquisitionProperties.required(
+                                properties.osApiKeyParameter(), "OS_API_KEY")),
                 properties.connectTimeout(),
                 properties.requestTimeout());
     }

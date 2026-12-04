@@ -38,6 +38,8 @@ public class KeyLayout {
             }
             throw new IllegalArgumentException("Invalid feed");
         }
+
+        public String getPrefix() {return prefix;}
     }
 
     public record PackageVersion(Feed feed, String packageId, String versionId) {

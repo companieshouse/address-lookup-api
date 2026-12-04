@@ -5,6 +5,7 @@ import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeS
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
+import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed;
 import uk.gov.companieshouse.release.model.DatasetDefault;
 
@@ -56,13 +57,14 @@ public record AcquisitionProperties(
         return packageFeeds().get(packageId);
     }
 
-    public List<String> packagesForFeed(Feed feed) {
+    public String packageForFeed(Feed feed) throws PermanentFailureException {
         return packageFeeds().entrySet().stream()
                 .filter(entry -> entry.getValue() == feed)
                 .map(Map.Entry::getKey)
-                .toList();
+                .findFirst().orElseThrow(() -> PermanentFailureException.builder()
+                        .description(String.format("No %s package configured in OS_PACKAGES", feed.getPrefix()))
+                        .build());
     }
-
     private Map<String, Feed> packageFeeds() {
         var feeds = new LinkedHashMap<String, Feed>();
         if (packages == null || packages.isBlank()) return feeds;
@@ -80,6 +82,9 @@ public record AcquisitionProperties(
             check(
                     feeds.putIfAbsent(packageId, feed) == null,
                     "Duplicate package ID in OS_PACKAGES");
+            check(
+                    feeds.values().stream().filter(f -> f == feed).count() == 1,
+                    "Only one package per feed is allowed in OS_PACKAGES");
         }
         return feeds;
     }

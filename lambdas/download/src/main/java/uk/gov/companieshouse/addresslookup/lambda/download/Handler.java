@@ -1,11 +1,14 @@
 package uk.gov.companieshouse.addresslookup.lambda.download;
 
+import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.getExceptionText;
 
 import com.amazonaws.services.lambda.runtime.Context;
-
+import java.util.HashMap;
+import java.util.Map;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
-
+import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadResponse;
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DiscoveryService;
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DownloadService;
 import uk.gov.companieshouse.addresslookup.lambda.shared.AbstractRequestHandlerImpl;
@@ -17,9 +20,7 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AcquisitionAppl
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
 import uk.gov.companieshouse.release.model.Dataset;
-
-import java.util.HashMap;
-import java.util.Map;
+import uk.gov.companieshouse.release.model.ReleaseManifest;
 
 public final class Handler extends AbstractRequestHandlerImpl<Map<String, Object>, String> {
     private final DiscoveryService discoveryService = AcquisitionApplication.start(DiscoveryService.class);
@@ -38,8 +39,13 @@ public final class Handler extends AbstractRequestHandlerImpl<Map<String, Object
     @Override
     protected String requestOperation(Map<String, Object> request, Context context)
             throws PermanentFailureException, TransientFailureException {
-        String downloadManifestJson = discoveryService.discover(request);
-        return service.download(Map.of("manifest", downloadManifestJson), context);
+        ReleaseManifest downloadManifestJson = discoveryService.discover(request);
+        DownloadResponse response = service.download(Map.of("manifest", downloadManifestJson), context);
+        try {
+            return JSON.writeValueAsString(response);
+        } catch (JsonProcessingException e) {
+            throw new DownloadFailedException(e);
+        }
     }
 
     @Override

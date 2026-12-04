@@ -2,6 +2,7 @@ package uk.gov.companieshouse.addresslookup.lambda.shared.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -396,6 +397,7 @@ final class StreamingS3Test {
         evidence.getValue().accept(evidenceRequest);
 
         assertEquals(KEY, createRequest.build().key());
+        assertNull(createRequest.build().tagging());
         assertEquals("upload-id", partRequest.build().uploadId());
         assertEquals(1, partRequest.build().partNumber());
         assertEquals("*", completeRequest.build().ifNoneMatch());

@@ -28,6 +28,7 @@ import org.slf4j.LoggerFactory;
 
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
+import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadResponse;
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DiscoveryService;
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DownloadService;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.AbstractLambdaFailureException;
@@ -35,10 +36,14 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.exception.LambdaFailure
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AcquisitionApplication;
+import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport;
 import uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils;
 import uk.gov.companieshouse.logging.StructuredLogger;
 import uk.gov.companieshouse.release.model.Dataset;
+import uk.gov.companieshouse.release.model.ReleaseManifest;
+import uk.gov.companieshouse.release.model.SupplyType;
 
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -66,13 +71,17 @@ class HandlerTest {
             "lastProcessedVersionId", "130989",
             "lastProcessedDate", "2026-05-01");
 
-    private static final String TEST_RESPONSE = "ZIP_SCAN";
+    private static final DownloadResponse TEST_RESPONSE = new DownloadResponse(DownloadResponse.Status.COMPLETE,
+            SupplyType.FULL, "130989", 6, 0, List.of());
 
-    private static String testManifestJson;
+    private static final String TEST_RESPONSE_JSON = """
+            {"status":"COMPLETE","mode":"FULL","version":"130989","filesDone":6,"filesRemaining":0,"failed":[]}""";
+
+    private static ReleaseManifest testManifest;
     @BeforeEach
     void setup() throws Exception {
-        testManifestJson = TestUtils.readFileFromClasspath("output/output-manifest-Full.json");
-
+        String testManifestJson = TestUtils.readFileFromClasspath("output/output-manifest-Full.json");
+        testManifest = ReleaseManifest.read(RuntimeSupport.JSON.readTree(testManifestJson));
         try (MockedStatic<AcquisitionApplication> mockApp =
                 Mockito.mockStatic(AcquisitionApplication.class)) {
             mockApp.when(() -> AcquisitionApplication.start(DownloadService.class))
@@ -85,23 +94,23 @@ class HandlerTest {
 
     @Test
     void shouldReturnResponseForSuccessfulDownload() throws Exception {
-        Map<String, Object> downloadRequest = Map.of("manifest", testManifestJson);
+        Map<String, Object> downloadRequest = Map.of("manifest", testManifest);
 
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifestJson);
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifest);
         when(downloadService.download(downloadRequest, context)).thenReturn(TEST_RESPONSE);
 
         String response = handler.handleRequest(TEST_FULL_UPDATE_CURSOR_JSON, context);
 
-        assertEquals(TEST_RESPONSE, response);
+        assertEquals(TEST_RESPONSE_JSON, response);
     }
 
     @Test
     void shouldThrowExceptionForTransientFailureException() throws Exception {
 
         final String EXCEPTION_TEXT = "Something went wrong!!";
-        Map<String, Object> downloadRequest = Map.of("manifest", testManifestJson);
+        Map<String, Object> downloadRequest = Map.of("manifest", testManifest);
 
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifestJson);
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifest);
         when(downloadService.download(downloadRequest, context))
                 .thenThrow(TransientFailureException.builder().description(EXCEPTION_TEXT).build());
 
@@ -134,8 +143,8 @@ class HandlerTest {
     }
 
     private void doTestForExceptionFailingInvocation(Exception exception) throws Exception {
-        Map<String, Object> downloadRequest = Map.of("manifest", testManifestJson);
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifestJson);
+        Map<String, Object> downloadRequest = Map.of("manifest", testManifest);
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifest);
         when(downloadService.download(downloadRequest, context)).thenThrow(exception);
 
         Exception failure =
@@ -171,8 +180,8 @@ class HandlerTest {
     @MethodSource("failuresAndExpectedOutcomes")
     void failureLogHasOutcomeReasonCodeReleaseIdAndDataset(
             AbstractLambdaFailureException failure, String expectedOutcome) throws Exception {
-        Map<String, Object> downloadRequest = Map.of("manifest", testManifestJson);
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifestJson);
+        Map<String, Object> downloadRequest = Map.of("manifest", testManifest);
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifest);
         when(downloadService.download(downloadRequest, context)).thenThrow(failure);
         var appender = captureStructuredLogs();
 
@@ -197,8 +206,8 @@ class HandlerTest {
                         .description("Failed to read manifest")
                         .reasonCode("FAILED_TO_READ_MANIFEST")
                         .build();
-        Map<String, Object> downloadRequest = Map.of("manifest", testManifestJson);
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifestJson);
+        Map<String, Object> downloadRequest = Map.of("manifest", testManifest);
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifest);
         when(downloadService.download(downloadRequest, context)).thenThrow(failure);
         var appender = captureStructuredLogs();
 

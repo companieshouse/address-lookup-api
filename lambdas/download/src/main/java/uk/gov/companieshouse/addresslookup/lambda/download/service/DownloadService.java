@@ -1,7 +1,5 @@
 package uk.gov.companieshouse.addresslookup.lambda.download.service;
 
-import static uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionSupport.releaseId;
-import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.check;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.getExceptionText;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.required;
@@ -11,11 +9,14 @@ import com.amazonaws.services.lambda.runtime.Context;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadResponse;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
@@ -53,6 +54,8 @@ public final class DownloadService {
 
     private final ReleaseStore store;
 
+    private String currentFileName;
+
     public DownloadService(S3Client s3, OsClient os, AcquisitionProperties properties) {
         this.s3 = s3;
         this.os = os;
@@ -61,35 +64,46 @@ public final class DownloadService {
         AcquisitionProperties.required(properties.landingBucket(), "LANDING_BUCKET");
     }
 
-    public String download(Map<String, Object> event, Context context)
+    public DownloadResponse download(Map<String, Object> event, Context context)
             throws PermanentFailureException, TransientFailureException {
 
-        JsonNode manifest = validateEvent(event);
-
-        String manifestReleaseId = releaseId(manifest).toString();
-
-        ReleaseManifest releaseManifest = ReleaseManifest.read(manifest);
-
+        ReleaseManifest releaseManifest = validateEvent(event);
+        JsonNode manifestNode = manifestToJsonNode(releaseManifest);
+        String manifestReleaseId = releaseManifest.id().toString();
         KeyLayout.PackageVersion packageVersion = derivePackageVersionFromManifest(releaseManifest);
 
         String landingBucket = properties.landingBucket();
 
-        StringBuilder response = null;
+        int filesDone = 0;
+        int filesRemaining = properties.datasets().size();
+        List<String> filesFailed = new ArrayList<>();
+
+        DownloadResponse.Status currentStatus = null;
+
         for (DatasetDefault dataset : properties.datasets()) {
             String result = processDataSet(dataset.name(), manifestReleaseId, packageVersion, landingBucket,
-                    manifest, context);
-            if (response == null) {
-                response = new StringBuilder(result);
-            } else {
-                response.append(",").append(result);
+                manifestNode, context);
+
+            if ("SKIPPED".equals(result) && currentStatus == null) {
+                currentStatus = DownloadResponse.Status.NOTHING_NEW;
+            } else if ("ZIP_SCAN".equals(result)) {
+                currentStatus = DownloadResponse.Status.IN_PROGRESS;
             }
+            filesDone++;
+            filesRemaining--;
         }
 
-        return response == null ? "" : response.toString();
+        if (filesRemaining == 0 && currentStatus != DownloadResponse.Status.NOTHING_NEW) {
+            currentStatus = DownloadResponse.Status.COMPLETE;
+        }
+
+        return new DownloadResponse(currentStatus, releaseManifest.type(),
+                releaseManifest.versionId(), filesDone, filesRemaining,
+                filesFailed);
     }
 
     private String processDataSet(String dataset, String manifestReleaseId, KeyLayout.PackageVersion packageVersion,
-                                String landingBucket,JsonNode manifest, Context context
+                                String landingBucket, JsonNode manifest, Context context
                                 ) throws PermanentFailureException, TransientFailureException {
         LOG.info(
                 "Download command accepted",
@@ -100,11 +114,12 @@ public final class DownloadService {
                         Objects.toString(dataset)));
 
         // Read only the dataset requested by the EventBridge command.
-        var datasetJsonObj = manifest.path(dataset);
+        JsonNode datasetJsonObj = manifest.path(dataset);
         check(datasetJsonObj.isObject(), "Missing dataset in acquisition plan");
 
         var datasetZipJsonObj = datasetJsonObj.path("zip");
         String datasetFileName = required(datasetZipJsonObj, "fileName");
+        currentFileName = datasetFileName;
         check((dataset + ".zip").equals(datasetFileName), "Unexpected ZIP filename");
 
         String expectedDatasetMd5 = required(datasetZipJsonObj, "md5");
@@ -162,14 +177,16 @@ public final class DownloadService {
 
         return "ZIP_SCAN";
     }
-    // Accepts only EventBridge DOWNLOAD commands with a non-blank textual planKey and dataset.
-    private static JsonNode validateEvent(Map<String, Object> event) {
+
+    private static ReleaseManifest validateEvent(Map<String, Object> event) {
         check(event != null, "Missing download event");
 
         check(event.containsKey(MANIFEST_EVENT_FIELD) &&
-                event.get(MANIFEST_EVENT_FIELD) != null, "Missing manifest entry");
+                event.get(MANIFEST_EVENT_FIELD) != null &&
+                        event.get(MANIFEST_EVENT_FIELD) instanceof ReleaseManifest
+                , "Missing manifest entry");
 
-        return deriveManifestFromEvent(event);
+        return (ReleaseManifest)(event.get(MANIFEST_EVENT_FIELD));
     }
 
     private StreamingS3.Uploaded getUpload(
@@ -221,33 +238,6 @@ public final class DownloadService {
                     .dataset(Dataset.named(downloadCommandDataset))
                     .reasonCode(REASON_CODE_ZIP_FILE_UPLOAD_FAILURE)
                     .releaseId(manifestReleaseId)
-                    .build();
-        }
-    }
-
-    // A missing plan fails the invocation. The plan key has already passed format validation.
-    private JsonNode readManifest(
-            ReleaseStore store, String landingBucket, String planKey, String dataset)
-            throws TransientFailureException {
-        try {
-            var manifest = store.read(landingBucket, planKey);
-            if (manifest == null) {
-                String message =
-                        String.format(
-                                "Acquisition plan not found planKey=%s dataset=%s",
-                                planKey, dataset);
-                LOG.error(
-                        "Acquisition plan not found",
-                        Map.of("plan_key", planKey, DOWNLOAD_COMMAND_DATASET, dataset));
-                throw new IllegalArgumentException(message);
-            }
-            return manifest;
-        } catch (IOException ioException) {
-            throw TransientFailureException.builder()
-                    .description("Failed to read manifest")
-                    .dataset(Dataset.named(dataset))
-                    .cause(ioException)
-                    .reasonCode("FAILED_TO_READ_MANIFEST")
                     .build();
         }
     }
@@ -326,10 +316,9 @@ public final class DownloadService {
         return s3Exception.getCause() instanceof IOException;
     }
 
-    private static JsonNode deriveManifestFromEvent(Map<String, Object> event) {
-        JsonNode eventRoot = JSON.valueToTree(event);
+    private static JsonNode manifestToJsonNode(ReleaseManifest manifest) {
         try {
-            return JSON.readTree(eventRoot.get(MANIFEST_EVENT_FIELD).asText());
+            return manifest.json();
         } catch (IOException ex) {
             throw new IllegalArgumentException("Invalid manifest entry", ex);
         }

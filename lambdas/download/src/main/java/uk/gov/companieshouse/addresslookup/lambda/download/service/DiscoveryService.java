@@ -99,50 +99,28 @@ public final class DiscoveryService {
         this.objectMapper = objectMapper;
     }
 
-    public String discover(Map<String, Object> event) throws PermanentFailureException,
+    public ReleaseManifest discover(Map<String, Object> event) throws PermanentFailureException,
             TransientFailureException {
         return discover(detail(event));
     }
 
-    public String discover(String event) throws PermanentFailureException,
+    public ReleaseManifest discover(String event) throws PermanentFailureException,
             TransientFailureException {
         return discover(detail(event));
     }
 
-    private String discover(JsonNode input) throws PermanentFailureException,
+    private ReleaseManifest discover(JsonNode input) throws PermanentFailureException,
             TransientFailureException {
         SupplyType mode = deriveMode(input);
+        String packageId = null;
         if (mode == COU) {
-            List<String> packageIds = properties.packagesForFeed(KeyLayout.Feed.DAILY_COU);
-            check(!packageIds.isEmpty(), "No daily_cou packages configured in OS_PACKAGES");
-            var results = new java.util.ArrayList<String>();
-            var failures = new java.util.ArrayList<Exception>();
-            for (String packageId : packageIds) {
-                try {
-                    results.add(discover(input, packageId));
-                } catch (Exception failure) {
-                    LOG.error(
-                            "Discovery failed for package",
-                            failure,
-                            Map.of("package_id", packageId));
-                    failures.add(
-                            new IllegalStateException(
-                                    "Discovery failed for package " + packageId, failure));
-                }
-            }
-            if (!failures.isEmpty()) {
-                var failure =
-                        new IllegalStateException(
-                                "Some packages failed discovery; retry invocation");
-                failures.forEach(failure::addSuppressed);
-                throw failure;
-            }
-            return String.join(",", results);
+            packageId = properties.packageForFeed(KeyLayout.Feed.DAILY_COU);
+            check(packageId != null && !packageId.isEmpty(), "No daily_cou packages configured in OS_PACKAGES");
         }
-        return discover(input, null);
+        return discover(input, packageId);
     }
 
-    private String discover(JsonNode input, String configuredPackageId) throws PermanentFailureException,
+    private ReleaseManifest discover(JsonNode input, String configuredPackageId) throws PermanentFailureException,
             TransientFailureException {
         SupplyType mode = deriveMode(input);
 
@@ -172,13 +150,16 @@ public final class DiscoveryService {
             packageId = configuredPackageId;
             cursor = getCurrentCursor(packageId);
             check(
-                    packageId.equals(cursor.dataPackageId()),
-                    "Cursor package ID does not match configured package");
+                    packageId.equals(cursor.dataPackageId()), () ->
+                    PermanentFailureException.builder()
+                            .description("Cursor package ID does not match configured package")
+                            .build());
 
             urlPackageVersionData = getNextVersionUrl(cursor);
             if (urlPackageVersionData == null) {
                 LOG.error("Failed to get next version URL", Map.of("mode", mode.name()));
-                return "No Next Version URL";
+                throw PermanentFailureException.builder()
+                        .description("No Next Version URL").build();
             }
             feed = KeyLayout.Feed.DAILY_COU;
         }
@@ -186,8 +167,9 @@ public final class DiscoveryService {
         PackageVersionData packageVersionData = getPackageVersionData(urlPackageVersionData);
 
         check(
-                packageVersionData != null,
-                String.format("No Package Version Data for [%s]", urlPackageVersionData));
+                packageVersionData != null, () -> PermanentFailureException.builder()
+                .description(String.format("No Package Version Data for [%s]", urlPackageVersionData))
+                        .build());
 
         LOG.debug(
                 "Retrieved package version data",
@@ -203,7 +185,9 @@ public final class DiscoveryService {
         LocalDate targetDate = calculateTargetDateIfThereIsAValidOne(orderSummaries);
 
         if (targetDate == null) {
-            return NO_COMMON_CONTIGUOUS_RELEASE_RESPONSE;
+            throw PermanentFailureException.builder()
+                    .description("No common contiguous release")
+                    .build();
         }
         LOG.debug("Calculated target date", Map.of("target_date", targetDate.toString()));
         saveOrderSummaries(orderSummaries, packageVersion);
@@ -235,10 +219,9 @@ public final class DiscoveryService {
 
         saveOrUpdateCursorToS3Bucket(cursor, packageId);
 
-        String releaseId = releaseManifest.id().toString();
-        LOG.info("Discovery completed successfully", Map.of(RELEASE_ID_FIELD, releaseId));
+        LOG.info("Discovery completed successfully", Map.of(RELEASE_ID_FIELD, releaseManifest.id().toString()));
 
-        return releaseId;
+        return releaseManifest;
     }
 
     private SupplyType deriveMode(JsonNode input) {
@@ -257,7 +240,8 @@ public final class DiscoveryService {
                                 .key(cursorKey)
                                 .build());
 
-        check(response != null, MISSING_CURSOR_FILE_MESSAGE);
+        check(response != null, () -> PermanentFailureException.builder()
+                .description(MISSING_CURSOR_FILE_MESSAGE).build());
         VersionCursor versionCursor;
         try {
             versionCursor = objectMapper.readValue(response, VersionCursor.class);

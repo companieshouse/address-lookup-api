@@ -61,11 +61,9 @@ final class OsApiKeySourceTest {
     void missingParameterFailsWithoutReadingASecret() {
         when(ssm.getParameter(any(Consumer.class)))
                 .thenThrow(ParameterNotFoundException.builder().build());
+        var source = new OsApiKeySource(ssm, secrets);
 
-        var failure =
-                assertThrows(
-                        IllegalStateException.class,
-                        () -> new OsApiKeySource(ssm, secrets).read(PARAMETER));
+        var failure = assertThrows(IllegalStateException.class, () -> source.read(PARAMETER));
 
         assertEquals("Parameter " + PARAMETER + " does not exist", failure.getMessage());
         verifyNoInteractions(secrets);
@@ -77,11 +75,9 @@ final class OsApiKeySourceTest {
         givenParameter(SECRET_ARN);
         when(secrets.getSecretValue(any(Consumer.class)))
                 .thenReturn(GetSecretValueResponse.builder().secretString(" ").build());
+        var source = new OsApiKeySource(ssm, secrets);
 
-        var failure =
-                assertThrows(
-                        IllegalArgumentException.class,
-                        () -> new OsApiKeySource(ssm, secrets).read(PARAMETER));
+        var failure = assertThrows(IllegalArgumentException.class, () -> source.read(PARAMETER));
 
         assertEquals("Secret referenced by " + PARAMETER + " is empty", failure.getMessage());
         assertFalse(failure.getMessage().contains(SECRET_ARN));

@@ -110,3 +110,4 @@ not in the `address_lookup` view and have no local seed data.
   active tables: the Upload COU apply and `build_indexes` take it with `pg_advisory_xact_lock`
   (try variant), `import_version` holds it at session level.
   `os_ingest.import_lock_key()` is no longer used by the FULL load.
+

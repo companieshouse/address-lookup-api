@@ -2,6 +2,7 @@ package uk.gov.companieshouse.addresslookup;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -16,6 +17,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
+import org.testcontainers.utility.MountableFile;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -211,7 +213,8 @@ class DatabaseFeedIT {
     /** Checks fresh production migrations, local fixtures, and repeatable seed reruns. */
     @Test
     void migratesAndSeedsFreshPostgisDatabaseRepeatably(
-            @TempDir Path tempSeeds, @TempDir Path tempCsvSeeds) throws Exception {
+            @TempDir Path tempSeeds, @TempDir Path tempCsvSeeds, @TempDir Path landing)
+            throws Exception {
         Path databaseRoot = repositoryRoot().resolve("database");
         Flyway productionFlyway = flyway(databaseRoot.resolve("migrations"));
 
@@ -268,6 +271,295 @@ class DatabaseFeedIT {
 
         assertSeedsPreservedRows(localRowCounts);
         assertLocalFixtures();
+        assertFullLoadImportsAndIndexesRepeatably(landing);
+    }
+
+    private static final String LANDING_VERSION_PREFIX = "landing/initial_full/p1/v1/";
+    private static final String LANDING_DIRECTORY = "/tmp/" + LANDING_VERSION_PREFIX;
+    private static final String IMPORT_CALL =
+            "CALL os_ingest.import_version('p1', 'v1', 'bucket', 'eu-west-2', '"
+                    + LANDING_VERSION_PREFIX
+                    + "manifest/data_package_manifest.json', '"
+                    + LANDING_VERSION_PREFIX
+                    + "downloads/')";
+
+    /**
+     * Runs import_version and build_indexes against a stand-in for aws_s3 that reads the Landing
+     * files from the container. The local fixtures leave rows and indexes behind, as a previous
+     * FULL would.
+     */
+    private static void assertFullLoadImportsAndIndexesRepeatably(Path landing) throws Exception {
+        Path fixtures = Path.of("src/test/resources/seed-csv");
+        long gbRows =
+                Files.readAllLines(fixtures.resolve("add_gb_royalmailaddress.csv")).size() - 1;
+        long islRows =
+                Files.readAllLines(fixtures.resolve("add_isl_royalmailaddress.csv")).size() - 1;
+        for (String dataset : LANDING_DATASETS) {
+            copyToLanding(fixtures.resolve(dataset + ".csv"), dataset + ".csv");
+        }
+        // Supplier zips also hold side files; only <dataset>.csv may be read.
+        Path sideFile = landing.resolve("side-file.csv");
+        Files.writeString(sideFile, "not,a,valid,csv\n\"unterminated\n");
+        for (String suffix : List.of("_altadd", "_rltenty", "_otrclass")) {
+            copyToLanding(sideFile, "add_gb_builtaddress" + suffix + ".csv");
+        }
+        // Geometry is built from the coordinates, so the CSV's geometry value is never parsed.
+        String builtCsv = Files.readString(fixtures.resolve("add_gb_builtaddress.csv"));
+        String unparsedCsv = builtCsv.replace("POINT(317000 177000)", "not-a-geometry");
+        assertNotEquals(builtCsv, unparsedCsv, "fixture no longer contains the replaced geometry");
+        Path unparsedGeometry = landing.resolve("unparsed-geometry.csv");
+        Files.writeString(unparsedGeometry, unparsedCsv);
+        copyToLanding(unparsedGeometry, "add_gb_builtaddress.csv");
+
+        try (Connection connection = connection();
+                Statement statement = connection.createStatement()) {
+            statement.execute(
+                    "CREATE SCHEMA aws_s3; CREATE FUNCTION aws_s3.table_import_from_s3(t text, c"
+                        + " text, o text, b text, k text, r text) RETURNS text LANGUAGE plpgsql"
+                        + " AS $$ BEGIN EXECUTE format('COPY %s (%s) FROM %L WITH %s', t, c,"
+                        + " '/tmp/' || k, o); RETURN 'ok'; END $$");
+            assertEquals(
+                    0,
+                    scalar(
+                            statement,
+                            "SELECT count(*) FROM os_control.schema_contract WHERE NOT enabled"));
+            assertEquals(12, activeIndexSnapshot(statement).size());
+
+            assertImportFails(
+                    landing, statement, "rel-1", gbRows + 1, islRows, "27700", "2.0",
+                    "Completeness check failed", "2026-05-01");
+            assertImportFails(
+                    landing, statement, "rel-1", gbRows, islRows, "4258", "2.0", "crs",
+                    "2026-05-01");
+            assertImportFails(
+                    landing, statement, "rel-1", gbRows, islRows, "27700", "3.0",
+                    "schemaVersion", "2026-05-01");
+
+            Path badHeader = landing.resolve("bad-header.csv");
+            Files.writeString(
+                    badHeader,
+                    Files.readString(fixtures.resolve("add_gb_royalmailaddress.csv"))
+                            .replaceFirst("^[^,]+", "not_a_column"));
+            copyToLanding(badHeader, "add_gb_royalmailaddress.csv");
+            assertImportFails(
+                    landing, statement, "rel-1", gbRows, islRows, "27700", "2.0", "header",
+                    "2026-05-01");
+            copyToLanding(
+                    fixtures.resolve("add_gb_royalmailaddress.csv"),
+                    "add_gb_royalmailaddress.csv");
+
+            // A GB row without coordinates cannot get a geometry; the first dataset fails, so no
+            // ledger rows are left behind.
+            String nullEastingCsv = builtCsv.replace(",317000.00,177000.00,", ",,177000.00,");
+            assertNotEquals(builtCsv, nullEastingCsv);
+            Path nullEasting = landing.resolve("null-easting.csv");
+            Files.writeString(nullEasting, nullEastingCsv);
+            copyToLanding(nullEasting, "add_gb_builtaddress.csv");
+            assertImportFails(
+                    landing, statement, "rel-1", gbRows, islRows, "27700", "2.0", "easting",
+                    "2026-05-01");
+            assertEquals(
+                    0,
+                    scalar(
+                            statement,
+                            "SELECT count(*) FROM os_stage.import_ledger WHERE release_id ="
+                                + " 'rel-1'"));
+            assertTrue(
+                    assertThrows(
+                                    SQLException.class,
+                                    () ->
+                                            statement.execute(
+                                                    "SELECT os_ingest.build_full_geometry("
+                                                        + "'os_data.add_gb_builtaddress', 3857)"))
+                            .getMessage()
+                            .contains("No coordinate columns"));
+            copyToLanding(unparsedGeometry, "add_gb_builtaddress.csv");
+
+            writeAndCopyManifest(landing, "rel-1", gbRows, islRows, "27700", "2.0", "2026-05-01");
+            assertTrue(
+                    assertThrows(
+                                    SQLException.class,
+                                    () -> statement.execute("CALL os_ingest.build_indexes('rel-1')"))
+                            .getMessage()
+                            .contains("not been imported completely"));
+            statement.execute(IMPORT_CALL);
+            assertLockIsFree();
+            // The import drops the keys and indexes, so the loads run without them.
+            assertEquals(0, activeIndexSnapshot(statement).size());
+            statement.execute("CALL os_ingest.build_indexes('rel-1')");
+            assertEquals(12, activeIndexSnapshot(statement).size());
+
+            // Re-running both replaces the release in place.
+            statement.execute(IMPORT_CALL);
+            assertLockIsFree();
+            assertEquals(0, activeIndexSnapshot(statement).size());
+            assertEquals(
+                    0,
+                    scalar(
+                            statement,
+                            "SELECT count(*) FROM os_data.release_history WHERE release_id ="
+                                + " 'rel-1'"));
+            statement.execute("CALL os_ingest.build_indexes('rel-1')");
+            statement.execute("CALL os_ingest.build_indexes('rel-1')");
+            assertEquals(12, activeIndexSnapshot(statement).size());
+
+            assertFullLoadResult(statement, gbRows, islRows);
+
+            assertImportFails(
+                    landing, statement, "rel-0", gbRows, islRows, "27700", "2.0",
+                    "older than the active data", "2026-04-01");
+
+            writeAndCopyManifest(landing, "rel-2", gbRows, islRows, "27700", "2.0", "2026-06-01");
+            statement.execute(IMPORT_CALL);
+            String stale =
+                    assertThrows(
+                                    SQLException.class,
+                                    () -> statement.execute("CALL os_ingest.build_indexes('rel-1')"))
+                            .getMessage();
+            assertTrue(stale.contains("not been imported completely"), stale);
+            statement.execute("CALL os_ingest.build_indexes('rel-2')");
+        }
+    }
+
+    private static void assertFullLoadResult(Statement statement, long gbRows, long islRows)
+            throws SQLException {
+        assertEquals(
+                gbRows,
+                scalar(statement, "SELECT count(*) FROM os_data.add_gb_royalmailaddress_v2"));
+        assertEquals(
+                islRows,
+                scalar(statement, "SELECT count(*) FROM os_data.add_isl_royalmailaddress_v2"));
+        assertEquals(
+                gbRows + islRows,
+                scalar(statement, "SELECT count(*) FROM address_lookup.address_lookup"));
+        for (String table : activeTableNames()) {
+            boolean gb = table.startsWith("add_gb");
+            assertEquals(
+                    0,
+                    scalar(
+                            statement,
+                            "SELECT count(*) FROM os_data." + table
+                                    + " WHERE release_id <> 'rel-1'"),
+                    table + " must hold only the imported release");
+            assertEquals(
+                    gb ? 27700 : 4258,
+                    scalar(statement, "SELECT Find_SRID('os_data', '" + table + "', 'geometry')"));
+            assertEquals(
+                    0,
+                    scalar(
+                            statement,
+                            "SELECT count(*) FROM os_data."
+                                    + table
+                                    + " WHERE NOT ST_Equals(geometry, ST_SetSRID(ST_MakePoint("
+                                    + (gb ? "easting, northing), 27700" : "longitude, latitude), 4258")
+                                    + "))"),
+                    table + " geometry must be built from its coordinates");
+            assertEquals(
+                    0,
+                    scalar(
+                            statement,
+                            "SELECT count(*) FROM information_schema.columns WHERE table_schema ="
+                                    + " 'os_data' AND table_name = '"
+                                    + table
+                                    + "' AND column_name = 'release_id' AND column_default IS NOT"
+                                    + " NULL"),
+                    table + " must not keep the release_id default");
+        }
+        for (String dataset : NGD_V3_DATASETS) {
+            assertEquals(1, scalar(statement, "SELECT count(*) FROM os_data." + dataset));
+        }
+        assertEquals(1, scalar(statement, "SELECT count(*) FROM os_data.release_history"));
+        assertEquals(
+                1,
+                scalar(
+                        statement,
+                        "SELECT count(*) FROM os_data.release_history WHERE release_id = 'rel-1'"
+                                + " AND previous IS NULL AND mode = 'FULL' AND target ="
+                                + " '2026-05-01' AND (row_counts ->> 'add_gb_royalmailaddress')"
+                                + "::bigint = "
+                                + gbRows
+                                + " AND (SELECT count(*) FROM jsonb_object_keys(row_counts)) = 6"));
+    }
+
+    private static void assertLockIsFree() throws SQLException {
+        try (Connection other = connection();
+                Statement statement = other.createStatement()) {
+            assertEquals(
+                    1,
+                    scalar(
+                            statement,
+                            "SELECT CASE WHEN pg_try_advisory_lock(os_ingest.release_lock_key())"
+                                    + " THEN 1 ELSE 0 END"));
+        }
+    }
+
+    private static void assertImportFails(
+            Path landing,
+            Statement statement,
+            String releaseId,
+            long gbRows,
+            long islRows,
+            String gbSrid,
+            String schemaVersion,
+            String expectedMessage,
+            String target)
+            throws IOException, SQLException {
+        writeAndCopyManifest(landing, releaseId, gbRows, islRows, gbSrid, schemaVersion, target);
+        SQLException failure =
+                assertThrows(SQLException.class, () -> statement.execute(IMPORT_CALL));
+        assertTrue(failure.getMessage().contains(expectedMessage), failure::getMessage);
+        // A failed COPY cannot release the session lock, so release it here.
+        statement.execute("SELECT pg_advisory_unlock_all()");
+    }
+
+    private static void copyToLanding(Path file, String name) {
+        POSTGRES.copyFileToContainer(
+                MountableFile.forHostPath(file), LANDING_DIRECTORY + "downloads/" + name);
+    }
+
+    private static void writeAndCopyManifest(
+            Path landing,
+            String releaseId,
+            long gbRows,
+            long islRows,
+            String gbSrid,
+            String schemaVersion,
+            String target)
+            throws IOException {
+        Files.writeString(
+                landing.resolve("manifest.json"),
+                "{\"releaseId\":\""
+                        + releaseId
+                        + "\",\"mode\":\"FULL\",\"target\":\""
+                        + target
+                        + "\",\"dataPackageId\":\"p1\",\"versionId\":\"v1\","
+                        + "\"add_gb_royalmailaddress\":{\"summary\":{\"recordCount\":"
+                        + gbRows
+                        + ",\"schemaVersion\":\""
+                        + schemaVersion
+                        + "\",\"crs\":\"http://www.opengis.net/def/crs/EPSG/0/"
+                        + gbSrid
+                        + "\"}},\"add_isl_royalmailaddress\":{\"summary\":{\"recordCount\":"
+                        + islRows
+                        + ",\"schemaVersion\":\"2.0\","
+                        + "\"crs\":\"http://www.opengis.net/def/crs/EPSG/0/4258\"}}"
+                        + ngdV3Manifest("add_gb_builtaddress", "27700")
+                        + ngdV3Manifest("add_gb_prebuildaddress", "27700")
+                        + ngdV3Manifest("add_isl_builtaddress", "4258")
+                        + ngdV3Manifest("add_isl_prebuildaddress", "4258")
+                        + "}");
+        POSTGRES.copyFileToContainer(
+                MountableFile.forHostPath(landing.resolve("manifest.json")),
+                LANDING_DIRECTORY + "manifest/data_package_manifest.json");
+    }
+
+    private static String ngdV3Manifest(String dataset, String srid) {
+        return ",\""
+                + dataset
+                + "\":{\"summary\":{\"recordCount\":1,\"schemaVersion\":\"3.0\","
+                + "\"crs\":\"http://www.opengis.net/def/crs/EPSG/0/"
+                + srid
+                + "\"}}";
     }
 
     /** A synthetic seed reusing a CSV udprn makes the local callback fail on the primary key. */
@@ -359,8 +651,14 @@ class DatabaseFeedIT {
                             statement,
                             "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid ="
                                     + " p.pronamespace WHERE n.nspname = 'os_ingest' AND p.proname"
-                                    + " IN ('promote', 'promote_full', 'promote_cou',"
-                                    + " 'import_version', 'build_indexes')"));
+                                    + " IN ('promote', 'promote_full', 'promote_cou')"));
+            assertEquals(
+                    2,
+                    scalar(
+                            statement,
+                            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid ="
+                                    + " p.pronamespace WHERE n.nspname = 'os_ingest' AND p.proname"
+                                    + " IN ('import_version', 'build_indexes')"));
             assertEquals(
                     0,
                     scalar(
@@ -430,7 +728,7 @@ class DatabaseFeedIT {
     }
 
     private static void assertProductionMigrationsAreRepeatable(Flyway productionFlyway) {
-        assertEquals(7, productionFlyway.migrate().migrationsExecuted);
+        assertEquals(8, productionFlyway.migrate().migrationsExecuted);
         productionFlyway.validate();
         assertEquals(0, productionFlyway.migrate().migrationsExecuted);
     }

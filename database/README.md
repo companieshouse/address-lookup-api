@@ -18,7 +18,8 @@ release workflows must check it using `os_data.release_history`.
 
 ## Migration baseline
 
-`migrations/` is a clean baseline (`V2026.001` to `V2026.007`): every object is created in its final
+`migrations/` is a clean baseline (`V2026.001` to `V2026.007`) plus the FULL load procedures
+(`V2026.008`): every object is created in its final
 shape, with no create-then-alter, and each file carries a `Jira:`/`Purpose:` header.
 
 | Version | Content |
@@ -30,11 +31,38 @@ shape, with no create-then-alter, and each file carries a `Jira:`/`Purpose:` hea
 | `V2026.005` | Completeness functions, the advisory lock keys, `os_control.create_active_indexes()`, `os_ingest.read_landing_json` and `build_full_geometry` |
 | `V2026.006` | `als_upload` role grants |
 | `V2026.007` | The `address_lookup.address_lookup` view |
+| `V2026.008` | `os_ingest.import_version` and `os_ingest.build_indexes`, the manual FULL load procedures (ALS-189) |
 
 There are no `os_prev` or `os_stage_full` schemas, no per-dataset staging tables and no `promote`
 procedure: a FULL is a manual load that only runs when nothing is live, so it loads straight into the
-active tables. `os_ingest.import_version` and `build_indexes` are not part of the baseline; they are
-re-added by the FULL load work (ALS-189).
+active tables.
+
+### FULL load (ALS-189)
+
+```sql
+CALL os_ingest.import_version(
+    '<data package>', '<version>', '<landing bucket>', '<region>',
+    'landing/<feed>/<data package>/<version>/manifest/data_package_manifest.json',
+    'landing/<feed>/<data package>/<version>/downloads/');
+CALL os_ingest.build_indexes('<release id>');
+```
+
+- `<feed>` is `initial_full` or `monthly_full`. `import_version` reads the manifest from Landing, validates it (FULL, package and version, record
+  counts, schema versions, CRS) and then, one transaction per dataset, drops the keys and indexes,
+  truncates the active table, loads `<dataset>.csv`, builds the geometry from the coordinates and
+  records the ledger row. Only the six main CSVs are read. It ends with the completeness check.
+- `import_version` also deletes the ledger rows of every other release, because the tables no longer hold their data.
+- `build_indexes` requires a complete import whose row counts still match the active tables, with no row from another release, builds
+  the keys and indexes, analyses the tables and records the release in `release_history` as a new
+  chain (`previous` NULL) with the per-dataset row counts.
+- Both can be re-run. Re-importing a release already in `release_history` removes its history row
+  until `build_indexes` records it again; it is refused when a later release builds on it.
+- `import_version` holds the session-level `release_lock_key()` for the whole call. A procedure that
+  commits cannot have an exception handler, so a failure after the lock is taken (for example a COPY
+  error) leaves it held until the session ends or
+  `SELECT pg_advisory_unlock(os_ingest.release_lock_key())` is run.
+- The procedures keep the `os_ingest` schema; renaming them (for example to `ngd_full`) is to be
+  agreed in review.
 
 Environments that ran the earlier 18-migration history cannot validate against this baseline. Drop and
 recreate the database, run `db-bootstrap`, then `db-migrate`. Locally run
@@ -79,5 +107,6 @@ not in the `address_lookup` view and have no local seed data.
   (`V2026.001` only tries, because the schema owner is not in `rds_superuser`). The cluster needs the
   `s3Import` role from `terraform/groups/aurora`, with read on Landing and `kms:Decrypt` on the bucket key.
 - **Locks.** `os_ingest.release_lock_key()` is the advisory lock key for anything that changes the
-  active tables (the Upload COU apply takes it with `pg_advisory_xact_lock`).
-  `os_ingest.import_lock_key()` serialises FULL import runs and is always taken first.
+  active tables: the Upload COU apply and `build_indexes` take it with `pg_advisory_xact_lock`
+  (try variant), `import_version` holds it at session level.
+  `os_ingest.import_lock_key()` is no longer used by the FULL load.

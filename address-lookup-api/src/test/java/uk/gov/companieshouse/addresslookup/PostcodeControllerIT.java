@@ -5,16 +5,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import static uk.gov.companieshouse.logging.util.LogContextProperties.REQUEST_ID;
 
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import java.util.stream.Stream;
 
 /**
  * Integration tests for the /postcode endpoint. Tests the single address lookup without premise,
@@ -39,7 +37,6 @@ class PostcodeControllerIT extends AddressTestBaseIT {
                 .andExpect(jsonPath("$.postTown").value("WAKEFIELD"))
                 .andExpect(jsonPath("$.country").value("GB-ENG"));
     }
-
 
     /** Verifies each approved regional fixture through the legacy single-address endpoint. */
     @ParameterizedTest
@@ -83,16 +80,16 @@ class PostcodeControllerIT extends AddressTestBaseIT {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "   ",
-                "A",
-                "INVALID",
-                "ZZZZZZ",
-                "INVALID@POSTCODE",
-                "BT557KLEXTRA",
-                "12345",
-                "BT55@7KL",
-                "BT55 7KL",
-                " BT557KL"
+                    "   ",
+                    "A",
+                    "INVALID",
+                    "ZZZZZZ",
+                    "INVALID@POSTCODE",
+                    "BT557KLEXTRA",
+                    "12345",
+                    "BT55@7KL",
+                    "BT55 7KL",
+                    " BT557KL"
             })
     void shouldReturnNotFoundForInvalidPostcodes(String postcode) throws Exception {
         this.mockMvc

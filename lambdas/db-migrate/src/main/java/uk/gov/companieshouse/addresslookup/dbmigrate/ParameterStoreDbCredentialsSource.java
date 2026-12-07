@@ -2,13 +2,11 @@ package uk.gov.companieshouse.addresslookup.dbmigrate;
 
 import static uk.gov.companieshouse.addresslookup.dbmigrate.MigrationException.Code.CREDENTIALS_INVALID;
 
+import java.util.Map;
 import software.amazon.awssdk.services.ssm.SsmClient;
 import software.amazon.awssdk.services.ssm.model.ParameterNotFoundException;
-
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
-
-import java.util.Map;
 
 /**
  * Reads the SecureString parameter the pipeline maintains from Vault. Fetched on every invocation,

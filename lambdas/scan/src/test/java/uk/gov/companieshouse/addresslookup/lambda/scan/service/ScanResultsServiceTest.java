@@ -7,12 +7,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
-
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
-
+import java.io.InputStream;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,18 +28,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.Commands;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.EventPublicationException;
-
-import java.io.InputStream;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Stream;
 
 @ExtendWith(MockitoExtension.class)
 class ScanResultsServiceTest {
@@ -80,7 +76,8 @@ class ScanResultsServiceTest {
     }
 
     private Void invocationOfCommand(InvocationOnMock invocation) {
-        if (failPublish) throw new IllegalStateException("EventBridge unavailable");
+        if (failPublish)
+            throw new IllegalStateException("EventBridge unavailable");
         if (rejectEntries) {
             throw new EventPublicationException("EventBridge rejected event");
         }
@@ -343,8 +340,10 @@ class ScanResultsServiceTest {
         assertFalse(detail(0).has("objectUri"));
         assertEquals(bucket != null, detail(0).path("object").has("bucket"));
         assertEquals(key != null, detail(0).path("object").has("key"));
-        if (bucket != null) assertEquals(bucket, detail(0).path("object").path("bucket").asText());
-        if (key != null) assertEquals(key, detail(0).path("object").path("key").asText());
+        if (bucket != null)
+            assertEquals(bucket, detail(0).path("object").path("bucket").asText());
+        if (key != null)
+            assertEquals(key, detail(0).path("object").path("key").asText());
         assertEquals(bucket != null || key != null, detail(0).has("object"));
     }
 
@@ -506,7 +505,8 @@ class ScanResultsServiceTest {
         var object = new HashMap<String, Object>();
         object.put("bucketName", bucket);
         object.put("objectKey", key);
-        if (version != null) object.put("versionId", version);
+        if (version != null)
+            object.put("versionId", version);
         return Map.of(
                 "id",
                 "evt-1",

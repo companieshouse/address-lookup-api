@@ -1,11 +1,10 @@
 package uk.gov.companieshouse.addresslookup;
 
-import org.junit.jupiter.params.provider.Arguments;
-
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.junit.jupiter.params.provider.Arguments;
 
 /**
  * Provides regional postcode cases with compact query inputs and canonical response values.
@@ -45,21 +44,19 @@ final class BorderPostcodeFixtures {
         return CASES.stream()
                 .filter(postcode -> !"LL137TD".equals(postcode.query()))
                 .map(
-                        postcode ->
-                                Arguments.of(
-                                        postcode.query(),
-                                        postcode.canonical(),
-                                        postcode.multipleAddressesCountry()));
+                        postcode -> Arguments.of(
+                                postcode.query(),
+                                postcode.canonical(),
+                                postcode.multipleAddressesCountry()));
     }
 
     static Stream<Arguments> postcodeCases() {
         return CASES.stream()
                 .map(
-                        postcode ->
-                                Arguments.of(
-                                        postcode.query(),
-                                        postcode.canonical(),
-                                        postcode.postcodeCountry()));
+                        postcode -> Arguments.of(
+                                postcode.query(),
+                                postcode.canonical(),
+                                postcode.postcodeCountry()));
     }
 
     static Set<String> compactPostcodes() {

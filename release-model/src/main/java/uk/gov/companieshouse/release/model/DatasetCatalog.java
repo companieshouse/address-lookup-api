@@ -37,7 +37,8 @@ public final class DatasetCatalog {
 
     private static List<Table> load() {
         try (var in = DatasetCatalog.class.getResourceAsStream("/catalog.json")) {
-            if (in == null) throw new IllegalStateException("Missing pinned OS catalog");
+            if (in == null)
+                throw new IllegalStateException("Missing pinned OS catalog");
             var tables = List.of(new ObjectMapper().readValue(in, Table[].class));
             // Every dataset needs an entry: acquisition validates each CSV header against it.
             if (tables.size() != Dataset.values().length
@@ -77,9 +78,8 @@ public final class DatasetCatalog {
                 .filter(t -> t.name().equals(dataset.datasetName()))
                 .findFirst()
                 .orElseThrow(
-                        () ->
-                                new IllegalArgumentException(
-                                        "No pinned schema for " + dataset.datasetName()));
+                        () -> new IllegalArgumentException(
+                                "No pinned schema for " + dataset.datasetName()));
     }
 
     public static String extractionHeader(String name) {

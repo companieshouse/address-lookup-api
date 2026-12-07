@@ -1,12 +1,10 @@
 package uk.gov.companieshouse.addresslookup.releasecore.state;
 
 import jakarta.persistence.*;
-
-import uk.gov.companieshouse.release.model.SupplyType;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import uk.gov.companieshouse.release.model.SupplyType;
 
 @Entity
 @Table(name = "release", schema = "os_control")
@@ -14,31 +12,23 @@ public class Release {
     @Id private UUID id;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "supply_type")
-    private SupplyType supplyType;
+    @Column(name = "supply_type") private SupplyType supplyType;
 
-    @Column(name = "valid_from")
-    private LocalDate validFrom;
+    @Column(name = "valid_from") private LocalDate validFrom;
 
-    @Column(name = "valid_to")
-    private LocalDate validTo;
+    @Column(name = "valid_to") private LocalDate validTo;
 
-    @Column(name = "manifest_key")
-    private String manifestKey;
+    @Column(name = "manifest_key") private String manifestKey;
 
     private String digest;
 
-    @Column(columnDefinition = "text")
-    private String manifest;
+    @Column(columnDefinition = "text") private String manifest;
 
-    @Enumerated(EnumType.STRING)
-    private Status status;
+    @Enumerated(EnumType.STRING) private Status status;
 
-    @Column(name = "created_at")
-    private Instant createdAt;
+    @Column(name = "created_at") private Instant createdAt;
 
-    @Column(name = "completed_at")
-    private Instant completedAt;
+    @Column(name = "completed_at") private Instant completedAt;
 
     @Version private long version;
 

@@ -6,10 +6,6 @@ import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeS
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
-import uk.gov.companieshouse.logging.Logger;
-import uk.gov.companieshouse.logging.LoggerFactory;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -18,6 +14,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
+import uk.gov.companieshouse.logging.Logger;
+import uk.gov.companieshouse.logging.LoggerFactory;
 
 /** API key is sent only to api.os.uk, never forwarded to the signed download host. */
 public final class OsClient {
@@ -58,9 +56,11 @@ public final class OsClient {
         for (int i = 0; i < 5; i++) {
             check("https".equals(uri.getScheme()), "HTTPS required");
             var b = HttpRequest.newBuilder(uri).timeout(requestTimeout).GET();
-            if ("api.os.uk".equals(uri.getHost())) b.header("key", key);
+            if ("api.os.uk".equals(uri.getHost()))
+                b.header("key", key);
             var r = http.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
-            if (r.statusCode() == 200) return r.body();
+            if (r.statusCode() == 200)
+                return r.body();
             r.body().close();
             check(
                     java.util.Set.of(301, 302, 303, 307, 308).contains(r.statusCode()),

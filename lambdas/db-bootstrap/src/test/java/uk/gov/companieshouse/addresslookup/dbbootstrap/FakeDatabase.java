@@ -6,8 +6,6 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import org.postgresql.PGConnection;
-
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -19,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.postgresql.PGConnection;
 
 /**
  * A mocked JDBC connection that answers queries by SQL fragment and records executed DDL, so the
@@ -73,11 +72,10 @@ final class FakeDatabase {
                 .setString(anyInt(), org.mockito.ArgumentMatchers.any());
         when(statement.executeQuery())
                 .thenAnswer(
-                        call ->
-                                resultSet(
-                                        sql.startsWith("SELECT format(")
-                                                ? List.<Object[]>of(row(format(sql, parameters)))
-                                                : rows(sql)));
+                        call -> resultSet(
+                                sql.startsWith("SELECT format(")
+                                        ? List.<Object[]>of(row(format(sql, parameters)))
+                                        : rows(sql)));
         return statement;
     }
 
@@ -115,9 +113,8 @@ final class FakeDatabase {
                         });
         when(rs.getInt(anyInt()))
                 .thenAnswer(
-                        call ->
-                                ((Number) rows.get(cursor.get())[(int) call.getArgument(0) - 1])
-                                        .intValue());
+                        call -> ((Number) rows.get(cursor.get())[(int) call.getArgument(0) - 1])
+                                .intValue());
         when(rs.getBoolean(anyInt()))
                 .thenAnswer(
                         call -> (Boolean) rows.get(cursor.get())[(int) call.getArgument(0) - 1]);

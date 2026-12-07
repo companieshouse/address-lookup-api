@@ -1,7 +1,5 @@
 package uk.gov.companieshouse.addresslookup.mapper;
 
-import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
-
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
@@ -9,6 +7,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
 
 /**
  * Decides which Royal Mail components make up the legacy premise and address line 1.

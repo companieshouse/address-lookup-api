@@ -5,12 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.HashMap;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import java.util.HashMap;
-import java.util.Map;
 
 class MigrationConfigTest {
 
@@ -23,8 +22,10 @@ class MigrationConfigTest {
         environmentVariables.put("SNAPSHOT_BUCKET", SNAPSHOT_BUCKET);
         environmentVariables.put("DB_CREDENTIALS_PARAMETER", DB_CREDENTIALS_PARAMETER_PATH);
         for (int i = 0; i < pairs.length; i += 2) {
-            if (pairs[i + 1] == null) environmentVariables.remove(pairs[i]);
-            else environmentVariables.put(pairs[i], pairs[i + 1]);
+            if (pairs[i + 1] == null)
+                environmentVariables.remove(pairs[i]);
+            else
+                environmentVariables.put(pairs[i], pairs[i + 1]);
         }
         return environmentVariables;
     }
@@ -91,14 +92,13 @@ class MigrationConfigTest {
         var migrationException =
                 assertThrows(
                         IllegalStateException.class,
-                        () ->
-                                new MigrationConfig(
-                                        blankSnapshotBucket,
-                                        DB_CREDENTIALS_PARAMETER_PATH,
-                                        false,
-                                        "10s",
-                                        1,
-                                        1));
+                        () -> new MigrationConfig(
+                                blankSnapshotBucket,
+                                DB_CREDENTIALS_PARAMETER_PATH,
+                                false,
+                                "10s",
+                                1,
+                                1));
 
         assertEquals("Missing SNAPSHOT_BUCKET", migrationException.getMessage());
     }
@@ -121,14 +121,13 @@ class MigrationConfigTest {
         var migrationException =
                 assertThrows(
                         IllegalStateException.class,
-                        () ->
-                                new MigrationConfig(
-                                        SNAPSHOT_BUCKET,
-                                        blankDbCredentialsParameterPath,
-                                        false,
-                                        "10s",
-                                        1,
-                                        1));
+                        () -> new MigrationConfig(
+                                SNAPSHOT_BUCKET,
+                                blankDbCredentialsParameterPath,
+                                false,
+                                "10s",
+                                1,
+                                1));
 
         assertEquals("Missing DB_CREDENTIALS_PARAMETER", migrationException.getMessage());
     }
@@ -139,14 +138,13 @@ class MigrationConfigTest {
         var migrationException =
                 assertThrows(
                         IllegalStateException.class,
-                        () ->
-                                new MigrationConfig(
-                                        SNAPSHOT_BUCKET,
-                                        DB_CREDENTIALS_PARAMETER_PATH,
-                                        false,
-                                        invalidLockTimeout,
-                                        1,
-                                        1),
+                        () -> new MigrationConfig(
+                                SNAPSHOT_BUCKET,
+                                DB_CREDENTIALS_PARAMETER_PATH,
+                                false,
+                                invalidLockTimeout,
+                                1,
+                                1),
                         invalidLockTimeout);
 
         assertEquals("LOCK_TIMEOUT must look like 10s or 500ms", migrationException.getMessage());
@@ -156,9 +154,8 @@ class MigrationConfigTest {
     void nullLockTimeoutIsRejected() {
         assertThrows(
                 IllegalStateException.class,
-                () ->
-                        new MigrationConfig(
-                                SNAPSHOT_BUCKET, DB_CREDENTIALS_PARAMETER_PATH, false, null, 1, 1));
+                () -> new MigrationConfig(
+                        SNAPSHOT_BUCKET, DB_CREDENTIALS_PARAMETER_PATH, false, null, 1, 1));
     }
 
     @ParameterizedTest
@@ -178,18 +175,17 @@ class MigrationConfigTest {
 
     @Test
     void maxBundleBytesMustBePositive() {
-        for (long invalidMaxBundleBytes : new long[] {0, -1}) {
+        for (long invalidMaxBundleBytes : new long[]{0, -1}) {
             var migrationException =
                     assertThrows(
                             IllegalStateException.class,
-                            () ->
-                                    new MigrationConfig(
-                                            SNAPSHOT_BUCKET,
-                                            DB_CREDENTIALS_PARAMETER_PATH,
-                                            false,
-                                            "10s",
-                                            invalidMaxBundleBytes,
-                                            1),
+                            () -> new MigrationConfig(
+                                    SNAPSHOT_BUCKET,
+                                    DB_CREDENTIALS_PARAMETER_PATH,
+                                    false,
+                                    "10s",
+                                    invalidMaxBundleBytes,
+                                    1),
                             String.valueOf(invalidMaxBundleBytes));
 
             assertEquals("Limits must be positive", migrationException.getMessage());
@@ -198,18 +194,17 @@ class MigrationConfigTest {
 
     @Test
     void maxBundleEntriesMustBePositive() {
-        for (int invalidMaxBundleEntries : new int[] {0, -1}) {
+        for (int invalidMaxBundleEntries : new int[]{0, -1}) {
             var migrationException =
                     assertThrows(
                             IllegalStateException.class,
-                            () ->
-                                    new MigrationConfig(
-                                            SNAPSHOT_BUCKET,
-                                            DB_CREDENTIALS_PARAMETER_PATH,
-                                            false,
-                                            "10s",
-                                            1,
-                                            invalidMaxBundleEntries),
+                            () -> new MigrationConfig(
+                                    SNAPSHOT_BUCKET,
+                                    DB_CREDENTIALS_PARAMETER_PATH,
+                                    false,
+                                    "10s",
+                                    1,
+                                    invalidMaxBundleEntries),
                             String.valueOf(invalidMaxBundleEntries));
 
             assertEquals("Limits must be positive", migrationException.getMessage());

@@ -10,10 +10,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -23,13 +27,6 @@ import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Exception;
-
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.HexFormat;
-import java.util.Map;
-import java.util.function.Consumer;
 
 final class ExistingObjectPolicyTest {
     private static final ObjectTarget TARGET = new ObjectTarget("bucket", "key");
@@ -69,9 +66,8 @@ final class ExistingObjectPolicyTest {
         var thrown =
                 assertThrows(
                         S3Exception.class,
-                        () ->
-                                policy.resolveEvidenceConflict(
-                                        TARGET, "evidence-key", "{}", CONFLICT));
+                        () -> policy.resolveEvidenceConflict(
+                                TARGET, "evidence-key", "{}", CONFLICT));
 
         assertSame(CONFLICT, thrown);
     }
@@ -119,9 +115,8 @@ final class ExistingObjectPolicyTest {
         when(releaseStore.read("bucket", "evidence-key")).thenReturn(recorded);
 
         assertDoesNotThrow(
-                () ->
-                        reuse.resolveEvidenceConflict(
-                                TARGET, "evidence-key", "{\"bytes\":3}", CONFLICT));
+                () -> reuse.resolveEvidenceConflict(
+                        TARGET, "evidence-key", "{\"bytes\":3}", CONFLICT));
     }
 
     @Test
@@ -132,9 +127,8 @@ final class ExistingObjectPolicyTest {
         var failure =
                 assertThrows(
                         IllegalArgumentException.class,
-                        () ->
-                                reuse.resolveEvidenceConflict(
-                                        TARGET, "evidence-key", "{\"bytes\":3}", CONFLICT));
+                        () -> reuse.resolveEvidenceConflict(
+                                TARGET, "evidence-key", "{\"bytes\":3}", CONFLICT));
 
         assertEquals(
                 "Existing checksum evidence differs from the extracted CSV", failure.getMessage());

@@ -15,13 +15,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import org.flywaydb.core.api.migration.Context;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.postgresql.PGConnection;
-import org.postgresql.copy.CopyManager;
-
 import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,6 +23,12 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import org.flywaydb.core.api.migration.Context;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.postgresql.PGConnection;
+import org.postgresql.copy.CopyManager;
 
 class LocalRoyalMailCsvSeedTest {
 
@@ -155,7 +154,7 @@ class LocalRoyalMailCsvSeedTest {
         verify(statement)
                 .execute(
                         "DELETE FROM os_data.add_isl_royalmailaddress_v2 WHERE release_id ="
-                            + " 'local'");
+                                + " 'local'");
         verify(copyManager)
                 .copyIn(
                         contains("FORCE_NULL (udprn, longitude, latitude, geometry)"),
@@ -164,7 +163,7 @@ class LocalRoyalMailCsvSeedTest {
                 .executeUpdate(
                         contains(
                                 "ST_SetSRID(ST_MakePoint(s.longitude::double precision,"
-                                    + " s.latitude::double precision), 4258)"));
+                                        + " s.latitude::double precision), 4258)"));
         verify(statement).executeUpdate(contains("s.udprn::integer"));
         verify(statement).executeUpdate(contains("SELECT DISTINCT ON (udprn) *"));
     }
@@ -297,19 +296,18 @@ class LocalRoyalMailCsvSeedTest {
         String[] template = new String[1];
         Object[][] args = new Object[1][];
         doAnswer(
-                        invocation -> {
-                            template[0] = invocation.getArgument(1);
-                            return null;
-                        })
+                invocation -> {
+                    template[0] = invocation.getArgument(1);
+                    return null;
+                })
                 .when(formatter)
                 .setString(eq(1), anyString());
         doAnswer(
-                        invocation -> {
-                            args[0] =
-                                    (Object[])
-                                            ((java.sql.Array) invocation.getArgument(1)).getArray();
-                            return null;
-                        })
+                invocation -> {
+                    args[0] =
+                            (Object[]) ((java.sql.Array) invocation.getArgument(1)).getArray();
+                    return null;
+                })
                 .when(formatter)
                 .setArray(eq(2), any(java.sql.Array.class));
         when(formatter.executeQuery())

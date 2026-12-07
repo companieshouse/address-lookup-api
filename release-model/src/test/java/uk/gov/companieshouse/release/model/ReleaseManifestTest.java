@@ -2,11 +2,9 @@ package uk.gov.companieshouse.release.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-
 import static uk.gov.companieshouse.release.model.utils.TestUtils.jsonFileToJsonNode;
 
 import com.fasterxml.jackson.databind.JsonNode;
-
 import org.junit.jupiter.api.Test;
 
 class ReleaseManifestTest {

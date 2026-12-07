@@ -2,15 +2,12 @@ package uk.gov.companieshouse.addresslookup.lambda.shared.acquisition;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
+import java.util.Map;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.eventbridge.EventBridgeClient;
 import software.amazon.awssdk.services.eventbridge.model.PutEventsRequestEntry;
-
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
-
-import java.util.Map;
 
 public final class Commands {
     private static final Logger LOG = LoggerFactory.getLogger(Commands.class.getName());
@@ -60,14 +57,13 @@ public final class Commands {
         try {
             var response =
                     events.putEvents(
-                            b ->
-                                    b.entries(
-                                            PutEventsRequestEntry.builder()
-                                                    .eventBusName(bus)
-                                                    .source(SOURCE)
-                                                    .detailType(action)
-                                                    .detail(detail)
-                                                    .build()));
+                            b -> b.entries(
+                                    PutEventsRequestEntry.builder()
+                                            .eventBusName(bus)
+                                            .source(SOURCE)
+                                            .detailType(action)
+                                            .detail(detail)
+                                            .build()));
             if (response.failedEntryCount() != 0) {
                 throw new CommandDispatchException(
                         "EventBridge rejected command; invocation must be retried");

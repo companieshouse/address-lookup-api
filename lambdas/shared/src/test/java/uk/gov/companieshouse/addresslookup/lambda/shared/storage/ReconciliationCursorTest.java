@@ -1,5 +1,6 @@
 package uk.gov.companieshouse.addresslookup.lambda.shared.storage;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -10,22 +11,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
+import java.io.IOException;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
-
 import uk.gov.companieshouse.addresslookup.lambda.shared.testsupport.FakeS3;
 import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
-
-import java.io.IOException;
-import java.util.Optional;
 
 final class ReconciliationCursorTest {
     private static final String CURSOR = "control/reconciliation/sweep.json";
@@ -127,8 +123,8 @@ final class ReconciliationCursorTest {
         verify(client)
                 .putObject(
                         argThat(
-                                (software.amazon.awssdk.services.s3.model.PutObjectRequest
-                                                request) -> CURSOR.equals(request.key())),
+                                (software.amazon.awssdk.services.s3.model.PutObjectRequest request) -> CURSOR
+                                        .equals(request.key())),
                         any(software.amazon.awssdk.core.sync.RequestBody.class));
     }
 

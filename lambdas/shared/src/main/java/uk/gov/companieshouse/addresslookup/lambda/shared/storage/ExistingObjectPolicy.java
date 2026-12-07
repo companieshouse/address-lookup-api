@@ -1,9 +1,8 @@
 package uk.gov.companieshouse.addresslookup.lambda.shared.storage;
 
+import java.io.IOException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.S3Exception;
-
-import java.io.IOException;
 
 /** Controls overwrite behaviour and handling of object or checksum evidence conflicts. */
 interface ExistingObjectPolicy {

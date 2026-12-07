@@ -1,8 +1,11 @@
 package uk.gov.companieshouse.addresslookup.service;
 
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
-
 import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
 import uk.gov.companieshouse.addresslookup.mapper.LegacyAddressMapper;
 import uk.gov.companieshouse.addresslookup.mapper.LegacyCountry;
@@ -10,11 +13,6 @@ import uk.gov.companieshouse.addresslookup.mapper.RoyalMailAddressMapper;
 import uk.gov.companieshouse.addresslookup.model.LegacyAddress;
 import uk.gov.companieshouse.addresslookup.model.RoyalMailAddressDto;
 import uk.gov.companieshouse.addresslookup.repository.RoyalMailAddressLookupRepository;
-
-import java.sql.SQLException;
-import java.util.List;
-import java.util.Locale;
-import java.util.Optional;
 
 @Service
 public class AddressLookupService {

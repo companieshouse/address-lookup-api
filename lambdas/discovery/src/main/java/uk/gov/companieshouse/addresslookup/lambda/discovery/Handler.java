@@ -3,14 +3,12 @@ package uk.gov.companieshouse.addresslookup.lambda.discovery;
 import com.amazonaws.services.lambda.runtime.Context;
 import com.amazonaws.services.lambda.runtime.RequestHandler;
 import com.amazonaws.services.lambda.runtime.events.ScheduledEvent;
-
+import java.util.Map;
 import uk.gov.companieshouse.addresslookup.lambda.discovery.exception.DiscoveryLambdaException;
 import uk.gov.companieshouse.addresslookup.lambda.discovery.service.DiscoveryService;
 import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AcquisitionApplication;
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
-
-import java.util.Map;
 
 public class Handler implements RequestHandler<ScheduledEvent, String> {
     private static final Logger LOG = LoggerFactory.getLogger(Handler.class.getName());

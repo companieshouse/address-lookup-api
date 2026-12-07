@@ -59,6 +59,7 @@ public record MigrationRequest(Command command, String key, String versionId, St
     }
 
     private static void require(boolean isValid, String message) {
-        if (!isValid) throw new MigrationException(INVALID_INPUT, message);
+        if (!isValid)
+            throw new MigrationException(INVALID_INPUT, message);
     }
 }

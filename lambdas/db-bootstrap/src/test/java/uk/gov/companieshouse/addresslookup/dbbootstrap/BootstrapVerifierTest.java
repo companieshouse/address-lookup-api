@@ -7,15 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import static uk.gov.companieshouse.addresslookup.dbbootstrap.FakeDatabase.row;
 import static uk.gov.companieshouse.addresslookup.dbbootstrap.TlsProtocolProbe.Result.ACCEPTED;
 import static uk.gov.companieshouse.addresslookup.dbbootstrap.TlsProtocolProbe.Result.REFUSED;
 
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
-import java.util.List;
 
 class BootstrapVerifierTest {
 
@@ -28,7 +26,7 @@ class BootstrapVerifierTest {
             new TlsProtocolProbe.Outcome(
                     REFUSED,
                     "no pg_hba.conf entry for host \"10.0.0.1\", user \"address_lookup_tls_probe\","
-                        + " database \"addressdb\", SSL off");
+                            + " database \"addressdb\", SSL off");
     private static final String OWNER = "address_lookup_owner";
 
     /** Fails the test if the verifier connects as the owner when the database is not MIGRATED. */
@@ -128,9 +126,8 @@ class BootstrapVerifierTest {
         BootstrapVerifier.VerificationException e =
                 assertThrows(
                         BootstrapVerifier.VerificationException.class,
-                        () ->
-                                new BootstrapVerifier(probe)
-                                        .verify(db.connection, MASTER, OWNER, NO_OWNER));
+                        () -> new BootstrapVerifier(probe)
+                                .verify(db.connection, MASTER, OWNER, NO_OWNER));
 
         assertEquals(BootstrapVerifier.DatabaseState.NOT_EMPTY, e.report().databaseState());
         assertEquals(List.of("public.address", "schema os_data"), e.report().objects());
@@ -144,9 +141,8 @@ class BootstrapVerifierTest {
         BootstrapVerifier.VerificationException e =
                 assertThrows(
                         BootstrapVerifier.VerificationException.class,
-                        () ->
-                                new BootstrapVerifier(null)
-                                        .verify(db.connection, MASTER, OWNER, NO_OWNER));
+                        () -> new BootstrapVerifier(null)
+                                .verify(db.connection, MASTER, OWNER, NO_OWNER));
 
         assertTrue(e.report().failures().contains("postgis is not in pg_extension"));
         assertTrue(e.report().failures().contains("role address_lookup_owner does not exist"));
@@ -154,49 +150,49 @@ class BootstrapVerifierTest {
 
     @Test
     void reportsAwsS3OnAuroraWhenTheOwnerCanImport() throws Exception {
-      FakeDatabase db =
-          FakeDatabase.ready()
-              .returns("pg_available_extensions", row(1))
-              .returns("extname = 'aws_s3'", row("1.2"))
-              .returns("has_function_privilege", row(true, true));
+        FakeDatabase db =
+                FakeDatabase.ready()
+                        .returns("pg_available_extensions", row(1))
+                        .returns("extname = 'aws_s3'", row("1.2"))
+                        .returns("has_function_privilege", row(true, true));
 
-      BootstrapVerifier.Report report =
-          new BootstrapVerifier(probe).verify(db.connection, MASTER, OWNER, NO_OWNER);
+        BootstrapVerifier.Report report =
+                new BootstrapVerifier(probe).verify(db.connection, MASTER, OWNER, NO_OWNER);
 
-      assertEquals("1.2", report.awsS3Version());
-      assertTrue(report.failures().isEmpty(), report.failures().toString());
+        assertEquals("1.2", report.awsS3Version());
+        assertTrue(report.failures().isEmpty(), report.failures().toString());
     }
 
     @Test
     void failsOnAuroraWithoutAwsS3() throws Exception {
-      FakeDatabase db = FakeDatabase.ready().returns("pg_available_extensions", row(1));
+        FakeDatabase db = FakeDatabase.ready().returns("pg_available_extensions", row(1));
 
-      BootstrapVerifier.VerificationException e =
-          assertThrows(
-              BootstrapVerifier.VerificationException.class,
-              () -> new BootstrapVerifier(probe).verify(db.connection, MASTER, OWNER, NO_OWNER));
+        BootstrapVerifier.VerificationException e =
+                assertThrows(
+                        BootstrapVerifier.VerificationException.class,
+                        () -> new BootstrapVerifier(probe).verify(db.connection, MASTER, OWNER, NO_OWNER));
 
-      assertEquals(List.of("aws_s3 is not in pg_extension"), e.report().failures());
+        assertEquals(List.of("aws_s3 is not in pg_extension"), e.report().failures());
     }
 
     @Test
     void failsWhenTheSchemaOwnerCannotRunAwsS3() throws Exception {
-      FakeDatabase db =
-          FakeDatabase.ready()
-              .returns("pg_available_extensions", row(1))
-              .returns("extname = 'aws_s3'", row("1.2"))
-              .returns("has_function_privilege", row(false, false));
+        FakeDatabase db =
+                FakeDatabase.ready()
+                        .returns("pg_available_extensions", row(1))
+                        .returns("extname = 'aws_s3'", row("1.2"))
+                        .returns("has_function_privilege", row(false, false));
 
-      BootstrapVerifier.VerificationException e =
-          assertThrows(
-              BootstrapVerifier.VerificationException.class,
-              () -> new BootstrapVerifier(probe).verify(db.connection, MASTER, OWNER, NO_OWNER));
+        BootstrapVerifier.VerificationException e =
+                assertThrows(
+                        BootstrapVerifier.VerificationException.class,
+                        () -> new BootstrapVerifier(probe).verify(db.connection, MASTER, OWNER, NO_OWNER));
 
-      assertEquals(
-          List.of(
-              OWNER + " lacks USAGE on schema aws_s3 or aws_commons",
-              OWNER + " lacks EXECUTE on aws_s3 or aws_commons functions"),
-          e.report().failures());
+        assertEquals(
+                List.of(
+                        OWNER + " lacks USAGE on schema aws_s3 or aws_commons",
+                        OWNER + " lacks EXECUTE on aws_s3 or aws_commons functions"),
+                e.report().failures());
     }
 
     @Test
@@ -208,9 +204,8 @@ class BootstrapVerifierTest {
         BootstrapVerifier.VerificationException e =
                 assertThrows(
                         BootstrapVerifier.VerificationException.class,
-                        () ->
-                                new BootstrapVerifier(probe)
-                                        .verify(db.connection, MASTER, OWNER, NO_OWNER));
+                        () -> new BootstrapVerifier(probe)
+                                .verify(db.connection, MASTER, OWNER, NO_OWNER));
 
         assertEquals(
                 List.of(
@@ -226,13 +221,12 @@ class BootstrapVerifierTest {
         BootstrapVerifier.VerificationException e =
                 assertThrows(
                         BootstrapVerifier.VerificationException.class,
-                        () ->
-                                new BootstrapVerifier(probe)
-                                        .verify(
-                                                FakeDatabase.ready().connection,
-                                                MASTER,
-                                                "master",
-                                                NO_OWNER));
+                        () -> new BootstrapVerifier(probe)
+                                .verify(
+                                        FakeDatabase.ready().connection,
+                                        MASTER,
+                                        "master",
+                                        NO_OWNER));
 
         assertTrue(e.report().failures().contains("the schema owner is the master user"));
     }
@@ -253,9 +247,8 @@ class BootstrapVerifierTest {
         BootstrapVerifier.VerificationException e =
                 assertThrows(
                         BootstrapVerifier.VerificationException.class,
-                        () ->
-                                new BootstrapVerifier(probe)
-                                        .verify(db.connection, MASTER, OWNER, NO_OWNER));
+                        () -> new BootstrapVerifier(probe)
+                                .verify(db.connection, MASTER, OWNER, NO_OWNER));
 
         assertEquals(4, e.report().failures().size(), e.report().failures().toString());
         assertTrue(e.getMessage().contains("a client without TLS was not refused"));
@@ -274,13 +267,12 @@ class BootstrapVerifierTest {
         BootstrapVerifier.VerificationException e =
                 assertThrows(
                         BootstrapVerifier.VerificationException.class,
-                        () ->
-                                new BootstrapVerifier(probe)
-                                        .verify(
-                                                FakeDatabase.ready().connection,
-                                                MASTER,
-                                                OWNER,
-                                                NO_OWNER));
+                        () -> new BootstrapVerifier(probe)
+                                .verify(
+                                        FakeDatabase.ready().connection,
+                                        MASTER,
+                                        OWNER,
+                                        NO_OWNER));
 
         assertEquals("UNEXPECTED", e.report().plaintext());
         assertTrue(e.getMessage().contains("a client without TLS was not refused"), e.getMessage());
@@ -294,13 +286,12 @@ class BootstrapVerifierTest {
         BootstrapVerifier.VerificationException e =
                 assertThrows(
                         BootstrapVerifier.VerificationException.class,
-                        () ->
-                                new BootstrapVerifier(probe)
-                                        .verify(
-                                                FakeDatabase.ready().connection,
-                                                MASTER,
-                                                OWNER,
-                                                NO_OWNER));
+                        () -> new BootstrapVerifier(probe)
+                                .verify(
+                                        FakeDatabase.ready().connection,
+                                        MASTER,
+                                        OWNER,
+                                        NO_OWNER));
 
         assertTrue(e.getMessage().contains("TLS 1.3 client was not accepted"), e.getMessage());
     }

@@ -4,16 +4,14 @@ import static org.hamcrest.Matchers.greaterThan;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import static uk.gov.companieshouse.logging.util.LogContextProperties.REQUEST_ID;
 
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import java.util.stream.Stream;
 
 /**
  * Integration tests for the /addresses endpoint. Tests the full address lookup response with total
@@ -71,13 +69,13 @@ class AddressesControllerIT extends AddressTestBaseIT {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                " WF27QD",
-                "WF2 7QD",
-                "wf2 7qd",
-                "WF27QD ",
-                "   ",
-                "WF27QD!",
-                "INVALID@POSTCODE"
+                    " WF27QD",
+                    "WF2 7QD",
+                    "wf2 7qd",
+                    "WF27QD ",
+                    "   ",
+                    "WF27QD!",
+                    "INVALID@POSTCODE"
             })
     void shouldReturnNotFoundForPostcodeContainingSpacesOrSpecialCharacters(String postcode)
             throws Exception {

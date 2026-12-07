@@ -1,5 +1,7 @@
 package uk.gov.companieshouse.addresslookup.controller;
 
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -8,15 +10,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
-
 import uk.gov.companieshouse.addresslookup.model.AddressLookupResponse;
 import uk.gov.companieshouse.addresslookup.model.LegacyAddress;
 import uk.gov.companieshouse.addresslookup.model.RoyalMailAddressDto;
 import uk.gov.companieshouse.addresslookup.service.AddressLookupService;
 import uk.gov.companieshouse.addresslookup.validation.PostcodeValidator;
-
-import java.nio.charset.StandardCharsets;
-import java.util.List;
 
 @RestController
 public class AddressLookupController {
@@ -50,9 +48,8 @@ public class AddressLookupController {
         return addressLookupService
                 .lookupLegacyAddressByPostcode(postcode)
                 .orElseThrow(
-                        () ->
-                                new ResponseStatusException(
-                                        HttpStatus.NOT_FOUND, "Address not found"));
+                        () -> new ResponseStatusException(
+                                HttpStatus.NOT_FOUND, "Address not found"));
     }
 
     /**

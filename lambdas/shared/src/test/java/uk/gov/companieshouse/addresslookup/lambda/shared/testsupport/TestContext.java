@@ -9,15 +9,13 @@ public final class TestContext {
     private TestContext() {}
 
     public static Context withRemainingMillis(long remainingMillis) {
-        return (Context)
-                Proxy.newProxyInstance(
-                        Context.class.getClassLoader(),
-                        new Class<?>[] {Context.class},
-                        (proxy, method, args) ->
-                                switch (method.getName()) {
-                                    case "getRemainingTimeInMillis" -> (int) remainingMillis;
-                                    case "getMemoryLimitInMB" -> 1024;
-                                    default -> null;
-                                });
+        return (Context) Proxy.newProxyInstance(
+                Context.class.getClassLoader(),
+                new Class<?>[]{Context.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getRemainingTimeInMillis" -> (int) remainingMillis;
+                    case "getMemoryLimitInMB" -> 1024;
+                    default -> null;
+                });
     }
 }

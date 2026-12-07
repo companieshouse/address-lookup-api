@@ -3,17 +3,16 @@ package uk.gov.companieshouse.addresslookup.lambda.shared.storage;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.check;
 
-import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.model.GetObjectRequest;
-import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
-import software.amazon.awssdk.services.s3.model.S3Exception;
-
 import java.io.IOException;
 import java.io.OutputStream;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 /** Idempotent retry behaviour: an already-stored object is reused if its content matches. */
 final class ReuseIfIdentical implements ExistingObjectPolicy {
@@ -34,10 +33,10 @@ final class ReuseIfIdentical implements ExistingObjectPolicy {
         String version =
                 StreamingS3.requireVersioned(
                         s3.headObject(
-                                        HeadObjectRequest.builder()
-                                                .bucket(target.bucket())
-                                                .key(target.key())
-                                                .build())
+                                HeadObjectRequest.builder()
+                                        .bucket(target.bucket())
+                                        .key(target.key())
+                                        .build())
                                 .versionId());
         check(
                 sha256.equals(sha256OfExisting(target, version)),

@@ -1,8 +1,9 @@
 package uk.gov.companieshouse.addresslookup.releasecore.service;
 
+import java.io.InputStream;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
 import uk.gov.companieshouse.addresslookup.releasecore.aurora.AuroraOperations;
 import uk.gov.companieshouse.addresslookup.releasecore.state.Release;
 import uk.gov.companieshouse.addresslookup.releasecore.state.ReleaseFileRepository;
@@ -11,9 +12,6 @@ import uk.gov.companieshouse.addresslookup.releasecore.state.SchemaContractRepos
 import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.ReleaseJson;
 import uk.gov.companieshouse.release.model.ReleaseManifest;
-
-import java.io.InputStream;
-import java.util.UUID;
 
 @Service
 public class DatasetImportService {
@@ -46,7 +44,8 @@ public class DatasetImportService {
             throws Exception {
         var file = files.lock(id, dataset.datasetName()).orElseThrow();
         var release = releases.findById(id).orElseThrow();
-        if (file.ready(release.getSupplyType())) return false;
+        if (file.ready(release.getSupplyType()))
+            return false;
         if (release.getStatus() != Release.Status.PROCESSING)
             throw new IllegalStateException("Release is not processing");
         var manifest = ReleaseManifest.read(ReleaseJson.MAPPER.readTree(release.getManifest()));

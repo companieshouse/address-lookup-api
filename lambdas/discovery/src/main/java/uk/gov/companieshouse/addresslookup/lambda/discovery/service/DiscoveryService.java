@@ -13,11 +13,17 @@ import com.fasterxml.jackson.core.TreeNode;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
-
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-
 import software.amazon.awssdk.annotations.NotNull;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -26,7 +32,6 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
-
 import uk.gov.companieshouse.addresslookup.lambda.discovery.exception.DiscoveryLambdaException;
 import uk.gov.companieshouse.addresslookup.lambda.discovery.model.OrderSummary;
 import uk.gov.companieshouse.addresslookup.lambda.discovery.model.VersionCursor;
@@ -42,15 +47,6 @@ import uk.gov.companieshouse.release.model.Download;
 import uk.gov.companieshouse.release.model.PackageVersionData;
 import uk.gov.companieshouse.release.model.ReleaseManifest;
 import uk.gov.companieshouse.release.model.SupplyType;
-
-import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
 
 /**
  * Scheduled acquisition; the supply cursor is published acquisition descriptions, not the DB
@@ -328,9 +324,8 @@ public final class DiscoveryService {
                 .filter(download -> matchDownloadToDataset(download, filename))
                 .findFirst()
                 .orElseThrow(
-                        () ->
-                                new DiscoveryLambdaException(
-                                        String.format("Failed to find entry for [%s]", filename)));
+                        () -> new DiscoveryLambdaException(
+                                String.format("Failed to find entry for [%s]", filename)));
     }
 
     private Map<String, OrderSummary> retrieveAndValidateOrderSummaries(
@@ -359,7 +354,8 @@ public final class DiscoveryService {
     }
 
     private boolean matchDownloadToDataset(Download download, String dataset) {
-        if (download == null || StringUtils.isEmpty(download.fileName())) return false;
+        if (download == null || StringUtils.isEmpty(download.fileName()))
+            return false;
 
         return (download.fileName().startsWith(dataset));
     }
@@ -380,7 +376,7 @@ public final class DiscoveryService {
                 datasetDefault.version().equals(orderSummary.schemaVersion()),
                 String.format(
                         "Order summary version wrong, expecting [%s], actual [%s], for dataset"
-                            + " [%s]",
+                                + " [%s]",
                         datasetDefault.version(),
                         orderSummary.schemaVersion(),
                         datasetDefault.name()));
@@ -505,7 +501,7 @@ public final class DiscoveryService {
         } catch (Throwable throwable) {
             throw new DiscoveryLambdaException(
                     "An exception occurred whilst attempting to send a DOWNLOAD command to the"
-                        + " EventBridge",
+                            + " EventBridge",
                     throwable);
         }
     }

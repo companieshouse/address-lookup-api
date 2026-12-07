@@ -6,7 +6,14 @@ import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeS
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.IntConsumer;
+import java.util.function.UnaryOperator;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
@@ -16,15 +23,6 @@ import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.Tag;
-
-import java.io.IOException;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.IntConsumer;
-import java.util.function.UnaryOperator;
 
 /** S3 progress records and scan evidence; no database dependency. */
 public final class ReleaseStore {
@@ -65,7 +63,8 @@ public final class ReleaseStore {
                                 .prefix(key)
                                 .maxKeys(1)
                                 .build());
-        if (existing.contents().stream().noneMatch(o -> key.equals(o.key()))) return null;
+        if (existing.contents().stream().noneMatch(o -> key.equals(o.key())))
+            return null;
         return readObject(bucket, key, null);
     }
 
@@ -82,7 +81,8 @@ public final class ReleaseStore {
             check(bytes.length <= 1024 * 1024, "Manifest exceeds 1 MiB");
             return JSON.readTree(bytes);
         } catch (S3Exception e) {
-            if (e.statusCode() == 404) return null;
+            if (e.statusCode() == 404)
+                return null;
             throw e;
         }
     }
@@ -104,7 +104,8 @@ public final class ReleaseStore {
                             .build(),
                     RequestBody.fromString(value.toString()));
         } catch (S3Exception e) {
-            if (!isPreconditionFailed(e)) throw e;
+            if (!isPreconditionFailed(e))
+                throw e;
         }
     }
 
@@ -124,9 +125,11 @@ public final class ReleaseStore {
     public ObjectNode updateState(String bucket, String key, UnaryOperator<ObjectNode> update)
             throws IOException {
         for (int attempt = 0; attempt < MAX_STATE_UPDATE_ATTEMPTS; attempt++) {
-            if (attempt > 0) backoff.accept(attempt);
+            if (attempt > 0)
+                backoff.accept(attempt);
             StateSnapshot snapshot = readState(bucket, key);
-            if (snapshot == null) continue;
+            if (snapshot == null)
+                continue;
 
             ObjectNode updated = update.apply(snapshot.value().deepCopy());
             check(updated != null, "State update returned no value");
@@ -135,13 +138,16 @@ public final class ReleaseStore {
                             .bucket(bucket)
                             .key(key)
                             .contentType(JSON_CONTENT_TYPE);
-            if (snapshot.eTag() == null) request.ifNoneMatch("*");
-            else request.ifMatch(snapshot.eTag());
+            if (snapshot.eTag() == null)
+                request.ifNoneMatch("*");
+            else
+                request.ifMatch(snapshot.eTag());
             try {
                 s3.putObject(request.build(), RequestBody.fromString(updated.toString()));
                 return updated;
             } catch (S3Exception e) {
-                if (e.statusCode() != 409 && !isPreconditionFailed(e)) throw e;
+                if (e.statusCode() != 409 && !isPreconditionFailed(e))
+                    throw e;
             }
         }
         throw new IllegalStateException("State update contention; retry invocation");
@@ -150,7 +156,8 @@ public final class ReleaseStore {
     private record StateSnapshot(ObjectNode value, String eTag) {}
 
     private StateSnapshot readState(String bucket, String key) throws IOException {
-        if (!exists(bucket, key)) return new StateSnapshot(JSON.createObjectNode(), null);
+        if (!exists(bucket, key))
+            return new StateSnapshot(JSON.createObjectNode(), null);
         try (var in = s3.getObject(GetObjectRequest.builder().bucket(bucket).key(key).build())) {
             byte[] bytes = in.readNBytes(1024 * 1024 + 1);
             check(bytes.length <= 1024 * 1024, "State exceeds 1 MiB");
@@ -160,7 +167,8 @@ public final class ReleaseStore {
             check(eTag != null, "State object is missing an ETag");
             return new StateSnapshot((ObjectNode) parsed, eTag);
         } catch (S3Exception e) {
-            if (e.statusCode() == 404) return null;
+            if (e.statusCode() == 404)
+                return null;
             throw e;
         }
     }
@@ -219,8 +227,10 @@ public final class ReleaseStore {
     /** Missing tags are pending; a completed unsuccessful scan requires operator attention. */
     public boolean isClean(String bucket, String key, String version) {
         String status = scan(bucket, key, version);
-        if (CLEAN.equals(status)) return true;
-        if ("PENDING".equals(status)) return false;
+        if (CLEAN.equals(status))
+            return true;
+        if ("PENDING".equals(status))
+            return false;
         throw new IllegalStateException(
                 "GuardDuty scan "
                         + status
@@ -237,7 +247,8 @@ public final class ReleaseStore {
                 ref.hasNonNull(FIELD_S3_KEY) ? required(ref, FIELD_S3_KEY) : required(ref, "key");
         String version =
                 ref.hasNonNull(FIELD_VERSION) ? required(ref, FIELD_VERSION) : version(bucket, key);
-        if (!isClean(bucket, key, version)) return false;
+        if (!isClean(bucket, key, version))
+            return false;
         check(version.equals(version(bucket, key)), "Object changed after certification: " + key);
         return true;
     }

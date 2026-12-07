@@ -97,4 +97,3 @@ public final class LegacyCountry {
         return COUNTRY_BY_POSTCODE_PREFIX.getOrDefault(postcodePrefix, ENGLAND);
     }
 }
-

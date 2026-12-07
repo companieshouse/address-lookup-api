@@ -331,11 +331,16 @@ they are not live smoke tests.
 ## Java formatting tools
 
 The project uses the [Spotless Maven plugin](https://github.com/diffplug/spotless/tree/main/plugin-maven),
-`com.diffplug.spotless:spotless-maven-plugin:3.11.0`, with pinned
-`google-java-format:2.0.0` in GOOGLE style (two-space indentation). Configuration
-lives in the root `pom.xml`; formatting does not run implicitly during ordinary
-Maven builds. Imports use Google ordering and unused imports are removed.
-Javadoc formatting, long-string reflow and optional syntax cleanups are disabled.
+`com.diffplug.spotless:spotless-maven-plugin:3.12.0`, with the Eclipse JDT
+formatter. Formatter settings live in the root `eclipse-formatter.xml`
+(4-space indentation, 8-space continuation, 130-column lines, matching
+`.editorconfig` and the CH Java styleguide); the Spotless steps live in the root
+`pom.xml`. google-java-format is not used for layout because its 100-column
+limit cannot be changed. Formatting does not run implicitly during ordinary
+Maven builds. Imports use Google ordering (all static imports, a blank line,
+then all other imports, each ASCII-sorted) and unused imports are removed.
+Existing line breaks are kept unless a line exceeds 130 columns. Comment and
+Javadoc formatting are disabled.
 
 ```bash
 make tidy FILE=address-lookup-api/src/main/java/uk/gov/companieshouse/addresslookup/Application.java
@@ -356,8 +361,9 @@ over stdin. Run these commands from the repository root.
 untracked Java files. Generated/build/runtime directories named `target`,
 `build-*`, `.git` and `.local-run` are excluded. Other languages, SQL migrations,
 POMs and documentation are not reformatted by these commands.
-The helper formats a temporary snapshot using the same POM configuration and
-compares every Java file. This avoids Spotless's truncated standard violation
+The helper formats a temporary snapshot using the same POM and
+`eclipse-formatter.xml` configuration and compares every Java file. This avoids
+Spotless's truncated standard violation
 list and never modifies source files during checks. Temporary files are cleaned
 on exit; formatter or dependency errors are reported explicitly without
 overwriting inputs.
@@ -380,9 +386,9 @@ Maven, parser or other operational failures are errors, not clean results.
 The command-helper suite does not invoke Spotless. `make test-commands` also
 requires `zip`, `unzip` and Perl for the CSV-download and Maven-settings checks.
 Pipeline formatting enforcement is
-deferred, and no new workflow is added. Existing Java sources
-are intentionally unchanged by this tools-only introduction, so the opt-in
-scan may report existing differences. Before committing Java changes, tidy
+deferred, and no new workflow is added. All existing Java sources have been
+formatted with this configuration, so `make spotless-check` is clean on `main`.
+Before committing Java changes, tidy
 the files you intend to change and review the diff. `FILE=.` is available
 when a deliberate whole-codebase formatting pass is wanted; it is not run
 automatically.

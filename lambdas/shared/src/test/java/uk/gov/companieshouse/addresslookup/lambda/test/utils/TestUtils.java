@@ -2,15 +2,13 @@ package uk.gov.companieshouse.addresslookup.lambda.test.utils;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
-import software.amazon.awssdk.core.ResponseInputStream;
-import software.amazon.awssdk.http.AbortableInputStream;
-import software.amazon.awssdk.services.s3.model.GetObjectResponse;
-
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Objects;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.http.AbortableInputStream;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 
 public class TestUtils {
     public static ResponseInputStream<GetObjectResponse> createResponseInputStream(
@@ -34,10 +32,10 @@ public class TestUtils {
     public static String readFileFromClasspath(String path) throws IOException {
         return new String(
                 (new BufferedInputStream(
-                                Objects.requireNonNull(
-                                        TestUtils.class
-                                                .getClassLoader()
-                                                .getResourceAsStream(path))))
+                        Objects.requireNonNull(
+                                TestUtils.class
+                                        .getClassLoader()
+                                        .getResourceAsStream(path))))
                         .readAllBytes());
     }
 }

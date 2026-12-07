@@ -3,15 +3,12 @@ package uk.gov.companieshouse.addresslookup.lambda.shared;
 import com.amazonaws.services.lambda.runtime.Context;
 import com.amazonaws.services.lambda.runtime.RequestHandler;
 import com.fasterxml.jackson.core.JsonProcessingException;
-
+import java.io.IOException;
 import software.amazon.awssdk.annotations.NotNull;
 import software.amazon.awssdk.core.exception.SdkClientException;
-
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.Commands;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
-
-import java.io.IOException;
 
 public abstract class AbstractRequestHandlerImpl<I, O> implements RequestHandler<I, O> {
 

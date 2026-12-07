@@ -13,7 +13,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.ServletException;
-
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,7 +31,6 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
 import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
 import uk.gov.companieshouse.addresslookup.mapper.LegacyAddressMapper;
 import uk.gov.companieshouse.addresslookup.mapper.RoyalMailAddressMapper;
@@ -37,10 +38,6 @@ import uk.gov.companieshouse.addresslookup.model.LegacyAddress;
 import uk.gov.companieshouse.addresslookup.model.RoyalMailAddressDto;
 import uk.gov.companieshouse.addresslookup.repository.RoyalMailAddressLookupRepository;
 import uk.gov.companieshouse.addresslookup.service.AddressLookupService;
-
-import java.math.BigDecimal;
-import java.util.List;
-import java.util.Optional;
 
 @ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class AddressLookupControllerTest {
@@ -222,7 +219,7 @@ class AddressLookupControllerTest {
     void multipleAddresses_shouldReturnEmptyListForInvalidPostcode(String postcode)
             throws Exception {
         mockMvc.perform(
-                        get("/multiple-addresses/{postcode}", postcode))
+                get("/multiple-addresses/{postcode}", postcode))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
         verifyNoInteractions(addressLookupService);

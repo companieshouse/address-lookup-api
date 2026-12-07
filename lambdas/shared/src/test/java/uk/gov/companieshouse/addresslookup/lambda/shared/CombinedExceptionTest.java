@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.AbstractLambdaFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.LambdaFailureRuntimeException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
@@ -29,8 +28,8 @@ class CombinedExceptionTest {
             Class<? extends Exception> testExceptionClass) throws Exception {
 
         AbstractLambdaFailureException.Builder<? extends AbstractLambdaFailureException> builder =
-                (AbstractLambdaFailureException.Builder<? extends AbstractLambdaFailureException>)
-                        (testExceptionClass.getMethod("builder").invoke(null));
+                (AbstractLambdaFailureException.Builder<
+                        ? extends AbstractLambdaFailureException>) (testExceptionClass.getMethod("builder").invoke(null));
 
         Exception exception =
                 builder.description(TEST_DESCRIPTION)
@@ -43,7 +42,7 @@ class CombinedExceptionTest {
         assertNotNull(exception);
         assertEquals(
                 "Description [Test Message], dataset [ADD_GB_ROYALMAILADDRESS], messageId [Test"
-                    + " Message Id], releaseId [Test Release Id], reason code [Test Reason Code]",
+                        + " Message Id], releaseId [Test Release Id], reason code [Test Reason Code]",
                 exception.getMessage());
     }
 
@@ -54,8 +53,8 @@ class CombinedExceptionTest {
             Class<? extends Exception> testExceptionClass) throws Exception {
 
         AbstractLambdaFailureException.Builder<? extends AbstractLambdaFailureException> builder =
-                (AbstractLambdaFailureException.Builder<? extends AbstractLambdaFailureException>)
-                        (testExceptionClass.getMethod("builder").invoke(null));
+                (AbstractLambdaFailureException.Builder<
+                        ? extends AbstractLambdaFailureException>) (testExceptionClass.getMethod("builder").invoke(null));
 
         final Exception testCause = new Exception("Root cause");
 
@@ -71,7 +70,7 @@ class CombinedExceptionTest {
         assertNotNull(exception);
         assertEquals(
                 "Description [Test Message], dataset [ADD_GB_ROYALMAILADDRESS], messageId [Test"
-                    + " Message Id], releaseId [Test Release Id], reason code [Test Reason Code]",
+                        + " Message Id], releaseId [Test Release Id], reason code [Test Reason Code]",
                 exception.getMessage());
         assertNotNull(exception.getCause());
         assertEquals(testCause, exception.getCause());

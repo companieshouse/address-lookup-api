@@ -8,17 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.flywaydb.core.Flyway;
-import org.flywaydb.core.api.FlywayException;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
-import org.testcontainers.utility.MountableFile;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,6 +27,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+import org.testcontainers.utility.MountableFile;
 
 /** Verifies the root Flyway database feed and its local seed migrations. */
 @Testcontainers
@@ -192,22 +191,21 @@ class DatabaseFeedIT {
                     "matchingorganisation");
     private static final Set<String> REQUESTED_POSTCODES =
             Stream.concat(
-                            Stream.of(
-                                    "WF27QD", "AB101AU", "BT100BU", "BT100EQ", "BT513TU", "GY80EE",
-                                    "GY79AD", "IM11BD", "JE27ND", "JE27NA", "CF143AT", "CF146RP",
-                                    "CF239XN", "CF243DJ", "CF102BY", "CF245HB", "CF101FG",
-                                    "CF102EF", "CF101GA", "CF102HQ", "CF101PX", "CF102DP", "E139JU",
-                                    "PO334PL", "IG95AZ", "WC1N1JP", "N16AR", "CF118TA", "CF145XW",
-                                    "KT138GL"),
-                            BorderPostcodeFixtures.compactPostcodes().stream())
+                    Stream.of(
+                            "WF27QD", "AB101AU", "BT100BU", "BT100EQ", "BT513TU", "GY80EE",
+                            "GY79AD", "IM11BD", "JE27ND", "JE27NA", "CF143AT", "CF146RP",
+                            "CF239XN", "CF243DJ", "CF102BY", "CF245HB", "CF101FG",
+                            "CF102EF", "CF101GA", "CF102HQ", "CF101PX", "CF102DP", "E139JU",
+                            "PO334PL", "IG95AZ", "WC1N1JP", "N16AR", "CF118TA", "CF145XW",
+                            "KT138GL"),
+                    BorderPostcodeFixtures.compactPostcodes().stream())
                     .collect(Collectors.toUnmodifiableSet());
 
     @SuppressWarnings("resource")
-    @Container
-    private static final PostgreSQLContainer POSTGRES =
+    @Container private static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(
-                            DockerImageName.parse("postgis/postgis:18-3.6")
-                                    .asCompatibleSubstituteFor("postgres"))
+                    DockerImageName.parse("postgis/postgis:18-3.6")
+                            .asCompatibleSubstituteFor("postgres"))
                     .withCreateContainerCmdModifier(command -> command.withPlatform("linux/amd64"));
 
     /** Checks fresh production migrations, local fixtures, and repeatable seed reruns. */
@@ -315,9 +313,9 @@ class DatabaseFeedIT {
                 Statement statement = connection.createStatement()) {
             statement.execute(
                     "CREATE SCHEMA aws_s3; CREATE FUNCTION aws_s3.table_import_from_s3(t text, c"
-                        + " text, o text, b text, k text, r text) RETURNS text LANGUAGE plpgsql"
-                        + " AS $$ BEGIN EXECUTE format('COPY %s (%s) FROM %L WITH %s', t, c,"
-                        + " '/tmp/' || k, o); RETURN 'ok'; END $$");
+                            + " text, o text, b text, k text, r text) RETURNS text LANGUAGE plpgsql"
+                            + " AS $$ BEGIN EXECUTE format('COPY %s (%s) FROM %L WITH %s', t, c,"
+                            + " '/tmp/' || k, o); RETURN 'ok'; END $$");
             assertEquals(
                     0,
                     scalar(
@@ -363,14 +361,13 @@ class DatabaseFeedIT {
                     scalar(
                             statement,
                             "SELECT count(*) FROM os_stage.import_ledger WHERE release_id ="
-                                + " 'rel-1'"));
+                                    + " 'rel-1'"));
             assertTrue(
                     assertThrows(
-                                    SQLException.class,
-                                    () ->
-                                            statement.execute(
-                                                    "SELECT os_ingest.build_full_geometry("
-                                                        + "'os_data.add_gb_builtaddress', 3857)"))
+                            SQLException.class,
+                            () -> statement.execute(
+                                    "SELECT os_ingest.build_full_geometry("
+                                            + "'os_data.add_gb_builtaddress', 3857)"))
                             .getMessage()
                             .contains("No coordinate columns"));
             copyToLanding(unparsedGeometry, "add_gb_builtaddress.csv");
@@ -378,8 +375,8 @@ class DatabaseFeedIT {
             writeAndCopyManifest(landing, "rel-1", gbRows, islRows, "27700", "2.0", "2026-05-01");
             assertTrue(
                     assertThrows(
-                                    SQLException.class,
-                                    () -> statement.execute("CALL os_ingest.build_indexes('rel-1')"))
+                            SQLException.class,
+                            () -> statement.execute("CALL os_ingest.build_indexes('rel-1')"))
                             .getMessage()
                             .contains("not been imported completely"));
             statement.execute(IMPORT_CALL);
@@ -398,7 +395,7 @@ class DatabaseFeedIT {
                     scalar(
                             statement,
                             "SELECT count(*) FROM os_data.release_history WHERE release_id ="
-                                + " 'rel-1'"));
+                                    + " 'rel-1'"));
             statement.execute("CALL os_ingest.build_indexes('rel-1')");
             statement.execute("CALL os_ingest.build_indexes('rel-1')");
             assertEquals(12, activeIndexSnapshot(statement).size());
@@ -413,8 +410,8 @@ class DatabaseFeedIT {
             statement.execute(IMPORT_CALL);
             String stale =
                     assertThrows(
-                                    SQLException.class,
-                                    () -> statement.execute("CALL os_ingest.build_indexes('rel-1')"))
+                            SQLException.class,
+                            () -> statement.execute("CALL os_ingest.build_indexes('rel-1')"))
                             .getMessage();
             assertTrue(stale.contains("not been imported completely"), stale);
             statement.execute("CALL os_ingest.build_indexes('rel-2')");
@@ -798,10 +795,9 @@ class DatabaseFeedIT {
                 .locations(
                         List.of(locations).stream()
                                 .map(
-                                        path ->
-                                                CSV_SEED_LOCATION.equals(path.toString())
-                                                        ? "classpath:" + CSV_SEED_LOCATION
-                                                        : "filesystem:" + path.toAbsolutePath())
+                                        path -> CSV_SEED_LOCATION.equals(path.toString())
+                                                ? "classpath:" + CSV_SEED_LOCATION
+                                                : "filesystem:" + path.toAbsolutePath())
                                 .toArray(String[]::new))
                 .load();
     }
@@ -900,13 +896,13 @@ class DatabaseFeedIT {
                     scalar(
                             statement,
                             "SELECT count(*) FROM os_control.index_definition WHERE index_type ="
-                                + " 'primary_key' AND definition = 'uprn'"));
+                                    + " 'primary_key' AND definition = 'uprn'"));
         }
         try (Statement statement = connection.createStatement()) {
             statement.execute(
                     "INSERT INTO os_stage.data_package_manifest (release_id, mode, target,"
-                        + " package_id, version_id, datasets) VALUES ('r1', 'FULL', 't', 'p', 'v', "
-                        + "'[{\"dataset\":\"add_gb_royalmailaddress\",\"file\":\"a.csv\",\"rows\":5}]')");
+                            + " package_id, version_id, datasets) VALUES ('r1', 'FULL', 't', 'p', 'v', "
+                            + "'[{\"dataset\":\"add_gb_royalmailaddress\",\"file\":\"a.csv\",\"rows\":5}]')");
             assertFalse(completeness(statement, "r1"));
             statement.execute(
                     "INSERT INTO os_stage.import_ledger (release_id, dataset, file, rows) "
@@ -926,10 +922,10 @@ class DatabaseFeedIT {
             List<String> header =
                     List.of(
                             Files.readAllLines(
-                                            Path.of(
-                                                    "src/test/resources/seed-csv/"
-                                                            + dataset
-                                                            + ".csv"))
+                                    Path.of(
+                                            "src/test/resources/seed-csv/"
+                                                    + dataset
+                                                    + ".csv"))
                                     .get(0)
                                     .split(","));
             List<String> columns = new ArrayList<>();
@@ -996,22 +992,21 @@ class DatabaseFeedIT {
         COLUMN_TYPES
                 .keySet()
                 .forEach(
-                        column ->
-                                expectedNullability.put(
-                                        column, expectedNullableColumns.contains(column)));
+                        column -> expectedNullability.put(
+                                column, expectedNullableColumns.contains(column)));
         assertEquals(expectedNullability, nullable, "OS v2 nullability differs for " + table);
     }
 
     private static String columnType(ResultSet result) throws SQLException {
         return switch (result.getString("data_type")) {
             case "character varying" ->
-                    "varchar(" + result.getInt("character_maximum_length") + ")";
+                "varchar(" + result.getInt("character_maximum_length") + ")";
             case "numeric" ->
-                    "numeric("
-                            + result.getInt("numeric_precision")
-                            + ","
-                            + result.getInt("numeric_scale")
-                            + ")";
+                "numeric("
+                        + result.getInt("numeric_precision")
+                        + ","
+                        + result.getInt("numeric_scale")
+                        + ")";
             case "USER-DEFINED" -> result.getString("udt_name");
             default -> result.getString("data_type");
         };
@@ -1023,7 +1018,7 @@ class DatabaseFeedIT {
                 ResultSet result =
                         statement.executeQuery(
                                 "SELECT table_name FROM information_schema.tables WHERE"
-                                    + " table_schema = 'os_data' AND table_type = 'BASE TABLE'")) {
+                                        + " table_schema = 'os_data' AND table_type = 'BASE TABLE'")) {
             while (result.next()) {
                 names.add(result.getString(1));
             }
@@ -1037,12 +1032,12 @@ class DatabaseFeedIT {
         try (PreparedStatement statement =
                 connection.prepareStatement(
                         "SELECT pg_get_expr(indexes.indexprs, indexes.indrelid) AS expression,"
-                            + " indexes.indisvalid, indexes.indisunique, (indexes.indpred IS NULL)"
-                            + " AS is_unfiltered FROM pg_index indexes JOIN pg_class index_relation"
-                            + " ON index_relation.oid = indexes.indexrelid JOIN pg_namespace"
-                            + " index_schema ON index_schema.oid = index_relation.relnamespace"
-                            + " WHERE index_schema.nspname = 'os_data' AND index_relation.relname ="
-                            + " ?")) {
+                                + " indexes.indisvalid, indexes.indisunique, (indexes.indpred IS NULL)"
+                                + " AS is_unfiltered FROM pg_index indexes JOIN pg_class index_relation"
+                                + " ON index_relation.oid = indexes.indexrelid JOIN pg_namespace"
+                                + " index_schema ON index_schema.oid = index_relation.relnamespace"
+                                + " WHERE index_schema.nspname = 'os_data' AND index_relation.relname ="
+                                + " ?")) {
             statement.setString(1, indexName);
             try (ResultSet result = statement.executeQuery()) {
                 assertTrue(result.next(), "Missing postcode index " + indexName);
@@ -1067,10 +1062,10 @@ class DatabaseFeedIT {
         try (PreparedStatement statement =
                 connection.prepareStatement(
                         "SELECT constraints.conname, pg_get_constraintdef(constraints.oid) AS"
-                            + " definition FROM pg_constraint constraints JOIN pg_class tables ON"
-                            + " tables.oid = constraints.conrelid JOIN pg_namespace schemas ON"
-                            + " schemas.oid = tables.relnamespace WHERE schemas.nspname = 'os_data'"
-                            + " AND tables.relname = ? AND constraints.contype = 'p'")) {
+                                + " definition FROM pg_constraint constraints JOIN pg_class tables ON"
+                                + " tables.oid = constraints.conrelid JOIN pg_namespace schemas ON"
+                                + " schemas.oid = tables.relnamespace WHERE schemas.nspname = 'os_data'"
+                                + " AND tables.relname = ? AND constraints.contype = 'p'")) {
             statement.setString(1, table);
             try (ResultSet result = statement.executeQuery()) {
                 assertTrue(result.next(), "Missing primary key for " + table);
@@ -1170,8 +1165,8 @@ class DatabaseFeedIT {
                 PreparedStatement statement =
                         connection.prepareStatement(
                                 "SELECT count(*) FROM os_data.add_gb_royalmailaddress_v2 WHERE"
-                                    + " release_id = 'local' AND upper(replace(postcode, ' ', ''))"
-                                    + " IN (?, ?, ?, ?, ?)")) {
+                                        + " release_id = 'local' AND upper(replace(postcode, ' ', ''))"
+                                        + " IN (?, ?, ?, ?, ?)")) {
             for (int index = 0; index < postcodes.size(); index++) {
                 statement.setString(index + 1, postcodes.get(index));
             }
@@ -1189,7 +1184,7 @@ class DatabaseFeedIT {
                 ResultSet result =
                         statement.executeQuery(
                                 "SELECT md5(string_agg(t::text, E'\\n"
-                                    + "' ORDER BY udprn)) FROM os_data."
+                                        + "' ORDER BY udprn)) FROM os_data."
                                         + table
                                         + " t WHERE release_id = 'local'")) {
             assertTrue(result.next());
@@ -1218,7 +1213,7 @@ class DatabaseFeedIT {
         try (PreparedStatement statement =
                 connection.prepareStatement(
                         "SELECT is_nullable FROM information_schema.columns WHERE table_schema ="
-                            + " 'os_data' AND table_name = ? AND column_name = ?")) {
+                                + " 'os_data' AND table_name = ? AND column_name = ?")) {
             statement.setString(1, table);
             statement.setString(2, column);
             try (ResultSet result = statement.executeQuery()) {
@@ -1234,8 +1229,8 @@ class DatabaseFeedIT {
         try (PreparedStatement statement =
                 connection.prepareStatement(
                         "SELECT data_type, character_maximum_length FROM information_schema.columns"
-                            + " WHERE table_schema = 'os_data' AND table_name = ? AND column_name ="
-                            + " ?")) {
+                                + " WHERE table_schema = 'os_data' AND table_name = ? AND column_name ="
+                                + " ?")) {
             statement.setString(1, table);
             statement.setString(2, column);
             try (ResultSet result = statement.executeQuery()) {
@@ -1251,7 +1246,7 @@ class DatabaseFeedIT {
         try (PreparedStatement statement =
                 connection.prepareStatement(
                         "SELECT count(*) FROM address_lookup.address_lookup WHERE address_source ="
-                            + " ?")) {
+                                + " ?")) {
             statement.setString(1, source);
             try (ResultSet result = statement.executeQuery()) {
                 assertTrue(result.next());
@@ -1265,8 +1260,8 @@ class DatabaseFeedIT {
         try (PreparedStatement statement =
                 connection.prepareStatement(
                         "SELECT count(*) FROM address_lookup.address_lookup WHERE"
-                            + " upper(replace(postcode, ' ', '')) = ? AND address_source = ? AND id"
-                            + " LIKE ?")) {
+                                + " upper(replace(postcode, ' ', '')) = ? AND address_source = ? AND id"
+                                + " LIKE ?")) {
             statement.setString(1, postcode);
             statement.setString(2, source);
             statement.setString(3, source + "-%");
@@ -1398,12 +1393,11 @@ class DatabaseFeedIT {
             String selectList =
                     names.stream()
                             .map(
-                                    name ->
-                                            switch (name) {
-                                                case "udprn" -> "\"udprn\" + 1000000000";
-                                                case "release_id" -> "'preserve-test'";
-                                                default -> quoteIdentifier(name);
-                                            })
+                                    name -> switch (name) {
+                                        case "udprn" -> "\"udprn\" + 1000000000";
+                                        case "release_id" -> "'preserve-test'";
+                                        default -> quoteIdentifier(name);
+                                    })
                             .reduce((left, right) -> left + ", " + right)
                             .orElseThrow();
             try (Statement insert = connection.createStatement()) {

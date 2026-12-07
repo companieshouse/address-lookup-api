@@ -1,14 +1,12 @@
 package uk.gov.companieshouse.addresslookup.mapper;
 
-import org.mapstruct.Mapper;
-import org.mapstruct.Mapping;
-
-import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
-import uk.gov.companieshouse.addresslookup.model.LegacyAddress;
-
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
+import uk.gov.companieshouse.addresslookup.model.LegacyAddress;
 
 @Mapper(componentModel = "spring")
 public interface LegacyAddressMapper {

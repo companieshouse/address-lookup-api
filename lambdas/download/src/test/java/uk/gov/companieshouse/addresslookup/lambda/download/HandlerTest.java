@@ -10,9 +10,9 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-
 import com.amazonaws.services.lambda.runtime.Context;
-
+import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,9 +24,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
-
 import software.amazon.awssdk.services.s3.model.S3Exception;
-
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DownloadService;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.AbstractLambdaFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.LambdaFailureRuntimeException;
@@ -35,9 +33,6 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFail
 import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AcquisitionApplication;
 import uk.gov.companieshouse.logging.StructuredLogger;
 import uk.gov.companieshouse.release.model.Dataset;
-
-import java.util.Map;
-import java.util.stream.Stream;
 
 @ExtendWith(MockitoExtension.class)
 class HandlerTest {

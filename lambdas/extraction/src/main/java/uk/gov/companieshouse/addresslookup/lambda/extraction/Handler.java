@@ -12,26 +12,26 @@ import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
 
 public final class Handler implements RequestHandler<Map<String, Object>, ExtractionResult> {
-  private static final Logger LOG = LoggerFactory.getLogger(Handler.class.getName());
+    private static final Logger LOG = LoggerFactory.getLogger(Handler.class.getName());
 
-  private final ExtractionComponent service =
-      AcquisitionApplication.start(ExtractionComponent.class);
+    private final ExtractionComponent service =
+            AcquisitionApplication.start(ExtractionComponent.class);
 
-  public ExtractionResult handleRequest(Map<String, Object> event, Context context) {
-    try {
-      return service.extract(event, context);
-    } catch (Exception e) {
-      ExtractionFailureException failure = ExtractionFailureClassifier.classify(e);
-      LOG.error(
-          "Extraction invocation failed",
-          e,
-          Map.of(
-              "outcome",
-              failure instanceof TransientExtractionException
-                  ? "TRANSIENT_FAILURE"
-                  : "PERMANENT_FAILURE",
-              "request_id", String.valueOf(context.getAwsRequestId())));
-      throw failure;
+    public ExtractionResult handleRequest(Map<String, Object> event, Context context) {
+        try {
+            return service.extract(event, context);
+        } catch (Exception e) {
+            ExtractionFailureException failure = ExtractionFailureClassifier.classify(e);
+            LOG.error(
+                    "Extraction invocation failed",
+                    e,
+                    Map.of(
+                            "outcome",
+                            failure instanceof TransientExtractionException
+                                    ? "TRANSIENT_FAILURE"
+                                    : "PERMANENT_FAILURE",
+                            "request_id", String.valueOf(context.getAwsRequestId())));
+            throw failure;
+        }
     }
-  }
 }

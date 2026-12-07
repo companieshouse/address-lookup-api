@@ -1,9 +1,8 @@
 package uk.gov.companieshouse.addresslookup.lambda.shared.util;
 
-import uk.gov.companieshouse.release.model.Dataset;
-
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import uk.gov.companieshouse.release.model.Dataset;
 
 /** Shared builders and parsers for Control and Landing S3 keys. */
 public class KeyLayout {
@@ -40,7 +39,8 @@ public class KeyLayout {
 
         public static Feed fromPrefix(String prefix) {
             for (Feed feed : values()) {
-                if (feed.prefix.equals(prefix)) return feed;
+                if (feed.prefix.equals(prefix))
+                    return feed;
             }
             throw new IllegalArgumentException("Invalid feed");
         }
@@ -48,7 +48,8 @@ public class KeyLayout {
 
     public record PackageVersion(Feed feed, String packageId, String versionId) {
         public PackageVersion {
-            if (feed == null) throw new IllegalArgumentException("Missing feed");
+            if (feed == null)
+                throw new IllegalArgumentException("Missing feed");
             requireComponent(packageId, PACKAGE_ID);
             requireComponent(versionId, "version ID");
         }
@@ -140,14 +141,17 @@ public class KeyLayout {
     }
 
     public static LandingObject parseLandingObject(String key) {
-        if (key == null) throw new IllegalArgumentException("Missing S3 key");
+        if (key == null)
+            throw new IllegalArgumentException("Missing S3 key");
         if (!key.startsWith(LANDING_PREFIX)) {
             throw new IllegalArgumentException("Invalid landing object key");
         }
         String[] parts = key.substring(LANDING_PREFIX.length()).split("/", 4);
-        if (parts.length != 4) throw new IllegalArgumentException("Invalid landing object key");
+        if (parts.length != 4)
+            throw new IllegalArgumentException("Invalid landing object key");
         Matcher match = LANDING_SUFFIX.matcher(parts[3]);
-        if (!match.matches()) throw new IllegalArgumentException("Invalid landing object key");
+        if (!match.matches())
+            throw new IllegalArgumentException("Invalid landing object key");
         var version = new PackageVersion(Feed.fromPrefix(parts[0]), parts[1], parts[2]);
         String suffix = parts[3];
         if (suffix.equals("manifest/data_package_manifest.json")) {

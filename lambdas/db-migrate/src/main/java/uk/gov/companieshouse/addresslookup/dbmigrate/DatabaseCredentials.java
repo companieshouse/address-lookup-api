@@ -4,7 +4,6 @@ import static uk.gov.companieshouse.addresslookup.dbmigrate.MigrationException.C
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
@@ -87,7 +86,8 @@ public record DatabaseCredentials(String jdbcUrl, String username, String passwo
                 if (CREDENTIAL_PROPERTIES.contains(name.strip().toLowerCase(Locale.ROOT)))
                     throw new MigrationException(
                             CREDENTIALS_INVALID, "jdbcUrl must not contain a username or password");
-                if (nameAndValue[0].equals(SSL_MODE_PROPERTY)) sslMode = value;
+                if (nameAndValue[0].equals(SSL_MODE_PROPERTY))
+                    sslMode = value;
             }
         }
         if (sslMode == null || !ENCRYPTED_SSL_MODES.contains(sslMode))

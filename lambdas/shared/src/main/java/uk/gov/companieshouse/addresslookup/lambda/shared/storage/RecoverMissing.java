@@ -23,7 +23,7 @@ final class RecoverMissing implements ExistingObjectPolicy {
     private final boolean allowExisting;
 
     RecoverMissing(S3Client s3, ReleaseStore store, String previousVersion,
-                   String sha256, long bytes, boolean allowExisting) {
+            String sha256, long bytes, boolean allowExisting) {
         this.s3 = s3;
         this.store = store;
         this.previousVersion = previousVersion;
@@ -34,16 +34,17 @@ final class RecoverMissing implements ExistingObjectPolicy {
 
     @Override
     public String resolveObjectConflict(ObjectTarget target, String uploadId, String actualSha256,
-                                        S3Exception conflict)
+            S3Exception conflict)
             throws StreamingS3.ExistingObjectVerificationException {
-        if (!allowExisting) throw conflict;
+        if (!allowExisting)
+            throw conflict;
         return ExistingObjectPolicy.reuseIfIdentical(s3, store)
                 .resolveObjectConflict(target, uploadId, actualSha256, conflict);
     }
 
     @Override
     public void resolveEvidenceConflict(ObjectTarget target, String checksumKey,
-                                        String evidence, S3Exception conflict)
+            String evidence, S3Exception conflict)
             throws IOException {
         // Evidence and ETag come from one GET, so the conditional PUT replaces exactly what was validated.
         JsonNode recorded = null;
@@ -55,16 +56,18 @@ final class RecoverMissing implements ExistingObjectPolicy {
             check(body.length <= MAX_EVIDENCE_BYTES, "Checksum evidence too large: " + checksumKey);
             recorded = JSON.readTree(body);
         } catch (S3Exception e) {
-            if (e.statusCode() != 404) throw e;
+            if (e.statusCode() != 404)
+                throw e;
         }
         check(recorded != null, "Missing checksum evidence during recovery: " + checksumKey);
-        if (JSON.readTree(evidence).equals(recorded)) return;
+        if (JSON.readTree(evidence).equals(recorded))
+            return;
         check(target.bucket().equals(recorded.path("bucket").asText())
                 && target.key().equals(recorded.path("key").asText())
                 && previousVersion.equals(recorded.path("versionId").asText())
                 && sha256.equals(recorded.path("sha256").asText())
                 && bytes == recorded.path("bytes").asLong(-1),
-            "Existing checksum evidence changed during recovery: " + checksumKey);
+                "Existing checksum evidence changed during recovery: " + checksumKey);
         check(etag != null, "Checksum evidence has no ETag: " + checksumKey);
         s3.putObject(PutObjectRequest.builder().bucket(target.bucket()).key(checksumKey)
                 .ifMatch(etag).build(), RequestBody.fromString(evidence));

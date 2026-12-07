@@ -9,16 +9,15 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.MockedStatic;
-
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Properties;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 
 class HandlerTest {
 
@@ -117,14 +116,14 @@ class HandlerTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "",
-                "?sslmode=disable",
-                "?sslmode=allow",
-                "?sslmode=prefer",
-                "?sslmode=require&sslmode=disable",
-                "?sslmode=verify-full&sslfactory=org.postgresql.ssl.NonValidatingFactory",
-                "?sslmode=verify-full&sslfactoryarg=custom",
-                "?sslmode=verify-full&sslhostnameverifier=example.AcceptAll"
+                    "",
+                    "?sslmode=disable",
+                    "?sslmode=allow",
+                    "?sslmode=prefer",
+                    "?sslmode=require&sslmode=disable",
+                    "?sslmode=verify-full&sslfactory=org.postgresql.ssl.NonValidatingFactory",
+                    "?sslmode=verify-full&sslfactoryarg=custom",
+                    "?sslmode=verify-full&sslhostnameverifier=example.AcceptAll"
             })
     void rejectsUnsafeMasterUrlsBeforeOpeningEitherConnectionEvenWhenVerificationIsDisabled(
             String query) {
@@ -139,7 +138,7 @@ class HandlerTest {
                         parameter -> parameter.equals(CONFIG.masterParameter()) ? master : OWNER);
 
         try (MockedStatic<DriverManager> driver = mockStatic(DriverManager.class)) {
-            for (String command : new String[] {"bootstrap", "verify"}) {
+            for (String command : new String[]{"bootstrap", "verify"}) {
                 Map<String, Object> event = Map.of("command", command);
                 IllegalArgumentException error =
                         assertThrows(
@@ -155,11 +154,11 @@ class HandlerTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "?sslmode=require",
-                "?sslmode=verify-ca",
-                "?sslmode=verify-full&sslrootcert=/opt/certs/approved-rds.pem",
-                "?sslmode=verify-full&sslfactory=org.postgresql.ssl.LibPQFactory&sslrootcert=/opt/certs/approved-rds.pem",
-                "?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory"
+                    "?sslmode=require",
+                    "?sslmode=verify-ca",
+                    "?sslmode=verify-full&sslrootcert=/opt/certs/approved-rds.pem",
+                    "?sslmode=verify-full&sslfactory=org.postgresql.ssl.LibPQFactory&sslrootcert=/opt/certs/approved-rds.pem",
+                    "?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory"
             })
     void opensEncryptedMasterConnection(String query) throws Exception {
         FakeDatabase db = FakeDatabase.ready();
@@ -173,9 +172,8 @@ class HandlerTest {
 
         try (MockedStatic<DriverManager> driver = mockStatic(DriverManager.class)) {
             driver.when(
-                            () ->
-                                    DriverManager.getConnection(
-                                            eq(master.jdbcUrl()), any(Properties.class)))
+                    () -> DriverManager.getConnection(
+                            eq(master.jdbcUrl()), any(Properties.class)))
                     .thenReturn(db.connection);
 
             assertEquals(

@@ -25,12 +25,12 @@ import uk.gov.companieshouse.addresslookup.releasecore.state.ReleaseRepository;
 @EntityScan(basePackageClasses = Release.class)
 @EnableJpaRepositories(basePackageClasses = ReleaseRepository.class)
 @Import({
-    AwsClientsConfiguration.class,
-    ImportService.class,
-    DatasetImportService.class,
-    PromotionService.class,
-    ReleaseRegistration.class,
-    AuroraOperations.class
+        AwsClientsConfiguration.class,
+        ImportService.class,
+        DatasetImportService.class,
+        PromotionService.class,
+        ReleaseRegistration.class,
+        AuroraOperations.class
 })
 @PropertySource("classpath:importer.properties")
 public class ImportApplication {

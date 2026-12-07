@@ -7,16 +7,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import static uk.gov.companieshouse.logging.util.LogContextProperties.REQUEST_ID;
 
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import java.util.stream.Stream;
 
 /**
  * Integration tests for the /multiple-addresses endpoint. Tests the legacy address format with
@@ -127,11 +125,11 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                 .andExpect(status().isOk())
                 .andExpect(
                         jsonPath(
-                                        "$[?(@.premise == '"
-                                                + premise
-                                                + "' && @.addressLine1 == '"
-                                                + addressLine1
-                                                + "')]")
+                                "$[?(@.premise == '"
+                                        + premise
+                                        + "' && @.addressLine1 == '"
+                                        + addressLine1
+                                        + "')]")
                                 .isNotEmpty());
     }
 
@@ -142,16 +140,16 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "   ",
-                "A",
-                "AB124NYEXTRA",
-                "INVALID",
-                "ZZZZZZ",
-                "INVALID@POSTCODE",
-                "12345",
-                "LU49P1",
-                "' OR '1'='1",
-                "<script>alert(1)"
+                    "   ",
+                    "A",
+                    "AB124NYEXTRA",
+                    "INVALID",
+                    "ZZZZZZ",
+                    "INVALID@POSTCODE",
+                    "12345",
+                    "LU49P1",
+                    "' OR '1'='1",
+                    "<script>alert(1)"
             })
     void shouldReturnEmptyListForInvalidPostcode(String postcode) throws Exception {
         this.mockMvc

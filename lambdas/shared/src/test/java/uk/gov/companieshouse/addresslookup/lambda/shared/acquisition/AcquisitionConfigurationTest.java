@@ -4,15 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import software.amazon.awssdk.services.eventbridge.EventBridgeClient;
 import software.amazon.awssdk.services.s3.S3Client;
-
-import java.time.Duration;
 
 @ExtendWith(MockitoExtension.class)
 final class AcquisitionConfigurationTest {
@@ -54,19 +52,19 @@ final class AcquisitionConfigurationTest {
         assertEquals("Missing EVENT_BUS", failure.getMessage());
     }
 
-  private static AcquisitionProperties properties(String osApiKey, String eventBus) {
-    return new AcquisitionProperties(
-        "control-bucket",
-        "landing-bucket",
-        eventBus,
-        osApiKey,
-        "{}",
-        1024L,
-        null,
-        null,
-        1024L,
-        20,
-        Duration.ofSeconds(20),
-        Duration.ofSeconds(840));
-  }
+    private static AcquisitionProperties properties(String osApiKey, String eventBus) {
+        return new AcquisitionProperties(
+                "control-bucket",
+                "landing-bucket",
+                eventBus,
+                osApiKey,
+                "{}",
+                1024L,
+                null,
+                null,
+                1024L,
+                20,
+                Duration.ofSeconds(20),
+                Duration.ofSeconds(840));
+    }
 }

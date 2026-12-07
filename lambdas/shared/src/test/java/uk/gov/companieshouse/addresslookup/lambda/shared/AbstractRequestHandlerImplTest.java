@@ -8,7 +8,7 @@ import static org.mockito.Mockito.when;
 
 import com.amazonaws.services.lambda.runtime.Context;
 import com.fasterxml.jackson.core.JsonProcessingException;
-
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,14 +16,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
-
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.Commands;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
-
-import java.util.Map;
 
 @ExtendWith(MockitoExtension.class)
 class AbstractRequestHandlerImplTest {
@@ -136,7 +132,8 @@ class AbstractRequestHandlerImplTest {
     }
 
     private static class TestRequestHandlerImpl
-            extends AbstractRequestHandlerImpl<Map<String, Object>, String> {
+            extends
+                AbstractRequestHandlerImpl<Map<String, Object>, String> {
 
         private final TestService testService;
 

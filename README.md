@@ -25,6 +25,12 @@ The two legacy endpoints use the same paths as the legacy postcode lookup
 service, with no `/address-lookup-api` prefix, so that callers can switch to
 this API without changes.
 
+## API description
+
+[OpenAPI 3.1 specification for the legacy endpoints](docs/openapi.yaml)
+documents the legacy-compatible routes exposed by this service, including
+their response bodies, status codes and error headers.
+
 Local development uses the repository's PostGIS container. Royal Mail seed
 data is downloaded from the OS API (`OS_API_KEY` required) by
 `make db-reset`; no CSV is committed.

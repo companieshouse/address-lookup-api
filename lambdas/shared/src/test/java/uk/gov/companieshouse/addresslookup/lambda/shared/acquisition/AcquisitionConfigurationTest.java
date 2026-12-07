@@ -3,6 +3,7 @@ package uk.gov.companieshouse.addresslookup.lambda.shared.acquisition;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -13,8 +14,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import software.amazon.awssdk.services.eventbridge.EventBridgeClient;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
+import software.amazon.awssdk.services.secretsmanager.model.GetSecretValueResponse;
+import software.amazon.awssdk.services.ssm.SsmClient;
+import software.amazon.awssdk.services.ssm.model.GetParameterResponse;
+import software.amazon.awssdk.services.ssm.model.Parameter;
 
 import java.time.Duration;
+import java.util.function.Consumer;
 
 @ExtendWith(MockitoExtension.class)
 final class AcquisitionConfigurationTest {
@@ -22,6 +29,8 @@ final class AcquisitionConfigurationTest {
     @Mock private S3Client s3;
     @Mock private EventBridgeClient events;
     @Mock private OsApiKeySource keys;
+    @Mock private SsmClient ssm;
+    @Mock private SecretsManagerClient secrets;
 
     @Test
     void createsEveryServiceFromValidProperties() {
@@ -33,6 +42,22 @@ final class AcquisitionConfigurationTest {
 
         assertNotNull(os);
         assertNotNull(commands);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void osClientReadsTheKeyThroughTheConfiguredKeySource() {
+        when(ssm.getParameter(any(Consumer.class)))
+                .thenReturn(
+                        GetParameterResponse.builder()
+                                .parameter(Parameter.builder().value("secret-id").build())
+                                .build());
+        when(secrets.getSecretValue(any(Consumer.class)))
+                .thenReturn(GetSecretValueResponse.builder().secretString("os-key").build());
+        var source = configuration.osApiKeySource(ssm, secrets);
+
+        assertNotNull(
+                configuration.osClient(properties("/address-lookup/os-api-key", "event-bus"), source));
     }
 
     @Test

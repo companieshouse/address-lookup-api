@@ -1,33 +1,27 @@
 output "lambda_function_names" {
-  description = "The Download, Extraction and Upload functions; schedules and the Supply pipeline invoke these"
-  value = {
-    download   = aws_lambda_function.unattached["download"].function_name
-    extraction = aws_lambda_function.unattached["extraction"].function_name
-    upload     = module.upload.lambda_function_name
-  }
+  description = "The deployed acquisition functions; schedules and the Supply pipeline invoke these"
+  value       = local.lambda_names
 }
 
 output "lambda_function_arns" {
-  description = "The functions' ARNs, for the schedule tickets' targets"
-  value = {
-    download   = aws_lambda_function.unattached["download"].arn
-    extraction = aws_lambda_function.unattached["extraction"].arn
-    upload     = module.upload.lambda_function_arn
-  }
+  description = "The deployed functions' ARNs, for the schedule tickets' targets"
+  value = merge(
+    { for key, function in aws_lambda_function.unattached : key => function.arn },
+    { for upload in module.upload : "upload" => upload.lambda_function_arn },
+  )
 }
 
 output "lambda_role_names" {
-  description = "The functions' execution roles, for later tickets that add workload permissions"
-  value = {
-    download   = aws_iam_role.unattached["download"].name
-    extraction = aws_iam_role.unattached["extraction"].name
-    upload     = module.upload.lambda_role_name
-  }
+  description = "The deployed functions' execution roles, for later tickets that add workload permissions"
+  value = merge(
+    { for key, role in aws_iam_role.unattached : key => role.name },
+    { for upload in module.upload : "upload" => upload.lambda_role_name },
+  )
 }
 
 output "upload_security_group_id" {
-  description = "The Upload function's security group; Aurora admits it on the database port"
-  value       = module.upload.security_group_id
+  description = "The Upload function's security group, or null until Upload is deployed; Aurora admits it on the database port"
+  value       = one(module.upload[*].security_group_id)
 }
 
 output "cursor_prefix" {

@@ -11,9 +11,10 @@ locals {
   schema_owner_username = data.vault_generic_secret.aurora.data["schema_owner_username"]
   schema_owner_password = data.vault_generic_secret.aurora.data["schema_owner_password"]
 
-  # The role the acquisition Upload Lambda (terraform/groups/acquisition) connects as.
-  upload_username = data.vault_generic_secret.aurora.data["upload_username"]
-  upload_password = data.vault_generic_secret.aurora.data["upload_password"]
+  # The role the acquisition Upload Lambda (terraform/groups/acquisition) connects as. Read only
+  # when upload_enabled, so Vault needs the keys only from then on.
+  upload_username = var.upload_enabled ? data.vault_generic_secret.aurora.data["upload_username"] : null
+  upload_password = var.upload_enabled ? data.vault_generic_secret.aurora.data["upload_password"] : null
 
   vpc_name = data.vault_generic_secret.stack_secrets.data["vpc_name"]
 
@@ -68,7 +69,7 @@ locals {
   # Same as jdbc_url: encrypted with sslmode=require and no CA file (no RDS CA bundle in the Lambda zip).
   master_jdbc_url = "jdbc:postgresql://${module.aurora_postgres.cluster_endpoint}:${local.database_port}/${local.database_name}?sslmode=require"
 
-  credentials = {
+  credentials = merge({
     "master" = jsonencode({
       username = local.master_username
       password = local.master_password
@@ -79,12 +80,13 @@ locals {
       password = local.schema_owner_password
       jdbcUrl  = local.jdbc_url
     })
+    }, var.upload_enabled ? {
     "upload" = jsonencode({
       username = local.upload_username
       password = local.upload_password
       jdbcUrl  = local.jdbc_url
     })
-  }
+  } : {})
 
   ssm_endpoint_name = "address-lookup-${var.environment}-ssm"
   ssm_endpoint_url  = "https://${aws_vpc_endpoint.ssm.dns_entry[0].dns_name}"

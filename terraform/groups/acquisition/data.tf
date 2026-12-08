@@ -8,7 +8,10 @@ data "vault_generic_secret" "database_secrets" {
   path = local.database_secrets_path
 }
 
+# Holds os_api_key, which only Download needs.
 data "vault_generic_secret" "acquisition_secrets" {
+  count = local.download_enabled ? 1 : 0
+
   path = local.acquisition_secrets_path
 }
 

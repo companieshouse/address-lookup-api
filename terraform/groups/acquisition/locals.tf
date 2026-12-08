@@ -11,7 +11,7 @@ locals {
   acquisition_secrets_path = "${local.stack_secrets_path}/address-lookup-acquisition"
   stack_secrets            = data.vault_generic_secret.stack_secrets.data
   database_secrets         = data.vault_generic_secret.database_secrets.data
-  acquisition_secrets      = data.vault_generic_secret.acquisition_secrets.data
+  acquisition_secrets      = one(data.vault_generic_secret.acquisition_secrets[*].data)
 
   vpc_name            = local.stack_secrets["vpc_name"]
   data_subnet_pattern = local.database_secrets["data_subnet_pattern"]
@@ -33,7 +33,18 @@ locals {
     extraction = "address-lookup-ngd-extraction"
     upload     = "address-lookup-ngd-upload"
   }
-  lambda_names = { for key, name in local.function_names : key => "${name}-${var.environment}" }
+  artifact_keys = {
+    download   = var.download_artifact_key
+    extraction = var.extraction_artifact_key
+    upload     = var.upload_artifact_key
+  }
+  # Only the functions whose code has been released.
+  lambda_names = {
+    for key, name in local.function_names : key => "${name}-${var.environment}"
+    if local.artifact_keys[key] != null
+  }
+  download_enabled = var.download_artifact_key != null
+  upload_enabled   = var.upload_artifact_key != null
 
   # Cursors follow the Lambda code's KeyLayout (feature/als-137-folder-layout):
   # control/cursors/<package>.json is Download's, <package>.extraction.json is
@@ -68,8 +79,8 @@ locals {
     }
   }
 
-  # The two functions outside the VPC, built with plain resources (unattached.tf).
-  unattached = {
+  # The functions outside the VPC, built with plain resources (unattached.tf).
+  unattached = { for key, function in {
     download = {
       handler           = var.download_handler
       artifact_key      = var.download_artifact_key
@@ -84,9 +95,14 @@ locals {
       memory_size       = var.extraction_memory_size
       timeout           = var.extraction_timeout_seconds
       ephemeral_storage = var.extraction_ephemeral_storage_size
-      env_vars          = local.common_env_vars.extraction
+      env_vars = merge(local.common_env_vars.extraction, {
+        FULL_PACKAGE_ID     = var.full_package_id
+        OS_PACKAGES         = "${var.full_package_id}=initial_full"
+        FULL_CONTROL_PREFIX = local.control_prefix
+        FULL_LANDING_PREFIX = local.landing_prefix
+      })
     }
-  }
+  } : key => function if local.artifact_keys[key] != null }
 
   # ---------------- Parameters ----------------
   # aws/parameter-store names each parameter /<name_prefix>/<key>.

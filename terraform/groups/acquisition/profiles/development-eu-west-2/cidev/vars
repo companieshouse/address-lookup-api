@@ -1,2 +1,5 @@
 aws_profile             = "development-eu-west-2"
 environment             = "cidev"
+
+# OS Data Hub package ID of the NGD FULL package for this environment. Required: set before the first apply.
+# full_package_id = ""

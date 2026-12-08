@@ -1,6 +1,9 @@
 # Upload runs in the VPC and connects straight to Aurora PostgreSQL (no RDS
 # Proxy). It uses terraform-modules aws/lambda, as terraform/groups/db-migrate does.
+# Placeholder: created only once upload_artifact_key is set.
 module "upload" {
+  count = local.upload_enabled ? 1 : 0
+
   source = "git@github.com:companieshouse/terraform-modules//aws/lambda?ref=1.0.442"
 
   environment    = var.environment

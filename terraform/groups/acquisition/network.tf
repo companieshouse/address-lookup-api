@@ -1,4 +1,4 @@
-# Network for address-lookup-ngd-upload-<env>.
+# Network for address-lookup-ngd-upload-<env>, created only with the function.
 #
 # The function runs in the Aurora cluster's data subnets, as db-migrate does.
 # Its security group has no CIDR egress, only
@@ -12,7 +12,9 @@
 # rules on them and on the Aurora security group.
 
 resource "aws_vpc_security_group_egress_rule" "lambda_to_aurora" {
-  security_group_id = module.upload.security_group_id
+  count = local.upload_enabled ? 1 : 0
+
+  security_group_id = module.upload[0].security_group_id
   description       = "PostgreSQL to the address-lookup Aurora cluster"
 
   referenced_security_group_id = data.aws_security_group.aurora.id
@@ -22,17 +24,21 @@ resource "aws_vpc_security_group_egress_rule" "lambda_to_aurora" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "aurora_from_lambda" {
+  count = local.upload_enabled ? 1 : 0
+
   security_group_id = data.aws_security_group.aurora.id
   description       = "address-lookup acquisition Upload Lambda"
 
-  referenced_security_group_id = module.upload.security_group_id
+  referenced_security_group_id = module.upload[0].security_group_id
   ip_protocol                  = "tcp"
   from_port                    = local.database_port
   to_port                      = local.database_port
 }
 
 resource "aws_vpc_security_group_egress_rule" "lambda_to_s3" {
-  security_group_id = module.upload.security_group_id
+  count = local.upload_enabled ? 1 : 0
+
+  security_group_id = module.upload[0].security_group_id
   description       = "HTTPS to S3 through the VPC gateway endpoint (acquisition bucket)"
 
   prefix_list_id = data.aws_vpc_endpoint.s3.prefix_list_id
@@ -42,7 +48,9 @@ resource "aws_vpc_security_group_egress_rule" "lambda_to_s3" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "lambda_to_ssm_endpoint" {
-  security_group_id = module.upload.security_group_id
+  count = local.upload_enabled ? 1 : 0
+
+  security_group_id = module.upload[0].security_group_id
   description       = "HTTPS to the SSM interface endpoint (credentials)"
 
   referenced_security_group_id = data.aws_security_group.ssm_endpoint.id
@@ -53,19 +61,21 @@ resource "aws_vpc_security_group_egress_rule" "lambda_to_ssm_endpoint" {
 
 
 resource "aws_vpc_security_group_ingress_rule" "ssm_endpoint_from_lambda" {
-  security_group_id = data.aws_security_group.ssm_endpoint.id
-  description       = "HTTPS from ${local.lambda_names.upload}"
+  count = local.upload_enabled ? 1 : 0
 
-  referenced_security_group_id = module.upload.security_group_id
+  security_group_id = data.aws_security_group.ssm_endpoint.id
+  description       = "HTTPS from ${local.function_names.upload}-${var.environment}"
+
+  referenced_security_group_id = module.upload[0].security_group_id
   ip_protocol                  = "tcp"
   from_port                    = 443
   to_port                      = 443
 }
 
 resource "aws_vpc_security_group_egress_rule" "lambda_dns" {
-  for_each = local.dns_egress
+  for_each = local.upload_enabled ? local.dns_egress : {}
 
-  security_group_id = module.upload.security_group_id
+  security_group_id = module.upload[0].security_group_id
   description       = "DNS (${upper(each.value.ip_protocol)}) to VPC resolver ${each.value.cidr_ipv4}"
 
   cidr_ipv4   = each.value.cidr_ipv4

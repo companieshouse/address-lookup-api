@@ -11,8 +11,8 @@ migration Lambdas read from Parameter Store.
 | Aurora cluster | `<env>-address-rds`, database `addressdb`, terraform-modules `aws/aurora`. |
 | S3 import | `rds.allowed_extensions` permits `aws_s3` and `aws_commons`; Aurora security-group egress on TCP 443 to the regional AWS-managed S3 prefix list. Confirm a route to S3 exists from the database subnets and any endpoint policy permits the acquisition bucket. The `s3Import` role (`address-lookup-<env>-s3-import`, `s3-import.tf`) is created and associated here; it can list and read `landing/` in `address-lookup-<env>-acquisition` (`terraform/groups/s3`) and decrypt with `alias/<aws_profile>/environment-services-kms`. The bootstrap installs `aws_s3` (with `aws_commons`) and lets the schema owner run it. |
 | TLS | Cluster parameter group: `rds.force_ssl=1`, `ssl_min_protocol_version=TLSv1.3` (the agreed post-quantum readiness step). Both the master and schema-owner jdbcUrls use `sslmode=require`: always encrypted, with no CA file in the repo or the Lambda zips. The cluster refuses non-TLS and pre-1.3 connections. |
-| Credentials | SecureStrings `/address-lookup/<env>/db/master`, `/address-lookup/<env>/db/schema-owner` and `/address-lookup/<env>/db/upload` = `{"username","password","jdbcUrl"}` (writer endpoint), written from Vault by `module.credentials` and encrypted with `alias/<aws_profile>/environment-services-kms`. |
-| SSM endpoint | Interface endpoint `address-lookup-<env>-ssm` (private DNS off) and its security group `address-lookup-<env>-ssm-endpoint`. Its policy lets the bootstrap Lambda read the master and schema-owner parameters, the db-migrate Lambda's role read only the schema owner's, and the acquisition Upload Lambda's role read only the upload parameter. `terraform/groups/db-migrate` and `terraform/groups/acquisition` look both up by Name tag. |
+| Credentials | SecureStrings `/address-lookup/<env>/db/master`, `/address-lookup/<env>/db/schema-owner` and (when `upload_enabled`) `/address-lookup/<env>/db/upload` = `{"username","password","jdbcUrl"}` (writer endpoint), written from Vault by `module.credentials` and encrypted with `alias/<aws_profile>/environment-services-kms`. |
+| SSM endpoint | Interface endpoint `address-lookup-<env>-ssm` (private DNS off) and its security group `address-lookup-<env>-ssm-endpoint`. Its policy lets the bootstrap Lambda read the master and schema-owner parameters, the db-migrate Lambda's role read only the schema owner's, and (when `upload_enabled`) the acquisition Upload Lambda's role read only the upload parameter. `terraform/groups/db-migrate` and `terraform/groups/acquisition` look both up by Name tag. |
 | db-bootstrap Lambda | `address-lookup-db-bootstrap-<env>` (code: `lambdas/db-bootstrap`). No CIDR egress to the internet: only Aurora (5432), the SSM endpoint (443) and DNS (53 udp/tcp) to the VPC's DHCP resolvers (/32 each). No event sources or invoke permissions. |
 | Bootstrap run | `aws_lambda_invocation.db_bootstrap` runs `{"command":"bootstrap"}` on the first apply and whenever the release, the cluster, the schema owner's credentials or the TLS settings change. A failure fails the apply. |
 
@@ -68,7 +68,8 @@ integration test, which requires Docker.
     schema_owner_password="$(openssl rand -base64 33 | tr -d '/+=' | cut -c1-40)"
   ```
 
-  And the acquisition Upload Lambda's login (ALS-140), written to `/address-lookup/<env>/db/upload`.
+  When the Upload Lambda is released, the acquisition Upload Lambda's login (ALS-140), written to
+  `/address-lookup/<env>/db/upload` once `upload_enabled = true`.
   The bootstrap does not create this role; it must exist in the database with the grants Upload needs:
 
   ```sh
@@ -89,8 +90,9 @@ integration test, which requires Docker.
 
 The pipeline's aurora plan/apply jobs pass `release_bucket_name` and `db_bootstrap_release_artifact_key`.
 Apply this group **before** `terraform/groups/db-migrate` and `terraform/groups/acquisition`, which look up
-the SSM endpoint and the schema-owner and upload parameters created here. Vault must have
-`upload_username` and `upload_password` before this group is planned.
+the SSM endpoint and the schema-owner and upload parameters created here. With `upload_enabled = true`
+(default `false`, while Upload is a placeholder), Vault must have `upload_username` and `upload_password`
+before this group is planned.
 
 Note: this branch is based on ALS-81, so the first apply also upgrades the engine to 18.6.
 
@@ -257,6 +259,7 @@ After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2
 | <a name="input_hashicorp_vault_username"></a> [hashicorp\_vault\_username](#input\_hashicorp\_vault\_username) | The username used when retrieving configuration from Hashicorp Vault | `string` | n/a | yes |
 | <a name="input_instances"></a> [instances](#input\_instances) | Map of instance configurations for the Aurora cluster | `map(object({}))` | <pre>{<br/>  "primary": {}<br/>}</pre> | no |
 | <a name="input_release_bucket_name"></a> [release\_bucket\_name](#input\_release\_bucket\_name) | The S3 bucket holding the db-bootstrap Lambda release artefact | `string` | n/a | yes |
+| <a name="input_upload_enabled"></a> [upload\_enabled](#input\_upload\_enabled) | Whether to write the acquisition Upload Lambda's credentials parameter and let its role read it through the SSM endpoint. Needs upload\_username and upload\_password in Vault; set true when the Upload Lambda is released | `bool` | `false` | no |
 | <a name="input_upload_function_name"></a> [upload\_function\_name](#input\_upload\_function\_name) | function\_name of the acquisition Upload Lambda (terraform/groups/acquisition); its role may read the upload parameter through the SSM endpoint | `string` | `"address-lookup-ngd-upload"` | no |
 
 ## Outputs

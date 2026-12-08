@@ -27,7 +27,7 @@ locals {
 }
 
 data "aws_iam_policy_document" "acquisition" {
-  for_each = local.function_names
+  for_each = local.lambda_names
 
   statement {
     sid       = "ListOwnPrefixes"

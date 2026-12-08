@@ -56,6 +56,12 @@ variable "db_migrate_function_name" {
   default     = "address-lookup-db-migrate"
 }
 
+variable "upload_enabled" {
+  type        = bool
+  description = "Whether to write the acquisition Upload Lambda's credentials parameter and let its role read it through the SSM endpoint. Needs upload_username and upload_password in Vault; set true when the Upload Lambda is released"
+  default     = false
+}
+
 variable "upload_function_name" {
   type        = string
   description = "function_name of the acquisition Upload Lambda (terraform/groups/acquisition); its role may read the upload parameter through the SSM endpoint"

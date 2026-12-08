@@ -1,2 +1,5 @@
 aws_profile             = "live-eu-west-2"
 environment             = "live"
+
+# OS Data Hub package ID of the NGD FULL package for this environment. Required: set before the first apply.
+# full_package_id = ""

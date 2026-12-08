@@ -93,21 +93,25 @@ data "aws_iam_policy_document" "ssm_endpoint" {
     }
   }
 
-  statement {
-    sid       = "UploadReadsUploadCredentials"
-    effect    = "Allow"
-    actions   = ["ssm:GetParameter"]
-    resources = [local.upload_parameter_arn]
+  dynamic "statement" {
+    for_each = var.upload_enabled ? ["upload"] : []
 
-    principals {
-      type        = "AWS"
-      identifiers = ["*"]
-    }
+    content {
+      sid       = "UploadReadsUploadCredentials"
+      effect    = "Allow"
+      actions   = ["ssm:GetParameter"]
+      resources = [local.upload_parameter_arn]
 
-    condition {
-      test     = "ArnEquals"
-      variable = "aws:PrincipalArn"
-      values   = [local.upload_role_arn]
+      principals {
+        type        = "AWS"
+        identifiers = ["*"]
+      }
+
+      condition {
+        test     = "ArnEquals"
+        variable = "aws:PrincipalArn"
+        values   = [local.upload_role_arn]
+      }
     }
   }
 }

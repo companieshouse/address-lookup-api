@@ -15,22 +15,31 @@ variable "release_bucket_name" {
   description = "The name of the S3 bucket containing the Lambda release artefacts"
 }
 
-variable "download_artifact_key" {
-  type        = string
-  description = "Key of the Download Lambda code (address-lookup-api/address-lookup-ngd-download-<version>.zip) in the release bucket"
-}
-
 variable "extraction_artifact_key" {
   type        = string
   description = "Key of the Extraction Lambda code (address-lookup-api/address-lookup-ngd-extraction-<version>.zip) in the release bucket"
 }
 
-variable "upload_artifact_key" {
+variable "full_package_id" {
   type        = string
-  description = "Key of the Upload Lambda code (address-lookup-api/address-lookup-ngd-upload-<version>.zip) in the release bucket"
+  description = "The OS Data Hub package ID of the initial FULL that the Extraction Lambda unpacks. Set per environment in the profile vars"
 }
 
 # ---------------- OPTIONAL VARIABLES ----------------
+# Download and Upload are placeholders: each function is created only once its
+# release pipeline passes its artefact key.
+variable "download_artifact_key" {
+  type        = string
+  description = "Key of the Download Lambda code (address-lookup-api/address-lookup-ngd-download-<version>.zip) in the release bucket. Null until its code is released; the function is created only when set"
+  default     = null
+}
+
+variable "upload_artifact_key" {
+  type        = string
+  description = "Key of the Upload Lambda code (address-lookup-api/address-lookup-ngd-upload-<version>.zip) in the release bucket. Null until its code is released; the function is created only when set"
+  default     = null
+}
+
 variable "aws_region" {
   type        = string
   description = "The AWS region in which resources will be created"
@@ -65,8 +74,8 @@ variable "download_feeds" {
 
 variable "extraction_feeds" {
   type        = list(string)
-  description = "Landing feed prefixes the Extraction Lambda may list, read, tag-check and write"
-  default     = ["daily_cou", "initial_full"]
+  description = "Landing feed prefixes the Extraction Lambda may list, read, tag-check and write. It unpacks only the FULL today"
+  default     = ["initial_full"]
 }
 
 variable "upload_feeds" {
@@ -96,7 +105,7 @@ variable "download_timeout_seconds" {
 variable "extraction_handler" {
   type        = string
   description = "The Extraction Lambda entrypoint"
-  default     = "uk.gov.companieshouse.addresslookup.lambda.unzip.Handler::handleRequest"
+  default     = "uk.gov.companieshouse.addresslookup.lambda.extraction.Handler::handleRequest"
 }
 
 variable "extraction_memory_size" {

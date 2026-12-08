@@ -8,7 +8,7 @@ A function is created only when its release artefact key is set. Extraction is
 released (`extraction_artifact_key` is required). Download and Upload are
 placeholders: `download_artifact_key` and `upload_artifact_key` default to
 `null`, so their function, role, alarm, network rules and Vault lookup are not
-created. Set the key (the `address-lookup-acquisition` pipeline will pass it
+created. Set the key (the `address-lookup-build-lambdas` pipeline will pass it
 once the Java code is released) to create them. Upload also needs
 `upload_enabled = true` in `terraform/groups/aurora` first.
 

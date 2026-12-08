@@ -15,9 +15,9 @@ class DatabaseCredentialsTest {
         var credentials =
                 DatabaseCredentials.fromJson(
                         """
-                        {"host":"db.cluster.local","port":5432,"dbname":"address_lookup",
-                         "username":"schema_owner","password":"s3cret"}\
-                        """);
+                                {"host":"db.cluster.local","port":5432,"dbname":"address_lookup",
+                                 "username":"schema_owner","password":"s3cret"}\
+                                """);
         assertEquals(
                 "jdbc:postgresql://db.cluster.local:5432/address_lookup?sslmode=require",
                 credentials.jdbcUrl());
@@ -30,28 +30,28 @@ class DatabaseCredentialsTest {
         var credentials =
                 DatabaseCredentials.fromJson(
                         """
-                        {"jdbcUrl":"jdbc:postgresql://h:6543/db?sslmode=verify-full","username":"u","password":"p"}\
-                        """);
+                                {"jdbcUrl":"jdbc:postgresql://h:6543/db?sslmode=verify-full","username":"u","password":"p"}\
+                                """);
         assertEquals("jdbc:postgresql://h:6543/db?sslmode=verify-full", credentials.jdbcUrl());
     }
 
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "not json",
-                "[]",
-                "{\"host\":\"h\",\"dbname\":\"d\",\"username\":\"u\"}",
-                "{\"jdbcUrl\":\"jdbc:mysql://h/d\",\"username\":\"u\",\"password\":\"p\"}",
-                "{\"jdbcUrl\":\"jdbc:postgresql://owner:s3cret@h/d\",\"username\":\"u\",\"password\":\"p\"}",
-                "{\"jdbcUrl\":\"jdbc:postgresql://owner:pa/ss@h/d\",\"username\":\"u\",\"password\":\"p\"}",
-                "{\"jdbcUrl\":\"jdbc:postgresql://owner:pa?ss@h/d\",\"username\":\"u\",\"password\":\"p\"}",
-                "null",
-                "\"text\"",
-                "{\"host\":\"h\",\"dbname\":\"d\",\"username\":\" \",\"password\":\"p\"}",
-                "{\"host\":\"h\",\"dbname\":\"d\",\"username\":\"u\",\"password\":123}",
-                "{\"host\":\"h\",\"dbname\":\"d\",\"username\":\"u\",\"password\":\"\"}",
-                "{\"host\":\"\",\"dbname\":\"d\",\"username\":\"u\",\"password\":\"p\"}",
-                "{\"host\":\"h\",\"username\":\"u\",\"password\":\"p\"}"
+                    "not json",
+                    "[]",
+                    "{\"host\":\"h\",\"dbname\":\"d\",\"username\":\"u\"}",
+                    "{\"jdbcUrl\":\"jdbc:mysql://h/d\",\"username\":\"u\",\"password\":\"p\"}",
+                    "{\"jdbcUrl\":\"jdbc:postgresql://owner:s3cret@h/d\",\"username\":\"u\",\"password\":\"p\"}",
+                    "{\"jdbcUrl\":\"jdbc:postgresql://owner:pa/ss@h/d\",\"username\":\"u\",\"password\":\"p\"}",
+                    "{\"jdbcUrl\":\"jdbc:postgresql://owner:pa?ss@h/d\",\"username\":\"u\",\"password\":\"p\"}",
+                    "null",
+                    "\"text\"",
+                    "{\"host\":\"h\",\"dbname\":\"d\",\"username\":\" \",\"password\":\"p\"}",
+                    "{\"host\":\"h\",\"dbname\":\"d\",\"username\":\"u\",\"password\":123}",
+                    "{\"host\":\"h\",\"dbname\":\"d\",\"username\":\"u\",\"password\":\"\"}",
+                    "{\"host\":\"\",\"dbname\":\"d\",\"username\":\"u\",\"password\":\"p\"}",
+                    "{\"host\":\"h\",\"username\":\"u\",\"password\":\"p\"}"
             })
     void rejectsIncompleteBlankNonTextOrForeignCredentials(String dbCredentialsJson) {
         var migrationException =
@@ -128,12 +128,12 @@ class DatabaseCredentialsTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "jdbc:postgresql://h/d?sslmode=require&user=other",
-                "jdbc:postgresql://h/d?sslmode=require&password=other",
-                "jdbc:postgresql://h/d?password&sslmode=require",
-                "jdbc:postgresql://h/d?sslmode=require&PASSWORD=other",
-                "jdbc:postgresql://h/d?sslmode=require&%70assword=other",
-                "jdbc:postgresql://h/d?sslmode=require&+user=other"
+                    "jdbc:postgresql://h/d?sslmode=require&user=other",
+                    "jdbc:postgresql://h/d?sslmode=require&password=other",
+                    "jdbc:postgresql://h/d?password&sslmode=require",
+                    "jdbc:postgresql://h/d?sslmode=require&PASSWORD=other",
+                    "jdbc:postgresql://h/d?sslmode=require&%70assword=other",
+                    "jdbc:postgresql://h/d?sslmode=require&+user=other"
             })
     void rejectsCredentialPropertiesInTheJdbcUrl(String jdbcUrl) {
         var credentialsJson = credentialsJsonWithUrl(jdbcUrl);
@@ -151,13 +151,13 @@ class DatabaseCredentialsTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "jdbc:postgresql://h/d",
-                "jdbc:postgresql://h/d?ApplicationName=x",
-                "jdbc:postgresql://h/d?sslmode=disable",
-                "jdbc:postgresql://h/d?sslmode=prefer",
-                "jdbc:postgresql://h/d?sslmode=",
-                "jdbc:postgresql://h/d?SSLMODE=require",
-                "jdbc:postgresql://h/d?sslmode=require&sslmode=disable"
+                    "jdbc:postgresql://h/d",
+                    "jdbc:postgresql://h/d?ApplicationName=x",
+                    "jdbc:postgresql://h/d?sslmode=disable",
+                    "jdbc:postgresql://h/d?sslmode=prefer",
+                    "jdbc:postgresql://h/d?sslmode=",
+                    "jdbc:postgresql://h/d?SSLMODE=require",
+                    "jdbc:postgresql://h/d?sslmode=require&sslmode=disable"
             })
     void rejectsAJdbcUrlThatDoesNotRequireTls(String jdbcUrl) {
         var credentialsJson = credentialsJsonWithUrl(jdbcUrl);
@@ -169,7 +169,7 @@ class DatabaseCredentialsTest {
 
         assertEquals(
                 "CREDENTIALS_INVALID: jdbcUrl must set sslmode to require, verify-ca or"
-                    + " verify-full",
+                        + " verify-full",
                 migrationException.getMessage());
     }
 
@@ -216,9 +216,8 @@ class DatabaseCredentialsTest {
         var migrationException =
                 assertThrows(
                         MigrationException.class,
-                        () ->
-                                DatabaseCredentials.fromJson(
-                                        "{\"host\":\"h\",\"dbname\":\"d\",\"password\":\"s3cret\"}"));
+                        () -> DatabaseCredentials.fromJson(
+                                "{\"host\":\"h\",\"dbname\":\"d\",\"password\":\"s3cret\"}"));
 
         assertEquals(
                 "CREDENTIALS_INVALID: Database credentials are missing username",

@@ -2,16 +2,14 @@ package uk.gov.companieshouse.addresslookup.lambda.shared.acquisition;
 
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.check;
 
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.DefaultValue;
-
-import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed;
-import uk.gov.companieshouse.release.model.DatasetDefault;
-
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed;
+import uk.gov.companieshouse.release.model.DatasetDefault;
 
 @ConfigurationProperties("acquisition")
 public record AcquisitionProperties(
@@ -22,13 +20,11 @@ public record AcquisitionProperties(
         String packages,
         @DefaultValue("21474836480") long maxZipBytes,
         List<DatasetDefault> datasets,
-        @DefaultValue(
-                        "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}")
-                String osHttpURLTemplate,
+        @DefaultValue("https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}") String osHttpURLTemplate,
         @DefaultValue("1073741824") long maxExtractedBytes,
         @DefaultValue("20") int sweepLimit,
         @DefaultValue("20s") Duration connectTimeout,
-        @DefaultValue("840s") Duration requestTimeout) {
+        @DefaultValue("1740s") Duration requestTimeout) {
     public AcquisitionProperties {
         check(
                 maxZipBytes > 0 && maxExtractedBytes > 0 && sweepLimit > 0,
@@ -65,7 +61,8 @@ public record AcquisitionProperties(
 
     private Map<String, Feed> packageFeeds() {
         var feeds = new LinkedHashMap<String, Feed>();
-        if (packages == null || packages.isBlank()) return feeds;
+        if (packages == null || packages.isBlank())
+            return feeds;
         for (String configured : packages.split(",")) {
             String[] parts = configured.trim().split("=", -1);
             check(parts.length == 2, "OS_PACKAGES entries must be packageId=feed");

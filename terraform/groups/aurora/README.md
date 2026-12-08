@@ -9,7 +9,7 @@ migration Lambdas read from Parameter Store.
 | What | Details |
 |------|---------|
 | Aurora cluster | `<env>-address-rds`, database `addressdb`, terraform-modules `aws/aurora`. |
-| S3 import | `rds.allowed_extensions` permits `aws_s3` and `aws_commons`; Aurora security-group egress on TCP 443 to the regional AWS-managed S3 prefix list. Confirm a route to S3 exists from the database subnets and any endpoint policy permits the acquisition bucket. The `s3Import` role is associated by `terraform/groups/s3`. The bootstrap does not install `aws_s3` or grant import privileges; that belongs to the FULL database route. |
+| S3 import | `rds.allowed_extensions` permits `aws_s3` and `aws_commons`; Aurora security-group egress on TCP 443 to the regional AWS-managed S3 prefix list. Confirm a route to S3 exists from the database subnets and any endpoint policy permits the acquisition bucket. The `s3Import` role (`address-lookup-<env>-s3-import`, `s3-import.tf`) is created and associated here; it can list and read `landing/` in `address-lookup-<env>-acquisition` (`terraform/groups/s3`) and decrypt with `alias/<aws_profile>/environment-services-kms`. The bootstrap installs `aws_s3` (with `aws_commons`) and lets the schema owner run it. |
 | TLS | Cluster parameter group: `rds.force_ssl=1`, `ssl_min_protocol_version=TLSv1.3` (the agreed post-quantum readiness step). Both the master and schema-owner jdbcUrls use `sslmode=require`: always encrypted, with no CA file in the repo or the Lambda zips. The cluster refuses non-TLS and pre-1.3 connections. |
 | Credentials | SecureStrings `/address-lookup/<env>/db/master`, `/address-lookup/<env>/db/schema-owner` and `/address-lookup/<env>/db/upload` = `{"username","password","jdbcUrl"}` (writer endpoint), written from Vault by `module.credentials` and encrypted with `alias/<aws_profile>/environment-services-kms`. |
 | SSM endpoint | Interface endpoint `address-lookup-<env>-ssm` (private DNS off) and its security group `address-lookup-<env>-ssm-endpoint`. Its policy lets the bootstrap Lambda read the master and schema-owner parameters, the db-migrate Lambda's role read only the schema owner's, and the acquisition Upload Lambda's role read only the upload parameter. `terraform/groups/db-migrate` and `terraform/groups/acquisition` look both up by Name tag. |
@@ -27,12 +27,20 @@ Connected as the master user (the only code that uses it):
    (to create the six schemas) and `USAGE, CREATE` on schema `public` (PostgreSQL 15+ no longer grants
    that to everyone; Flyway keeps `flyway_schema_history` there unless told otherwise). Not a superuser,
    not in `rds_superuser`, not the master user.
-3. Verifies, and fails the invocation if anything is wrong:
+3. On Aurora (where `aws_s3` is available), `CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE`, which also
+   installs `aws_commons`, then grants the schema owner `USAGE` on both schemas and `EXECUTE` on all their
+   functions, so it can run the FULL import. Local PostgreSQL skips this step.
+4. Verifies, and fails the invocation if anything is wrong:
    * `postgis` is in `pg_extension`
+   * on Aurora, `aws_s3` is in `pg_extension` and the owner has `USAGE` on `aws_s3` and `aws_commons` and
+     `EXECUTE` on all their functions (reported as `awsS3Version`; `null` on local PostgreSQL)
    * the owner exists, can log in, isn't a superuser or in `rds_superuser`, isn't the master user, and has the grants above
    * the database is **EMPTY** (no schemas or relations except PostGIS's own) or **MIGRATED**
      (`flyway_schema_history` exists). **NOT_EMPTY** fails with the offending objects listed, because Flyway
      would stop with a "non-empty schema" error
+   * when **MIGRATED**, the report shows the latest applied version (`flywayVersion`) and the number of failed rows
+     in `flyway_schema_history` (`failedMigrations`, reported only). These are read as the schema owner, because the
+     master (`rds_superuser`, not a superuser) cannot read the owner's `flyway_schema_history`
    * `ssl_min_protocol_version` is `TLSv1.3`, and its own connection uses TLS 1.3
    * a client without TLS is refused. Aurora applies `rds.force_ssl` through pg_hba.conf and doesn't expose it as a
      setting, so the probe sends a startup message for the role `address_lookup_tls_probe` (it need not exist)
@@ -94,6 +102,58 @@ Lambdas read the parameter on every invocation, so nothing is redeployed; the ne
 `info` uses the new password. Rotating the master password in Vault is applied by the aurora module
 and the master parameter in the same apply.
 
+## Rebuilding cidev from scratch
+
+Use this to drop every table in cidev and recreate them. Do not use a Flyway migration for it: a
+migration runs in every environment, so staging and live would create, drop and recreate their tables.
+Flyway `clean` is disabled in `db-migrate` on purpose.
+
+`deletion_protection` is `false` in the cidev profile and `true` in staging and live. Staging and live
+can't be deleted this way.
+
+1. Make sure the last `cidev-aurora-apply` ran with `deletion_protection = false`:
+
+   ```sh
+   aws rds describe-db-clusters --db-cluster-identifier cidev-address-rds \
+     --query 'DBClusters[0].DeletionProtection'   # false
+   ```
+
+2. The module takes a final snapshot named `cidev-address-rds-final`. The destroy fails if one already
+   exists from an earlier rebuild, so check first and delete the old one if you don't need it:
+
+   ```sh
+   aws rds describe-db-cluster-snapshots --db-cluster-snapshot-identifier cidev-address-rds-final
+   ```
+
+3. Destroy `db-migrate` first. Its security group rules point at the Aurora and SSM endpoint security
+   groups, and AWS won't delete those groups while the rules exist. Use the same `TF_VAR_*` values as a
+   local plan (Vault credentials, `release_bucket_name`, `release_artifact_key`, `snapshot_bucket_name`):
+
+   ```sh
+   terraform-runner -g db-migrate -p development-eu-west-2 -e cidev -c destroy
+   ```
+
+4. Destroy this group (with `TF_VAR_release_bucket_name` and `TF_VAR_db_bootstrap_release_artifact_key`
+   set). Deleting the cluster takes about 10 minutes; the Lambda security groups can take longer while
+   AWS releases their network interfaces.
+
+   ```sh
+   terraform-runner -g aurora -p development-eu-west-2 -e cidev -c destroy
+   ```
+
+5. Rebuild through the pipeline, in order:
+   1. `cidev-aurora-plan`, then `cidev-aurora-apply`. The cluster ID changes, so the bootstrap runs on the
+      empty database: PostGIS, aws_s3, the schema owner, then verify.
+   2. `cidev-s3-plan`, then `cidev-s3-apply`. This re-attaches the `s3Import` role
+      (`aws_rds_cluster_role_association.aurora_import`), which was removed with the old cluster.
+   3. `cidev-db-migrate-lambda-plan`, then `cidev-db-migrate-lambda-apply`.
+   4. `cidev-db-schema-migrate`. Flyway creates every table from `V2026.001`.
+
+6. Check: `terraform output -json db_bootstrap_result` shows `databaseState` `EMPTY` (before step 5.4),
+   and Flyway `info` shows every migration applied.
+
+The cidev API can't reach the database between steps 3 and 5.4.
+
 ## Verifying the acceptance criteria
 
 ```sh
@@ -104,8 +164,9 @@ FN=address-lookup-db-bootstrap-$ENV
 terraform output -json db_bootstrap_result
 aws lambda invoke --function-name "$FN" --cli-binary-format raw-in-base64-out \
   --payload '{"command":"verify"}' /dev/stdout
-#   databaseState EMPTY before the first Flyway run, MIGRATED after; postgisVersion set;
-#   schemaOwner != master; plaintext REFUSED; sslMinProtocolVersion "TLSv1.3"; tls12 REFUSED; tls13 ACCEPTED
+#   databaseState EMPTY before the first Flyway run, MIGRATED after; postgisVersion and awsS3Version set;
+#   schemaOwner != master; plaintext REFUSED; sslMinProtocolVersion "TLSv1.3"; tls12 REFUSED; tls13 ACCEPTED;
+#   tables lists every application table and view; once MIGRATED, flywayVersion is set and failedMigrations is 0
 
 # Parameters are SecureStrings with the customer-managed key:
 aws ssm describe-parameters --parameter-filters "Key=Name,Option=BeginsWith,Values=/address-lookup/$ENV/db/" \
@@ -124,7 +185,7 @@ psql "host=$HOST dbname=addressdb sslmode=require" -c "SELECT extname FROM pg_ex
 psql "host=$HOST dbname=addressdb sslmode=require ssl_max_protocol_version=TLSv1.2" -c 'SELECT 1'  # refused
 ```
 
-After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2026.004 applied with no
+After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2026.007 applied with no
 "non-empty schema" error.
 
 <!-- BEGIN_TF_DOCS -->
@@ -157,7 +218,10 @@ After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2
 
 | Name | Type |
 |------|------|
+| [aws_iam_role.aurora_import](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
+| [aws_iam_role_policy.aurora_import](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_lambda_invocation.db_bootstrap](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_invocation) | resource |
+| [aws_rds_cluster_role_association.aurora_import](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/rds_cluster_role_association) | resource |
 | [aws_security_group.ssm_endpoint](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
 | [aws_vpc_endpoint.ssm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_endpoint) | resource |
 | [aws_vpc_security_group_egress_rule.db_bootstrap_dns](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
@@ -167,6 +231,8 @@ After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2
 | [aws_vpc_security_group_ingress_rule.ssm_endpoint_from_db_bootstrap](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.db_bootstrap](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.aurora_import](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.aurora_import_assume_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.ssm_endpoint](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_kms_key.parameters](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/kms_key) | data source |
 | [aws_subnets.data](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/subnets) | data source |
@@ -183,14 +249,15 @@ After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2
 | <a name="input_aws_region"></a> [aws\_region](#input\_aws\_region) | The region in which to provision resources | `string` | `"eu-west-2"` | no |
 | <a name="input_db_bootstrap_memory_size"></a> [db\_bootstrap\_memory\_size](#input\_db\_bootstrap\_memory\_size) | Memory, in megabytes, for the db-bootstrap Lambda | `number` | `512` | no |
 | <a name="input_db_bootstrap_release_artifact_key"></a> [db\_bootstrap\_release\_artifact\_key](#input\_db\_bootstrap\_release\_artifact\_key) | Key of the db-bootstrap Lambda code (address-lookup-db-bootstrap-<version>.zip) in the release bucket | `string` | n/a | yes |
-| <a name="input_db_bootstrap_timeout_seconds"></a> [db\_bootstrap\_timeout\_seconds](#input\_db\_bootstrap\_timeout\_seconds) | Timeout, in seconds, for the db-bootstrap Lambda | `number` | `120` | no |
+| <a name="input_db_bootstrap_timeout_seconds"></a> [db\_bootstrap\_timeout\_seconds](#input\_db\_bootstrap\_timeout\_seconds) | Timeout, in seconds, for the db-bootstrap Lambda | `number` | `1800` | no |
 | <a name="input_db_migrate_function_name"></a> [db\_migrate\_function\_name](#input\_db\_migrate\_function\_name) | function\_name of the db-migrate Lambda (terraform/groups/db-migrate); its role may read the schema-owner parameter through the SSM endpoint | `string` | `"address-lookup-db-migrate"` | no |
-| <a name="input_upload_function_name"></a> [upload\_function\_name](#input\_upload\_function\_name) | function\_name of the acquisition Upload Lambda (terraform/groups/acquisition); its role may read the upload parameter through the SSM endpoint | `string` | `"address-lookup-ngd-upload"` | no |
+| <a name="input_deletion_protection"></a> [deletion\_protection](#input\_deletion\_protection) | Whether the Aurora cluster can be deleted. Set per environment in the profile vars; see the README's rebuild steps. | `bool` | `true` | no |
 | <a name="input_environment"></a> [environment](#input\_environment) | The environment name, defined in environments vars. | `string` | n/a | yes |
 | <a name="input_hashicorp_vault_password"></a> [hashicorp\_vault\_password](#input\_hashicorp\_vault\_password) | The password used when retrieving configuration from Hashicorp Vault | `string` | n/a | yes |
 | <a name="input_hashicorp_vault_username"></a> [hashicorp\_vault\_username](#input\_hashicorp\_vault\_username) | The username used when retrieving configuration from Hashicorp Vault | `string` | n/a | yes |
 | <a name="input_instances"></a> [instances](#input\_instances) | Map of instance configurations for the Aurora cluster | `map(object({}))` | <pre>{<br/>  "primary": {}<br/>}</pre> | no |
 | <a name="input_release_bucket_name"></a> [release\_bucket\_name](#input\_release\_bucket\_name) | The S3 bucket holding the db-bootstrap Lambda release artefact | `string` | n/a | yes |
+| <a name="input_upload_function_name"></a> [upload\_function\_name](#input\_upload\_function\_name) | function\_name of the acquisition Upload Lambda (terraform/groups/acquisition); its role may read the upload parameter through the SSM endpoint | `string` | `"address-lookup-ngd-upload"` | no |
 
 ## Outputs
 
@@ -201,9 +268,10 @@ After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2
 | <a name="output_database_name"></a> [database\_name](#output\_database\_name) | Name of the application database |
 | <a name="output_database_port"></a> [database\_port](#output\_database\_port) | Port the Aurora PostgreSQL cluster listens on |
 | <a name="output_db_bootstrap_function_name"></a> [db\_bootstrap\_function\_name](#output\_db\_bootstrap\_function\_name) | The db-bootstrap Lambda; invoke with {"command":"verify"} to re-check the database |
-| <a name="output_db_bootstrap_result"></a> [db\_bootstrap\_result](#output\_db\_bootstrap\_result) | The last bootstrap's verification report (PostGIS version, owner, database state, TLS checks) |
+| <a name="output_db_bootstrap_result"></a> [db\_bootstrap\_result](#output\_db\_bootstrap\_result) | The last bootstrap's verification report (PostGIS and aws_s3 versions, owner, database state, TLS checks) |
 | <a name="output_master_credentials_parameter_name"></a> [master\_credentials\_parameter\_name](#output\_master\_credentials\_parameter\_name) | SecureString with the master credentials; read only by the db-bootstrap Lambda |
 | <a name="output_reader_endpoint"></a> [reader\_endpoint](#output\_reader\_endpoint) | Reader endpoint for the Aurora PostgreSQL cluster |
+| <a name="output_s3_import_role_arn"></a> [s3\_import\_role\_arn](#output\_s3\_import\_role\_arn) | The s3Import role associated with the cluster; reads landing/ in the acquisition bucket |
 | <a name="output_schema_owner_credentials_parameter_name"></a> [schema\_owner\_credentials\_parameter\_name](#output\_schema\_owner\_credentials\_parameter\_name) | SecureString with the schema owner's username, password and jdbcUrl; read by the db-bootstrap and db-migrate Lambdas |
 | <a name="output_security_group_id"></a> [security\_group\_id](#output\_security\_group\_id) | The Aurora cluster's security group |
 | <a name="output_ssm_endpoint_dns_name"></a> [ssm\_endpoint\_dns\_name](#output\_ssm\_endpoint\_dns\_name) | DNS name of the SSM interface endpoint (AWS\_ENDPOINT\_URL\_SSM) |

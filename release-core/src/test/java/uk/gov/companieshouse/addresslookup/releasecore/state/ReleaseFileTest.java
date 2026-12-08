@@ -7,13 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
-
 import uk.gov.companieshouse.addresslookup.releasecore.state.ReleaseFile.Status;
 import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.SupplyType;
-
-import java.util.UUID;
 
 final class ReleaseFileTest {
     private final UUID releaseId = UUID.randomUUID();

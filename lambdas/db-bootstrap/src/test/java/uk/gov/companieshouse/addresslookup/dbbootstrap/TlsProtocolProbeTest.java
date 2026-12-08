@@ -4,11 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -28,10 +23,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Runs the probe against an in-process server that answers like PostgreSQL with
@@ -52,29 +50,29 @@ class TlsProtocolProbeTest {
         Path file = directory.resolve("server.p12");
         Process keytool =
                 new ProcessBuilder(
-                                Path.of(System.getProperty("java.home"), "bin", "keytool")
-                                        .toString(),
-                                "-genkeypair",
-                                "-alias",
-                                "server",
-                                "-keyalg",
-                                "RSA",
-                                "-keysize",
-                                "2048",
-                                "-validity",
-                                "1",
-                                "-dname",
-                                "CN=localhost",
-                                "-ext",
-                                "SAN=dns:localhost,ip:127.0.0.1",
-                                "-storetype",
-                                "PKCS12",
-                                "-keystore",
-                                file.toString(),
-                                "-storepass",
-                                new String(PASSWORD),
-                                "-keypass",
-                                new String(PASSWORD))
+                        Path.of(System.getProperty("java.home"), "bin", "keytool")
+                                .toString(),
+                        "-genkeypair",
+                        "-alias",
+                        "server",
+                        "-keyalg",
+                        "RSA",
+                        "-keysize",
+                        "2048",
+                        "-validity",
+                        "1",
+                        "-dname",
+                        "CN=localhost",
+                        "-ext",
+                        "SAN=dns:localhost,ip:127.0.0.1",
+                        "-storetype",
+                        "PKCS12",
+                        "-keystore",
+                        file.toString(),
+                        "-storepass",
+                        new String(PASSWORD),
+                        "-keypass",
+                        new String(PASSWORD))
                         .redirectErrorStream(true)
                         .start();
         String output = new String(keytool.getInputStream().readAllBytes());
@@ -143,7 +141,7 @@ class TlsProtocolProbeTest {
             assertEquals(message, outcome.detail());
             assertEquals(
                     "user=address_lookup_tls_probe database=addressdb"
-                        + " application_name=address-lookup-db-bootstrap-tls-probe; then nothing",
+                            + " application_name=address-lookup-db-bootstrap-tls-probe; then nothing",
                     startup.get(5, TimeUnit.SECONDS));
         }
     }
@@ -218,7 +216,7 @@ class TlsProtocolProbeTest {
 
     private static byte[] errorResponse(String sqlState, String message) throws Exception {
         ByteArrayOutputStream fields = new ByteArrayOutputStream();
-        for (String field : new String[] {"SFATAL", "VFATAL", "C" + sqlState, "M" + message}) {
+        for (String field : new String[]{"SFATAL", "VFATAL", "C" + sqlState, "M" + message}) {
             fields.writeBytes(field.getBytes(StandardCharsets.UTF_8));
             fields.write(0);
         }
@@ -275,15 +273,14 @@ class TlsProtocolProbeTest {
                             socket.getOutputStream().flush();
                             if (answer == 'S') {
                                 try (SSLSocket tls =
-                                        (SSLSocket)
-                                                context.getSocketFactory()
-                                                        .createSocket(
-                                                                socket,
-                                                                null,
-                                                                socket.getPort(),
-                                                                true)) {
+                                        (SSLSocket) context.getSocketFactory()
+                                                .createSocket(
+                                                        socket,
+                                                        null,
+                                                        socket.getPort(),
+                                                        true)) {
                                     tls.setUseClientMode(false);
-                                    tls.setEnabledProtocols(new String[] {"TLSv1.3"});
+                                    tls.setEnabledProtocols(new String[]{"TLSv1.3"});
                                     tls.startHandshake();
                                     completed.set(true);
                                     tls.getInputStream().read();

@@ -26,7 +26,7 @@ class ConnectionFactoryTest {
                 e.getMessage()
                         .startsWith(
                                 "DATABASE_UNAVAILABLE: Cannot connect to"
-                                    + " jdbc:postgresql://127.0.0.1:1/address_lookup"));
+                                        + " jdbc:postgresql://127.0.0.1:1/address_lookup"));
         assertFalse(e.getMessage().contains("s3cret"));
     }
 

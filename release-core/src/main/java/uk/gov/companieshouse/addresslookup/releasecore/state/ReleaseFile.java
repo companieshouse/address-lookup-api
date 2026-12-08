@@ -1,12 +1,10 @@
 package uk.gov.companieshouse.addresslookup.releasecore.state;
 
 import jakarta.persistence.*;
-
-import uk.gov.companieshouse.release.model.Dataset;
-import uk.gov.companieshouse.release.model.SupplyType;
-
 import java.time.Instant;
 import java.util.UUID;
+import uk.gov.companieshouse.release.model.Dataset;
+import uk.gov.companieshouse.release.model.SupplyType;
 
 @Entity
 @Table(
@@ -16,27 +14,21 @@ import java.util.UUID;
 public class ReleaseFile {
     @Id private UUID id;
 
-    @Column(name = "release_id", nullable = false)
-    private UUID releaseId;
+    @Column(name = "release_id", nullable = false) private UUID releaseId;
 
-    @Column(nullable = false)
-    private String dataset;
+    @Column(nullable = false) private String dataset;
 
-    @Enumerated(EnumType.STRING)
-    private Status status;
+    @Enumerated(EnumType.STRING) private Status status;
 
     private String bucket;
 
-    @Column(name = "csv_key")
-    private String csvKey;
+    @Column(name = "csv_key") private String csvKey;
 
-    @Column(name = "csv_version")
-    private String csvVersion;
+    @Column(name = "csv_version") private String csvVersion;
 
     private String checksum;
 
-    @Column(name = "updated_at")
-    private Instant updatedAt;
+    @Column(name = "updated_at") private Instant updatedAt;
 
     @Version private long version;
 
@@ -89,7 +81,8 @@ public class ReleaseFile {
 
     public void ready(
             SupplyType type, String bucket, String key, String objectVersion, String checksum) {
-        if (status != Status.WAITING) throw new IllegalStateException("File already processed");
+        if (status != Status.WAITING)
+            throw new IllegalStateException("File already processed");
         this.bucket = bucket;
         csvKey = key;
         csvVersion = objectVersion;

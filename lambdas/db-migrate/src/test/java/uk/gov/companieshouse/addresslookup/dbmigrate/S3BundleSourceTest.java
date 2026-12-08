@@ -7,6 +7,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,7 +17,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.http.Abortable;
 import software.amazon.awssdk.http.AbortableInputStream;
@@ -23,10 +25,6 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
-
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.function.Consumer;
 
 @ExtendWith(MockitoExtension.class)
 class S3BundleSourceTest {
@@ -58,7 +56,7 @@ class S3BundleSourceTest {
         assertEquals(MigrationException.Code.BUNDLE_NOT_FOUND, e.code());
         assertEquals(
                 "BUNDLE_NOT_FOUND: s3://snapshot-bucket/address-lookup/db-schema-snapshots/x.zip"
-                    + " not found",
+                        + " not found",
                 e.getMessage());
     }
 
@@ -75,7 +73,7 @@ class S3BundleSourceTest {
         assertEquals(MigrationException.Code.BUNDLE_NOT_FOUND, e.code());
         assertEquals(
                 "BUNDLE_NOT_FOUND: s3://snapshot-bucket/address-lookup/db-schema-snapshots/x.zip"
-                    + " version v1 not found",
+                        + " version v1 not found",
                 e.getMessage());
     }
 

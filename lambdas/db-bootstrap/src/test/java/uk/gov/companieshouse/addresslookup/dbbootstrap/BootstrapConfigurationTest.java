@@ -5,10 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.Test;
-
 import java.time.Duration;
 import java.util.Map;
+import org.junit.jupiter.api.Test;
 
 class BootstrapConfigurationTest {
 
@@ -19,7 +18,7 @@ class BootstrapConfigurationTest {
                         Map.of(
                                 "MASTER_CREDENTIALS_PARAMETER", "/address-lookup/cidev/db/master",
                                 "SCHEMA_OWNER_CREDENTIALS_PARAMETER",
-                                        "/address-lookup/cidev/db/schema-owner"));
+                                "/address-lookup/cidev/db/schema-owner"));
 
         assertEquals("/address-lookup/cidev/db/master", config.masterParameter());
         assertEquals("/address-lookup/cidev/db/schema-owner", config.schemaOwnerParameter());

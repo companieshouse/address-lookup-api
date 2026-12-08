@@ -45,6 +45,10 @@ locals {
 
   database_port = 5432
 
+  # The acquisition bucket from terraform/groups/s3 (address-lookup-<env>-acquisition), read by s3Import.
+  acquisition_bucket_arn     = "arn:aws:s3:::address-lookup-${var.environment}-acquisition"
+  acquisition_landing_prefix = "landing/"
+
   # aws/parameter-store names each parameter /<name_prefix>/<key>:
   # /address-lookup/<environment>/db/master, .../db/schema-owner and .../db/upload.
   parameter_prefix            = "address-lookup/${var.environment}/db"

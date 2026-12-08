@@ -29,6 +29,8 @@ Prefixes are object keys, not directories. No empty folder objects are created.
 | `source_bucket` | Bucket name. Set `CONTROL_BUCKET` and `LANDING_BUCKET` to this value. |
 | `acquisition_prefixes` | The `control/` and `landing/` prefixes. |
 | `kms_key_arn` | The KMS key used for bucket encryption. |
+| `guardduty_malware_protection_plan_id` | The GuardDuty Malware Protection plan for `landing/`. |
+| `guardduty_role_arn` | The IAM role GuardDuty assumes to scan and tag objects. |
 
 ## Bucket settings
 
@@ -57,16 +59,31 @@ the `retention=download` tag; until it does, Landing objects do not expire.
 
 The retention periods are placeholders. Agree them before staging and live.
 
+## Malware scanning
+
+A GuardDuty Malware Protection plan scans new objects under `landing/` only.
+`control/` is not scanned.
+
+- Tagging is enabled. GuardDuty adds a `GuardDutyMalwareScanStatus` tag to each
+  scanned object. Downstream Lambdas read the tag before they use an object.
+- GuardDuty assumes the `address-lookup-<environment>-guardduty-malware-scan`
+  role. The role can manage the GuardDuty EventBridge rule, enable bucket
+  notifications, read and tag `landing/` objects, and use the bucket key
+  through S3.
+
+GuardDuty Malware Protection for S3 must be available in the account. One plan
+is allowed per bucket.
+
 ## Database import
 
-This group associates an `s3Import` IAM role with the existing
-`<environment>-address-rds` Aurora cluster. The role can read `landing/` and
-decrypt with the bucket key. Apply the Aurora group first.
+The `s3Import` role that lets Aurora read `landing/` is created and associated
+with the cluster by `terraform/groups/aurora`, so this group does not depend on
+the cluster and can be applied on its own. That role assumes the bucket name
+`address-lookup-<environment>-acquisition` and the default KMS key.
 
-The Aurora group allows HTTPS egress to S3 and the `aws_s3` and `aws_commons`
-extensions. This group does not install the extensions or grant database roles.
-To verify the import in cidev, connect as the master user, upload a small test
-object to `landing/`, then run:
+This group does not install the `aws_s3` extension or grant database roles.
+To verify the import in cidev, apply both groups, connect as the master user,
+upload a small test object to `landing/`, then run:
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE;

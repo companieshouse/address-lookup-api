@@ -3,13 +3,12 @@ package uk.gov.companieshouse.addresslookup.dbmigrate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class MigrationRequestTest {
 
@@ -22,8 +21,10 @@ class MigrationRequestTest {
         map.put("versionId", "v1");
         map.put("sha256", SHA256_HEX);
         for (int i = 0; i < pairs.length; i += 2) {
-            if (pairs[i + 1] == null) map.remove((String) pairs[i]);
-            else map.put((String) pairs[i], pairs[i + 1]);
+            if (pairs[i + 1] == null)
+                map.remove((String) pairs[i]);
+            else
+                map.put((String) pairs[i], pairs[i + 1]);
         }
         return map;
     }
@@ -61,19 +62,19 @@ class MigrationRequestTest {
         assertEquals(
                 SHA256_HEX,
                 MigrationRequest.parse(
-                                buildMigrationRequestPayload("sha256", SHA256_HEX.toUpperCase()))
+                        buildMigrationRequestPayload("sha256", SHA256_HEX.toUpperCase()))
                         .sha256());
     }
 
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "latest.zip",
-                "snapshots/x.zip",
-                "address-lookup/db-schema-snapshots/../../x.zip",
-                "address-lookup/db-schema-snapshots/a/b.zip",
-                "address-lookup/db-schema-snapshots/x.tar",
-                "changelogs/x.zip"
+                    "latest.zip",
+                    "snapshots/x.zip",
+                    "address-lookup/db-schema-snapshots/../../x.zip",
+                    "address-lookup/db-schema-snapshots/a/b.zip",
+                    "address-lookup/db-schema-snapshots/x.tar",
+                    "changelogs/x.zip"
             })
     void rejectsKeysOutsideTheSnapshotPrefix(String key) {
         assertInvalidInput(buildMigrationRequestPayload("key", key));
@@ -82,9 +83,9 @@ class MigrationRequestTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "",
-                "abc",
-                "zz2c0000000000000000000000000000000000000000000000000000000000000"
+                    "",
+                    "abc",
+                    "zz2c0000000000000000000000000000000000000000000000000000000000000"
             })
     void rejectsMalformedChecksums(String sha) {
         assertInvalidInput(buildMigrationRequestPayload("sha256", sha));

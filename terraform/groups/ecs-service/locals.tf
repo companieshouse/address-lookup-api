@@ -4,13 +4,18 @@ locals {
   name_prefix               = "${local.stack_name}-${var.environment}"
   global_prefix             = "global-${var.environment}"
   service_name              = "address-lookup-api"
+  database_service_name     = "address-rds"
+  database_port             = data.aws_rds_cluster.aurora.port
   container_port            = "8080"
   eric_port                 = "10000"
   docker_repo               = "address-lookup-api"
   kms_alias                 = "alias/${var.aws_profile}/environment-services-kms"
   lb_listener_rule_priority = 991
   lb_listener_paths = [
-    "/address-lookup-api/*"
+    "/address-lookup-api/*",
+    "/multiple-addresses/*",
+    "/postcode/*",
+    "/healthcheck"
   ]
   healthcheck_path           = "/address-lookup-api/healthcheck" # healthcheck path for address-lookup-api
   healthcheck_matcher        = "200"

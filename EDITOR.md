@@ -1,9 +1,10 @@
 # Editor setup for Java formatting
 
-The root `pom.xml` is the single source of truth for Spotless and Google Java
-Format settings. The editor action below calls `scripts/spotless.sh tidy`,
-the same helper used by `make tidy`. It does not duplicate formatting rules
-in EditorConfig or editor-specific formatter configurations.
+The root `pom.xml` (Spotless steps) and `eclipse-formatter.xml` (Eclipse JDT
+formatter profile) are the source of truth for Java formatting. The editor
+action below calls `scripts/spotless.sh tidy`, the same helper used by
+`make tidy`. `.editorconfig` mirrors the same indentation, 130-column limit
+and import layout so IntelliJ's own editing behaviour stays consistent.
 
 Open the repository root (the directory containing `pom.xml`) in your editor.
 Bash, Maven and Java 25+ must be available in the editor's environment.
@@ -33,9 +34,10 @@ Save the active Java file, then choose **Tools > External Tools > Spotless**.
 Formatter errors appear in the External Tools console. You can assign a
 shortcut under **Settings > Keymap > External Tools**.
 
-Do not configure a separate Google Java Format version or indentation scheme
-as a substitute for this action; the helper uses the project's pinned Maven
-configuration.
+Do not configure google-java-format or a separate indentation scheme in the
+IDE; it would wrap at 100 columns. If you want IntelliJ's built-in Reformat
+Code to match exactly, install the *Adapter for Eclipse Code Formatter* plugin
+and point it at `eclipse-formatter.xml`; otherwise use the action above.
 
 ## Command-line alternative and troubleshooting
 

@@ -2,19 +2,17 @@ package uk.gov.companieshouse.addresslookup.dbmigrate;
 
 import static uk.gov.companieshouse.addresslookup.dbmigrate.MigrationException.Code.BUNDLE_NOT_FOUND;
 
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Map;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
-
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
-
-import java.io.FilterInputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.Map;
 
 /** Reads the pinned object version, never "latest". */
 public final class S3BundleSource implements BundleSource {
@@ -64,21 +62,25 @@ public final class S3BundleSource implements BundleSource {
         @Override
         public int read() throws IOException {
             int nextByte = super.read();
-            if (nextByte == -1) endReached = true;
+            if (nextByte == -1)
+                endReached = true;
             return nextByte;
         }
 
         @Override
         public int read(byte[] buffer, int offset, int length) throws IOException {
             int bytesReadCount = super.read(buffer, offset, length);
-            if (bytesReadCount == -1) endReached = true;
+            if (bytesReadCount == -1)
+                endReached = true;
             return bytesReadCount;
         }
 
         @Override
         public void close() throws IOException {
-            if (endReached) super.close();
-            else objectResponse.abort();
+            if (endReached)
+                super.close();
+            else
+                objectResponse.abort();
         }
     }
 }

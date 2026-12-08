@@ -1,5 +1,8 @@
 package uk.gov.companieshouse.addresslookup.releasecore.aurora;
 
+import java.io.InputStream;
+import java.time.LocalDate;
+import java.util.UUID;
 import org.postgresql.PGConnection;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -7,14 +10,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-
 import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.DatasetCatalog;
 import uk.gov.companieshouse.release.model.SupplyType;
-
-import java.io.InputStream;
-import java.time.LocalDate;
-import java.util.UUID;
 
 /**
  * Native bulk SQL only. Both share the JPA transaction and connection: {@code JdbcClient} is used
@@ -69,14 +67,13 @@ public class AuroraOperations {
                         + DatasetCatalog.table(dataset).columnList()
                         + ") FROM STDIN WITH (FORMAT csv,HEADER true,ENCODING 'UTF8')";
         jdbc.execute(
-                (ConnectionCallback<Long>)
-                        c -> {
-                            try {
-                                return c.unwrap(PGConnection.class).getCopyAPI().copyIn(sql, csv);
-                            } catch (java.io.IOException e) {
-                                throw new java.sql.SQLException("Local COPY failed", e);
-                            }
-                        });
+                (ConnectionCallback<Long>) c -> {
+                    try {
+                        return c.unwrap(PGConnection.class).getCopyAPI().copyIn(sql, csv);
+                    } catch (java.io.IOException e) {
+                        throw new java.sql.SQLException("Local COPY failed", e);
+                    }
+                });
         verifyCount(dataset, type, id, rows);
     }
 

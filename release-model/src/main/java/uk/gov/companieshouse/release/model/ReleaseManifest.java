@@ -62,7 +62,8 @@ public record ReleaseManifest(
     }
 
     public static ReleaseManifest read(JsonNode node) {
-        if (!node.isObject()) throw new IllegalArgumentException("Manifest must be an object");
+        if (!node.isObject())
+            throw new IllegalArgumentException("Manifest must be an object");
 
         verifyFields(node);
 

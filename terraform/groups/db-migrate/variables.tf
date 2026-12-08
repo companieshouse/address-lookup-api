@@ -58,8 +58,8 @@ variable "lambda_memory_size" {
 
 variable "lambda_timeout_seconds" {
   type        = number
-  description = "The amount of time the Lambda function is allowed to run before being stopped. Concourse invokes it with --cli-read-timeout 900"
-  default     = 900
+  description = "The amount of time the Lambda function is allowed to run before being stopped. Concourse invokes it with --cli-read-timeout 1860"
+  default     = 1800
 }
 
 variable "lambda_logs_retention_days" {

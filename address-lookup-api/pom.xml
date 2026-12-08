@@ -98,7 +98,7 @@
     <properties>
         <!-- Local seed code is test-only unless built with -Plocal-seed (see README). -->
         <local.seed.scope>runtime</local.seed.scope>
-        <local.seed.logging.scope>test</local.seed.logging.scope>
+        <local.seed.logging.scope>compile</local.seed.logging.scope>
         <local.seed.source.goal>add-test-source</local.seed.source.goal>
     </properties>
 
@@ -158,7 +158,7 @@
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>build-helper-maven-plugin</artifactId>
-                <version>3.6.0</version>
+                <version>3.6.1</version>
                 <executions>
                     <execution>
                         <id>local-seed-sources</id>

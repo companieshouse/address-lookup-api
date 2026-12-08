@@ -9,12 +9,13 @@ import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeS
 
 import com.amazonaws.services.lambda.runtime.Context;
 import com.fasterxml.jackson.databind.JsonNode;
-
+import java.io.IOException;
+import java.security.NoSuchAlgorithmException;
+import java.util.Map;
+import java.util.Objects;
 import org.springframework.stereotype.Component;
-
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.S3Exception;
-
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
@@ -27,11 +28,6 @@ import uk.gov.companieshouse.logging.LoggerFactory;
 import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.DatasetCatalog;
 
-import java.io.IOException;
-import java.security.NoSuchAlgorithmException;
-import java.util.Map;
-import java.util.Objects;
-
 @Component
 public final class DownloadService {
     private static final Logger LOG = LoggerFactory.getLogger(DownloadService.class.getName());
@@ -42,9 +38,12 @@ public final class DownloadService {
     private static final String CHECKSUM_FAILURE_MESSAGE = "Download failure, checksum mismatch";
     private static final String ZIP_FILE_UPLOAD_ERROR_MESSAGE =
             "Error occurred whilst attempting to verify if the ZIP file has previously been stored"
-                + " in the S3 bucket.";
+                    + " in the S3 bucket.";
 
     private static final String REASON_CODE_ZIP_FILE_UPLOAD_FAILURE = "ZIP_FILE_UPLOAD_FAILURE";
+
+    // terraform/groups/s3 expires Landing objects with this tag after landing_retention_days.
+    static final String RETENTION_TAGGING = "retention=download";
 
     private final S3Client s3;
     private final OsClient os;
@@ -64,7 +63,7 @@ public final class DownloadService {
         String downloadCommandPlanKey = input.get(DOWNLOAD_COMMAND_PLAN_KEY).asText().trim();
         String downloadCommandDataset =
                 DatasetCatalog.table(
-                                Dataset.named(input.get(DOWNLOAD_COMMAND_DATASET).asText().trim()))
+                        Dataset.named(input.get(DOWNLOAD_COMMAND_DATASET).asText().trim()))
                         .name();
 
         var store = new ReleaseStore(s3);
@@ -201,7 +200,8 @@ public final class DownloadService {
                             landingBucket,
                             zipUploadS3Path,
                             expectedDatasetMd5,
-                            properties.maxZipBytes());
+                            properties.maxZipBytes(),
+                            RETENTION_TAGGING);
         } catch (StreamingS3.ChecksumMismatchException e) {
             throw handleChecksumException(
                     e, manifestReleaseId, downloadCommandDataset, zipUploadS3Path);

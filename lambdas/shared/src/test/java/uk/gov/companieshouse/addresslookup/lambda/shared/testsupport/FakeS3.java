@@ -1,5 +1,15 @@
 package uk.gov.companieshouse.addresslookup.lambda.shared.testsupport;
 
+import java.io.ByteArrayInputStream;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.function.Consumer;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.AbortableInputStream;
@@ -26,17 +36,6 @@ import software.amazon.awssdk.services.s3.model.Tag;
 import software.amazon.awssdk.services.s3.model.UploadPartRequest;
 import software.amazon.awssdk.services.s3.model.UploadPartResponse;
 
-import java.io.ByteArrayInputStream;
-import java.lang.reflect.Proxy;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-import java.util.function.Consumer;
-
 /**
  * Minimal in-memory S3 used by unit tests. Buckets are ignored: objects are addressed by key only.
  * Supports the subset of operations used by the acquisition lambdas.
@@ -52,6 +51,11 @@ public final class FakeS3 {
     /** Version id returned by headObject; defaults to {@link #DEFAULT_VERSION}. */
     public final Map<String, String> versions = new HashMap<>();
 
+    /** Tagging set on multipart uploads, by object key once completed. */
+    public final Map<String, String> tagging = new HashMap<>();
+
+    private final Map<String, String> uploadTagging = new HashMap<>();
+
     /** Number of upcoming putObject calls to reject with 412, simulating a concurrent writer. */
     public int putConflicts;
 
@@ -64,11 +68,10 @@ public final class FakeS3 {
     public static final String DEFAULT_VERSION = "v1";
 
     public S3Client client() {
-        return (S3Client)
-                Proxy.newProxyInstance(
-                        S3Client.class.getClassLoader(),
-                        new Class<?>[] {S3Client.class},
-                        (proxy, method, args) -> invoke(method.getName(), args));
+        return (S3Client) Proxy.newProxyInstance(
+                S3Client.class.getClassLoader(),
+                new Class<?>[]{S3Client.class},
+                (proxy, method, args) -> invoke(method.getName(), args));
     }
 
     private Object invoke(String method, Object[] args) throws Exception {
@@ -80,12 +83,12 @@ public final class FakeS3 {
             case "headObject" -> headObject(headObjectRequest(args[0]));
             case "getObjectTagging" -> getObjectTagging(getObjectTaggingRequest(args[0]));
             case "createMultipartUpload" ->
-                    createMultipartUpload(createMultipartUploadRequest(args[0]));
+                createMultipartUpload(createMultipartUploadRequest(args[0]));
             case "uploadPart" -> uploadPart(uploadPartRequest(args[0]), (RequestBody) args[1]);
             case "completeMultipartUpload" ->
-                    completeMultipartUpload(completeMultipartUploadRequest(args[0]));
+                completeMultipartUpload(completeMultipartUploadRequest(args[0]));
             case "abortMultipartUpload" ->
-                    abortMultipartUpload(abortMultipartUploadRequest(args[0]));
+                abortMultipartUpload(abortMultipartUploadRequest(args[0]));
             case "putObject" -> putObject(putObjectRequest(args[0]), (RequestBody) args[1]);
             default -> throw new UnsupportedOperationException(method);
         };
@@ -96,9 +99,8 @@ public final class FakeS3 {
                 objects.keySet().stream()
                         .filter(k -> k.startsWith(request.prefix()))
                         .filter(
-                                k ->
-                                        request.startAfter() == null
-                                                || k.compareTo(request.startAfter()) > 0)
+                                k -> request.startAfter() == null
+                                        || k.compareTo(request.startAfter()) > 0)
                         .sorted()
                         .limit(request.maxKeys() == null ? Long.MAX_VALUE : request.maxKeys())
                         .map(k -> S3Object.builder().key(k).build())
@@ -108,15 +110,35 @@ public final class FakeS3 {
 
     private ResponseInputStream<GetObjectResponse> getObject(GetObjectRequest request) {
         byte[] bytes = objects.get(request.key());
-        if (bytes == null) throw S3Exception.builder().statusCode(404).message("Not found").build();
+        if (bytes == null)
+            throw S3Exception.builder().statusCode(404).message("Not found").build();
+        int start = 0;
+        int end = bytes.length - 1;
+        String contentRange = null;
+        if (request.range() != null) {
+            var range = java.util.regex.Pattern.compile("bytes=(\\d+)-(\\d+)")
+                    .matcher(request.range());
+            if (!range.matches())
+                throw new IllegalArgumentException("Invalid S3 range");
+            start = Math.toIntExact(Long.parseLong(range.group(1)));
+            end = Math.toIntExact(Long.parseLong(range.group(2)));
+            if (start > end || end >= bytes.length)
+                throw S3Exception.builder().statusCode(416).message("Invalid range").build();
+            contentRange = "bytes " + start + "-" + end + "/" + bytes.length;
+        }
         return new ResponseInputStream<>(
-                GetObjectResponse.builder().eTag(etag(bytes)).build(),
-                AbortableInputStream.create(new ByteArrayInputStream(bytes)));
+                GetObjectResponse.builder().eTag(etag(bytes))
+                        .versionId(versions.getOrDefault(request.key(), DEFAULT_VERSION))
+                        .contentRange(contentRange).build(),
+                AbortableInputStream.create(new ByteArrayInputStream(bytes, start, end - start + 1)));
     }
 
     private HeadObjectResponse headObject(HeadObjectRequest request) {
+        byte[] bytes = objects.get(request.key());
         return HeadObjectResponse.builder()
                 .versionId(versions.getOrDefault(request.key(), DEFAULT_VERSION))
+                .contentLength(bytes == null ? 0L : (long) bytes.length)
+                .eTag(bytes == null ? null : etag(bytes))
                 .build();
     }
 
@@ -137,6 +159,9 @@ public final class FakeS3 {
             CreateMultipartUploadRequest request) {
         String uploadId = "upload-" + (++uploadCounter);
         uploads.put(uploadId, new Upload(request.key()));
+        if (request.tagging() != null) {
+            uploadTagging.put(uploadId, request.tagging());
+        }
         return CreateMultipartUploadResponse.builder().uploadId(uploadId).build();
     }
 
@@ -148,7 +173,13 @@ public final class FakeS3 {
 
     private CompleteMultipartUploadResponse completeMultipartUpload(
             CompleteMultipartUploadRequest request) {
+        if ("*".equals(request.ifNoneMatch()) && objects.containsKey(request.key()))
+            throw S3Exception.builder().statusCode(412).message("exists").build();
         Upload upload = uploads.remove(request.uploadId());
+        String objectTagging = uploadTagging.remove(request.uploadId());
+        if (objectTagging != null) {
+            tagging.put(upload.key, objectTagging);
+        }
         byte[] combined =
                 upload.parts.values().stream()
                         .reduce(
@@ -201,7 +232,8 @@ public final class FakeS3 {
 
     @SuppressWarnings("unchecked")
     private static ListObjectsV2Request listObjectsRequest(Object arg) {
-        if (arg instanceof ListObjectsV2Request request) return request;
+        if (arg instanceof ListObjectsV2Request request)
+            return request;
         var builder = ListObjectsV2Request.builder();
         ((Consumer<ListObjectsV2Request.Builder>) arg).accept(builder);
         return builder.build();
@@ -209,7 +241,8 @@ public final class FakeS3 {
 
     @SuppressWarnings("unchecked")
     private static GetObjectRequest getObjectRequest(Object arg) {
-        if (arg instanceof GetObjectRequest request) return request;
+        if (arg instanceof GetObjectRequest request)
+            return request;
         var builder = GetObjectRequest.builder();
         ((Consumer<GetObjectRequest.Builder>) arg).accept(builder);
         return builder.build();
@@ -217,7 +250,8 @@ public final class FakeS3 {
 
     @SuppressWarnings("unchecked")
     private static HeadObjectRequest headObjectRequest(Object arg) {
-        if (arg instanceof HeadObjectRequest request) return request;
+        if (arg instanceof HeadObjectRequest request)
+            return request;
         var builder = HeadObjectRequest.builder();
         ((Consumer<HeadObjectRequest.Builder>) arg).accept(builder);
         return builder.build();
@@ -225,7 +259,8 @@ public final class FakeS3 {
 
     @SuppressWarnings("unchecked")
     private static GetObjectTaggingRequest getObjectTaggingRequest(Object arg) {
-        if (arg instanceof GetObjectTaggingRequest request) return request;
+        if (arg instanceof GetObjectTaggingRequest request)
+            return request;
         var builder = GetObjectTaggingRequest.builder();
         ((Consumer<GetObjectTaggingRequest.Builder>) arg).accept(builder);
         return builder.build();
@@ -233,7 +268,8 @@ public final class FakeS3 {
 
     @SuppressWarnings("unchecked")
     private static CreateMultipartUploadRequest createMultipartUploadRequest(Object arg) {
-        if (arg instanceof CreateMultipartUploadRequest request) return request;
+        if (arg instanceof CreateMultipartUploadRequest request)
+            return request;
         var builder = CreateMultipartUploadRequest.builder();
         ((Consumer<CreateMultipartUploadRequest.Builder>) arg).accept(builder);
         return builder.build();
@@ -241,7 +277,8 @@ public final class FakeS3 {
 
     @SuppressWarnings("unchecked")
     private static UploadPartRequest uploadPartRequest(Object arg) {
-        if (arg instanceof UploadPartRequest request) return request;
+        if (arg instanceof UploadPartRequest request)
+            return request;
         var builder = UploadPartRequest.builder();
         ((Consumer<UploadPartRequest.Builder>) arg).accept(builder);
         return builder.build();
@@ -249,7 +286,8 @@ public final class FakeS3 {
 
     @SuppressWarnings("unchecked")
     private static CompleteMultipartUploadRequest completeMultipartUploadRequest(Object arg) {
-        if (arg instanceof CompleteMultipartUploadRequest request) return request;
+        if (arg instanceof CompleteMultipartUploadRequest request)
+            return request;
         var builder = CompleteMultipartUploadRequest.builder();
         ((Consumer<CompleteMultipartUploadRequest.Builder>) arg).accept(builder);
         return builder.build();
@@ -257,7 +295,8 @@ public final class FakeS3 {
 
     @SuppressWarnings("unchecked")
     private static AbortMultipartUploadRequest abortMultipartUploadRequest(Object arg) {
-        if (arg instanceof AbortMultipartUploadRequest request) return request;
+        if (arg instanceof AbortMultipartUploadRequest request)
+            return request;
         var builder = AbortMultipartUploadRequest.builder();
         ((Consumer<AbortMultipartUploadRequest.Builder>) arg).accept(builder);
         return builder.build();
@@ -265,7 +304,8 @@ public final class FakeS3 {
 
     @SuppressWarnings("unchecked")
     private static PutObjectRequest putObjectRequest(Object arg) {
-        if (arg instanceof PutObjectRequest request) return request;
+        if (arg instanceof PutObjectRequest request)
+            return request;
         var builder = PutObjectRequest.builder();
         ((Consumer<PutObjectRequest.Builder>) arg).accept(builder);
         return builder.build();
@@ -273,7 +313,7 @@ public final class FakeS3 {
 
     public record Upload(String key, Map<Integer, byte[]> parts) {
         Upload(String key) {
-            this(key, new TreeMap<>());
+            this(key, new ConcurrentSkipListMap<>());
         }
     }
 }

@@ -2,15 +2,13 @@ package uk.gov.companieshouse.addresslookup.mapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import org.junit.jupiter.api.Test;
-
-import uk.gov.companieshouse.addresslookup.mapper.LegacyAddressLayout.Part;
-import uk.gov.companieshouse.addresslookup.mapper.LegacyAddressLayout.Rule;
-
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+import uk.gov.companieshouse.addresslookup.mapper.LegacyAddressLayout.Part;
+import uk.gov.companieshouse.addresslookup.mapper.LegacyAddressLayout.Rule;
 
 class LegacyAddressLayoutTest {
 

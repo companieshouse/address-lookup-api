@@ -7,12 +7,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
-
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
-
+import java.io.InputStream;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,30 +28,21 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.Commands;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.EventPublicationException;
-
-import java.io.InputStream;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Stream;
 
 @ExtendWith(MockitoExtension.class)
 class ScanResultsServiceTest {
     private static final String MANIFEST_RELEASE = "20780-150104";
     private static final String MANIFEST_KEY =
-            "daily_cou/20780/150104/manifest/data_package_manifest.json";
+            "landing/daily_cou/20780/150104/manifest/data_package_manifest.json";
     private static final String BUCKET = "landing-bucket";
     private static final String CLEAN_BUCKET = BUCKET;
     private static final String KEY =
-            "daily_cou/20780/150104/downloads/add_gb_royalmailaddress.zip";
+            "landing/daily_cou/20780/150104/downloads/add_gb_royalmailaddress.zip";
     private static final String CSV_KEY =
-            "daily_cou/20780/150104/downloads/add_gb_royalmailaddress/"
+            "landing/daily_cou/20780/150104/downloads/add_gb_royalmailaddress/"
                     + "add_gb_royalmailaddress.csv";
     private static final String VERSION = "3HL4kqtJlcpXroDTDmJ.rmSpXd3dIbrHY";
 
@@ -80,7 +76,8 @@ class ScanResultsServiceTest {
     }
 
     private Void invocationOfCommand(InvocationOnMock invocation) {
-        if (failPublish) throw new IllegalStateException("EventBridge unavailable");
+        if (failPublish)
+            throw new IllegalStateException("EventBridge unavailable");
         if (rejectEntries) {
             throw new EventPublicationException("EventBridge rejected event");
         }
@@ -176,7 +173,7 @@ class ScanResultsServiceTest {
     @Test
     void feedZipPreservesPackageVersionAndExactObject() throws Exception {
         String releaseId = "20780-150104";
-        String key = "daily_cou/20780/150104/downloads/add_isl_royalmailaddress.zip";
+        String key = "landing/daily_cou/20780/150104/downloads/add_isl_royalmailaddress.zip";
         service.scan(event(BUCKET, key, VERSION, "NO_THREATS_FOUND"));
         assertEquals(List.of("ExtractRequested"), types());
         JsonNode payload = detail(0);
@@ -300,7 +297,7 @@ class ScanResultsServiceTest {
 
     @Test
     void invalidKeyPreservesExactObjectAndUri() throws Exception {
-        String key = "daily_cou/20780/150104/downloads/unknown file.zip";
+        String key = "landing/daily_cou/20780/150104/downloads/unknown file.zip";
         service.scan(event(BUCKET, key, VERSION, "NO_THREATS_FOUND"));
 
         assertEquals(
@@ -343,8 +340,10 @@ class ScanResultsServiceTest {
         assertFalse(detail(0).has("objectUri"));
         assertEquals(bucket != null, detail(0).path("object").has("bucket"));
         assertEquals(key != null, detail(0).path("object").has("key"));
-        if (bucket != null) assertEquals(bucket, detail(0).path("object").path("bucket").asText());
-        if (key != null) assertEquals(key, detail(0).path("object").path("key").asText());
+        if (bucket != null)
+            assertEquals(bucket, detail(0).path("object").path("bucket").asText());
+        if (key != null)
+            assertEquals(key, detail(0).path("object").path("key").asText());
         assertEquals(bucket != null || key != null, detail(0).has("object"));
     }
 
@@ -381,7 +380,7 @@ class ScanResultsServiceTest {
         service.scan(
                 event(
                         BUCKET,
-                        "daily_cou/20780/150104/downloads/" + dataset + ".zip",
+                        "landing/daily_cou/20780/150104/downloads/" + dataset + ".zip",
                         VERSION,
                         "NO_THREATS_FOUND"));
         assertEquals(List.of("ExtractRequested"), types());
@@ -437,21 +436,21 @@ class ScanResultsServiceTest {
                         "unknown dataset",
                         event(
                                 BUCKET,
-                                "daily_cou/20780/150104/downloads/unknown.zip",
+                                "landing/daily_cou/20780/150104/downloads/unknown.zip",
                                 VERSION,
                                 "NO_THREATS_FOUND")),
                 Arguments.of(
                         "unsafe path",
                         event(
                                 BUCKET,
-                                "daily_cou/../150104/downloads/add_gb_builtaddress.zip",
+                                "landing/daily_cou/../150104/downloads/add_gb_builtaddress.zip",
                                 VERSION,
                                 "NO_THREATS_FOUND")),
                 Arguments.of(
                         "incorrect extension for prefix",
                         event(
                                 BUCKET,
-                                "daily_cou/20780/150104/downloads/add_gb_royalmailaddress.zip.csv",
+                                "landing/daily_cou/20780/150104/downloads/add_gb_royalmailaddress.zip.csv",
                                 VERSION,
                                 "NO_THREATS_FOUND")),
                 Arguments.of("missing version", event(BUCKET, KEY, null, "NO_THREATS_FOUND")),
@@ -506,7 +505,8 @@ class ScanResultsServiceTest {
         var object = new HashMap<String, Object>();
         object.put("bucketName", bucket);
         object.put("objectKey", key);
-        if (version != null) object.put("versionId", version);
+        if (version != null)
+            object.put("versionId", version);
         return Map.of(
                 "id",
                 "evt-1",

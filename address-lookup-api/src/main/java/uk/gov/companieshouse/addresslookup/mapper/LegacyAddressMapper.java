@@ -1,40 +1,41 @@
 package uk.gov.companieshouse.addresslookup.mapper;
 
-import org.mapstruct.Mapper;
-import org.mapstruct.Mapping;
-
-import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
-import uk.gov.companieshouse.addresslookup.model.LegacyAddress;
-
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
+import uk.gov.companieshouse.addresslookup.model.LegacyAddress;
 
 @Mapper(componentModel = "spring")
 public interface LegacyAddressMapper {
 
+    /**
+     * Maps an address for /multiple-addresses.
+     *
+     * @param address address to map
+     * @param country country worked out once from the request postcode, see {@link LegacyCountry}
+     * @return the legacy address with a premise
+     */
     @Mapping(target = "premise", expression = "java(toPremise(address))")
     @Mapping(target = "addressLine1", expression = "java(toAddressLine1(address))")
-    @Mapping(
-            target = "addressLine2",
-            expression =
-                    "java(join(address.getDoubleDependentLocality(),"
-                        + " address.getDependentLocality()))")
-    @Mapping(target = "country", expression = "java(toLegacyCountry(address.getCountry()))")
-    LegacyAddress toLegacyAddress(RoyalMailAddressLookup address);
+    @Mapping(target = "addressLine2", expression = "java(toAddressLine2(address))")
+    @Mapping(target = "country", source = "country")
+    LegacyAddress toLegacyAddress(RoyalMailAddressLookup address, String country);
 
+    /**
+     * Maps an address for /postcode.
+     *
+     * @param address address to map
+     * @param country country worked out once from the request postcode, see {@link LegacyCountry}
+     * @return the legacy address without a premise
+     */
     @Mapping(target = "premise", expression = "java((String) null)")
-    @Mapping(
-            target = "addressLine1",
-            expression =
-                    "java(join(address.getDependentThoroughfare(), address.getThoroughfare()))")
-    @Mapping(
-            target = "addressLine2",
-            expression =
-                    "java(join(address.getDoubleDependentLocality(),"
-                        + " address.getDependentLocality()))")
-    @Mapping(target = "country", expression = "java(toLegacyCountry(address.getCountry()))")
-    LegacyAddress toLegacyAddressWithoutPremise(RoyalMailAddressLookup address);
+    @Mapping(target = "addressLine1", expression = "java(toStreetOrLocality(address))")
+    @Mapping(target = "addressLine2", expression = "java(toAddressLine2(address))")
+    @Mapping(target = "country", source = "country")
+    LegacyAddress toLegacyAddressWithoutPremise(RoyalMailAddressLookup address, String country);
 
     /**
      * Builds the legacy premise using the rule table in {@link LegacyAddressLayout}.
@@ -50,6 +51,14 @@ public interface LegacyAddressMapper {
         return LegacyAddressLayout.addressLine1(address);
     }
 
+    default String toStreetOrLocality(RoyalMailAddressLookup address) {
+        return LegacyAddressLayout.streetOrLocality(address);
+    }
+
+    default String toAddressLine2(RoyalMailAddressLookup address) {
+        return LegacyAddressLayout.addressLine2(address);
+    }
+
     default String join(String... parts) {
         String value =
                 Stream.of(parts)
@@ -59,19 +68,5 @@ public interface LegacyAddressMapper {
                         .collect(Collectors.joining(" "));
 
         return value.isBlank() ? "" : value;
-    }
-
-    default String toLegacyCountry(String country) {
-        if (country == null || country.isBlank()) {
-            return "United Kingdom";
-        }
-
-        return switch (country) {
-            case "England" -> "GB-ENG";
-            case "Scotland" -> "GB-SCT";
-            case "Wales" -> "GB-WLS";
-            case "Northern Ireland" -> "GB-NIR";
-            default -> country;
-        };
     }
 }

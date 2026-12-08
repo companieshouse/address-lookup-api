@@ -16,42 +16,16 @@ import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-
 import com.amazonaws.services.lambda.runtime.Context;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.Mock;
-import org.mockito.MockedConstruction;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.slf4j.LoggerFactory;
-
-import software.amazon.awssdk.services.s3.model.S3Exception;
-
-import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
-import uk.gov.companieshouse.addresslookup.lambda.shared.exception.AbstractLambdaFailureException;
-import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
-import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
-import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
-import uk.gov.companieshouse.addresslookup.lambda.shared.storage.StreamingS3;
-import uk.gov.companieshouse.addresslookup.lambda.shared.testsupport.FakeS3;
-import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
-import uk.gov.companieshouse.logging.StructuredLogger;
-import uk.gov.companieshouse.release.model.Dataset;
-
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -65,6 +39,25 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
+import uk.gov.companieshouse.addresslookup.lambda.shared.exception.AbstractLambdaFailureException;
+import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
+import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
+import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
+import uk.gov.companieshouse.addresslookup.lambda.shared.storage.StreamingS3;
+import uk.gov.companieshouse.addresslookup.lambda.shared.testsupport.FakeS3;
+import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
+import uk.gov.companieshouse.logging.StructuredLogger;
+import uk.gov.companieshouse.release.model.Dataset;
 
 @ExtendWith(MockitoExtension.class)
 final class DownloadServiceTest {
@@ -454,15 +447,14 @@ final class DownloadServiceTest {
         try (var _ =
                 mockConstruction(
                         StreamingS3.class,
-                        (mock, ignore) ->
-                                when(mock.putOverwrite(
-                                                any(InputStream.class),
-                                                anyString(),
-                                                anyString(),
-                                                anyString(),
-                                                anyLong(),
-                                                anyString()))
-                                        .thenThrow(exceptionToThrow))) {
+                        (mock, ignore) -> when(mock.putOverwrite(
+                                any(InputStream.class),
+                                anyString(),
+                                anyString(),
+                                anyString(),
+                                anyLong(),
+                                anyString()))
+                                .thenThrow(exceptionToThrow))) {
             var service = new DownloadService(s3.client(), os, properties());
 
             Class<? extends AbstractLambdaFailureException> expected =
@@ -492,7 +484,7 @@ final class DownloadServiceTest {
                 new ClassAndDescription(
                         StreamingS3.ExistingObjectVerificationException.class,
                         "Description [Error occurred whilst attempting to verify if the ZIP file"
-                            + " has previously been stored in the S3 bucket.]"));
+                                + " has previously been stored in the S3 bucket.]"));
     }
 
     @ParameterizedTest
@@ -517,17 +509,16 @@ final class DownloadServiceTest {
         try (var _ =
                 mockConstruction(
                         StreamingS3.class,
-                        (mock, ignore) ->
-                                when(mock.putOverwrite(
-                                                any(InputStream.class),
-                                                anyString(),
-                                                anyString(),
-                                                anyString(),
-                                                anyLong(),
-                                                anyString()))
-                                        .thenThrow(
-                                                new StreamingS3.ExistingObjectVerificationException(
-                                                        testData.exception())))) {
+                        (mock, ignore) -> when(mock.putOverwrite(
+                                any(InputStream.class),
+                                anyString(),
+                                anyString(),
+                                anyString(),
+                                anyLong(),
+                                anyString()))
+                                .thenThrow(
+                                        new StreamingS3.ExistingObjectVerificationException(
+                                                testData.exception())))) {
             var service = new DownloadService(s3.client(), os, properties());
 
             Exception exception =
@@ -542,8 +533,8 @@ final class DownloadServiceTest {
                             .getMessage()
                             .startsWith(
                                     "Description [Error occurred whilst attempting to verify if the"
-                                        + " ZIP file has previously been stored in the S3"
-                                        + " bucket.]"));
+                                            + " ZIP file has previously been stored in the S3"
+                                            + " bucket.]"));
         }
     }
 
@@ -619,15 +610,14 @@ final class DownloadServiceTest {
         try (var _ =
                 mockConstruction(
                         StreamingS3.class,
-                        (mock, ignore) ->
-                                when(mock.putOverwrite(
-                                                any(InputStream.class),
-                                                anyString(),
-                                                anyString(),
-                                                anyString(),
-                                                anyLong(),
-                                                anyString()))
-                                        .thenThrow(digestFailure))) {
+                        (mock, ignore) -> when(mock.putOverwrite(
+                                any(InputStream.class),
+                                anyString(),
+                                anyString(),
+                                anyString(),
+                                anyLong(),
+                                anyString()))
+                                .thenThrow(digestFailure))) {
             var service = new DownloadService(s3.client(), os, properties());
 
             var failure =
@@ -730,8 +720,7 @@ final class DownloadServiceTest {
 
     private static JsonNode manifestWithMd5(String dataset, String md5) throws Exception {
         ObjectNode manifest =
-                (ObjectNode)
-                        JSON.readTree(fixtureBytes("4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56.json"));
+                (ObjectNode) JSON.readTree(fixtureBytes("4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56.json"));
         ((ObjectNode) manifest.path(dataset).path("zip")).put("md5", md5);
         return manifest;
     }

@@ -1,7 +1,5 @@
 package uk.gov.companieshouse.addresslookup.mapper;
 
-import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
-
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
@@ -9,13 +7,16 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
 
 /**
  * Decides which Royal Mail components make up the legacy premise and address line 1.
  *
  * <p>The legacy postcode lookup service builds these two fields differently depending on which of
  * three components an address has: sub-building name, building name and building number. The street
- * is always part of address line 1. This class holds that behaviour as a table of {@link Rule}s in
+ * is always part of address line 1. When there is no street, the dependent locality is used instead,
+ * as in legacy {@code formatAddressLines}. This class holds that behaviour as a table of {@link
+ * Rule}s in
  * {@link #RULES}, one rule per combination of the three components (2 x 2 x 2 = 8 rules).
  *
  * <p>Example: an address with a sub-building name "FLAT 1", building name "SOVEREIGN HOUSE", number
@@ -35,7 +36,7 @@ final class LegacyAddressLayout {
         BUILDING_NAME(RoyalMailAddressLookup::getBuildingName),
         BUILDING_NUMBER(
                 a -> a.getBuildingNumber() == null ? null : a.getBuildingNumber().toString()),
-        STREET(a -> join(a.getDependentThoroughfare(), a.getThoroughfare()));
+        STREET(LegacyAddressLayout::streetOrLocality);
 
         private final Function<RoyalMailAddressLookup, String> extractor;
 
@@ -129,6 +130,36 @@ final class LegacyAddressLayout {
 
     static String addressLine1(RoyalMailAddressLookup address) {
         return render(address, select(address).addressLine1());
+    }
+
+    /**
+     * Returns the street for address line 1, as legacy {@code formatAddressLines} does.
+     *
+     * <p>Only the thoroughfare is used. The dependent thoroughfare is never used. When the
+     * thoroughfare is blank, the dependent locality is used instead.
+     *
+     * @param address address with the street and locality components
+     * @return the thoroughfare, the dependent locality, or an empty string
+     */
+    static String streetOrLocality(RoyalMailAddressLookup address) {
+        String thoroughfare = join(address.getThoroughfare());
+        return thoroughfare.isEmpty() ? join(address.getDependentLocality()) : thoroughfare;
+    }
+
+    /**
+     * Returns address line 2, as legacy {@code formatAddressLines} does.
+     *
+     * <p>Only the dependent locality is used. The double dependent locality is never used. When the
+     * thoroughfare is blank, the dependent locality has moved to address line 1, so this line is
+     * empty.
+     *
+     * @param address address with the street and locality components
+     * @return the dependent locality, or an empty string
+     */
+    static String addressLine2(RoyalMailAddressLookup address) {
+        return join(address.getThoroughfare()).isEmpty()
+                ? ""
+                : join(address.getDependentLocality());
     }
 
     /**

@@ -5,14 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
 
-import org.junit.jupiter.api.Test;
-import org.mapstruct.factory.Mappers;
-
-import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
-import uk.gov.companieshouse.addresslookup.model.RoyalMailAddressDto;
-
 import java.math.BigDecimal;
 import java.util.Arrays;
+import org.junit.jupiter.api.Test;
+import org.mapstruct.factory.Mappers;
+import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
+import uk.gov.companieshouse.addresslookup.model.RoyalMailAddressDto;
 
 class RoyalMailAddressMapperTest {
 
@@ -65,10 +63,9 @@ class RoyalMailAddressMapperTest {
                 () -> assertEquals("royal-mail", address.getAddressSource()),
                 () -> assertEquals("England", address.getCountry()),
                 () -> assertEquals(expected, mapper.toDto(address)),
-                () ->
-                        assertEquals(
-                                Arrays.asList(expected, null),
-                                mapper.toDtos(Arrays.asList(address, null))),
+                () -> assertEquals(
+                        Arrays.asList(expected, null),
+                        mapper.toDtos(Arrays.asList(address, null))),
                 () -> assertNull(mapper.toDto(null)),
                 () -> assertNull(mapper.toDtos(null)));
     }

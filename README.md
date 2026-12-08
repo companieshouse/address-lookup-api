@@ -10,16 +10,20 @@ modules handle downloading, validating and loading that data into the
 database. Postcode requests query PostgreSQL directly; they do not call OS
 live or use PostgreSQL as a fallback cache.
 
-The API exposes three lookup endpoints under `/address-lookup-api`:
+The API exposes three lookup endpoints:
 
-- `GET /addresses?postcode=...`: structured address records, including
+- `GET /address-lookup-api/addresses?postcode=...`: structured address records, including
   identifiers and coordinates, with the requested postcode and result count.
   Returns HTTP 404 for an empty postcode or one containing spaces or special
   characters, and HTTP 400 for other malformed postcodes.
-- `GET /multiple-addresses?postcode=...`: a list of legacy addresses with
+- `GET /multiple-addresses/{postcode}`: a list of legacy addresses with
   premise, address lines, post town and country.
-- `GET /postcode?postcode=...`: one legacy address without premise, or HTTP
+- `GET /postcode/{postcode}`: one legacy address without premise, or HTTP
   404 when no address is found.
+
+The two legacy endpoints use the same paths as the legacy postcode lookup
+service, with no `/address-lookup-api` prefix, so that callers can switch to
+this API without changes.
 
 Local development uses the repository's PostGIS container. Royal Mail seed
 data is downloaded from the OS API (`OS_API_KEY` required) by
@@ -94,7 +98,7 @@ no change reloads nothing; a missing CSV is skipped and logged. The seed classes
 `address-lookup-api/src/local/java` and are compiled as test sources, so the
 production jar and image contain no seed code, local SQL or CSV. Only
 `-Plocal-seed` (used by `scripts/local-services.sh`) builds them into a local
-jar and gives `postgresql` and `structured-logging` compile scope. A full load is about 33 million rows and takes
+jar and gives `postgresql` compile scope. A full load is about 33 million rows and takes
 about 12 minutes. It needs `OS_API_KEY` (environment or `../.env`) and the
 script checks free disk space first (override with `MIN_FREE_KB`); allow at
 least 60 GB, including the Docker volume for staging table, tables and indexes.
@@ -187,7 +191,8 @@ curl "http://localhost:8080/address-lookup-api/addresses?postcode=WF27QD"
 Look up addresses in the legacy response format:
 
 ```bash
-curl "http://localhost:8080/address-lookup-api/multiple-addresses?postcode=WF27QD"
+curl "http://localhost:8080/multiple-addresses/WF27QD"
+curl "http://localhost:8080/postcode/WF27QD"
 ```
 
 The local PostGIS database is exposed on port `5433` to avoid clashing with any
@@ -261,6 +266,8 @@ handlers that use them; they are not API startup requirements.
 | `CONTROL_BUCKET` | Unscanned storage for acquisition cursors and operational control state. | Unset; configure for handlers using control storage. |
 | `LANDING_BUCKET` | GuardDuty-scanned storage for manifests and downloaded or extracted data. | Unset; configure for handlers using landing storage. |
 | `EVENT_BUS` | EventBridge bus for acquisition commands. | No default; required when publishing commands. |
+| `UPLOAD_PART_SIZE_MB` | Extraction multipart part size, 8-256. Pooled buffers use part size x `UPLOAD_PARALLELISM` x 2 and must fit in half the heap. | `32` |
+| `UPLOAD_PARALLELISM` | Extraction concurrent part uploads, 1-16. | `8` |
 | `MAX_ZIP_BYTES` | Maximum ZIP size in bytes. | `21474836480` (20 GiB) |
 | `MAX_EXTRACTED_BYTES` | Maximum extracted size in bytes. | `1073741824` (1 GiB) |
 | `ACQUISITION_SWEEP_LIMIT` | Acquisition reconciliation sweep limit. | `20` |
@@ -289,6 +296,13 @@ without member checkpoints are verified through the idempotent upload path befor
 Existing in-progress FULL versions with ancillary member checkpoints
 must finish under the old policy before switching to this one; completed outputs are
 not removed automatically.
+
+Extraction invocations fail with `TransientExtractionException` when a re-invocation can
+succeed (S3 5xx or 429 responses, AWS SDK client errors, other I/O errors) and
+`PermanentExtractionException` otherwise, including invalid ZIPs, CSV header mismatches
+and missing primary CSVs.
+This repository does not define the Step Function that invokes extraction, so nothing
+here acts on the split yet; its retry policy must be agreed against these names.
 
 ### Import and release settings
 

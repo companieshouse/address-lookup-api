@@ -23,10 +23,10 @@ public class TestUtils {
     public static String readFileFromClasspath(String path) throws IOException {
         return new String(
                 (new BufferedInputStream(
-                                Objects.requireNonNull(
-                                        TestUtils.class
-                                                .getClassLoader()
-                                                .getResourceAsStream(path))))
+                        Objects.requireNonNull(
+                                TestUtils.class
+                                        .getClassLoader()
+                                        .getResourceAsStream(path))))
                         .readAllBytes());
     }
 }

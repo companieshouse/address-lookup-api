@@ -7,13 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -36,6 +29,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
 
 /**
  * Runs the real {@code database/migrations} (zipped as the gather-snapshot job zips them) and small
@@ -45,11 +44,10 @@ import java.util.zip.ZipOutputStream;
 class MigrationServiceIT {
 
     @Container
-    @SuppressWarnings("resource")
-    private static final PostgreSQLContainer POSTGRES =
+    @SuppressWarnings("resource") private static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(
-                            DockerImageName.parse("postgis/postgis:18-3.6")
-                                    .asCompatibleSubstituteFor("postgres"))
+                    DockerImageName.parse("postgis/postgis:18-3.6")
+                            .asCompatibleSubstituteFor("postgres"))
                     .withCreateContainerCmdModifier(command -> command.withPlatform("linux/amd64"));
 
     private static final AtomicInteger DATABASES = new AtomicInteger();
@@ -63,7 +61,8 @@ class MigrationServiceIT {
                     "V2026.004__create_staging_manifest_and_import_ledger.sql",
                     "V2026.005__create_release_functions_and_active_indexes.sql",
                     "V2026.006__create_upload_lambda_role.sql",
-                    "V2026.007__create_address_lookup_view.sql");
+                    "V2026.007__create_address_lookup_view.sql",
+                    "V2026.008__create_full_load_procedures.sql");
 
     private String database;
 
@@ -94,7 +93,7 @@ class MigrationServiceIT {
         var first = run(snapshot, Command.MIGRATE);
         assertEquals("SUCCESS", first.get("status"));
         assertEquals(BASELINE, first.get("applied"));
-        assertEquals("2026.007", first.get("schemaVersion"));
+        assertEquals("2026.008", first.get("schemaVersion"));
         assertTrue(viewExists("address_lookup", "address_lookup"));
         assertEquals(
                 0,
@@ -106,7 +105,7 @@ class MigrationServiceIT {
         var validate = run(snapshot, Command.VALIDATE);
         assertEquals(true, validate.get("valid"));
         assertEquals(List.of(), validate.get("pending"));
-        assertEquals("2026.007", validate.get("schemaVersion"));
+        assertEquals("2026.008", validate.get("schemaVersion"));
     }
 
     @Test
@@ -172,7 +171,7 @@ class MigrationServiceIT {
                         Map.of(
                                 "V1__half.sql",
                                 "CREATE TABLE half_table (id int);\n"
-                                    + "SELECT * FROM does_not_exist;"));
+                                        + "SELECT * FROM does_not_exist;"));
 
         var e = assertThrows(MigrationException.class, () -> run(snapshot, Command.MIGRATE));
 
@@ -186,11 +185,11 @@ class MigrationServiceIT {
                 fixture(
                         Map.of(
                                 "V1__table.sql",
-                                        "CREATE TABLE indexed_table (id int, postcode text);",
+                                "CREATE TABLE indexed_table (id int, postcode text);",
                                 "V2__index.sql",
-                                        "CREATE INDEX CONCURRENTLY IF NOT EXISTS"
-                                            + " indexed_table_postcode_idx ON public.indexed_table"
-                                            + " (postcode);"));
+                                "CREATE INDEX CONCURRENTLY IF NOT EXISTS"
+                                        + " indexed_table_postcode_idx ON public.indexed_table"
+                                        + " (postcode);"));
 
         var result = run(snapshot, Command.MIGRATE);
 
@@ -199,7 +198,7 @@ class MigrationServiceIT {
                 1,
                 count(
                         "SELECT count(*) FROM pg_indexes WHERE indexname ="
-                            + " 'indexed_table_postcode_idx'"));
+                                + " 'indexed_table_postcode_idx'"));
     }
 
     @Test
@@ -210,7 +209,7 @@ class MigrationServiceIT {
                         Map.of(
                                 "V1__table.sql", "CREATE TABLE busy_table (id int);",
                                 "V2__alter.sql",
-                                        "ALTER TABLE public.busy_table ADD COLUMN extra int;"));
+                                "ALTER TABLE public.busy_table ADD COLUMN extra int;"));
 
         try (Connection reader = connect(database)) {
             reader.setAutoCommit(false);
@@ -243,7 +242,7 @@ class MigrationServiceIT {
                         Map.of(
                                 "V1__table.sql", "CREATE TABLE shared_table (id int);",
                                 "V2__alter.sql",
-                                        "ALTER TABLE public.shared_table ADD COLUMN extra int;"));
+                                "ALTER TABLE public.shared_table ADD COLUMN extra int;"));
 
         try (Connection reader = connect(database);
                 var readerStatement = reader.createStatement();
@@ -254,13 +253,13 @@ class MigrationServiceIT {
             Future<Map<String, Object>> firstRun = runners.submit(() -> run(next, Command.MIGRATE));
             awaitCountAbove(
                     "SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database WHERE"
-                        + " d.datname = current_database() AND l.locktype = 'relation' AND NOT"
-                        + " l.granted",
+                            + " d.datname = current_database() AND l.locktype = 'relation' AND NOT"
+                            + " l.granted",
                     0);
 
             String advisoryLockAttempts =
                     "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND"
-                        + " pid <> pg_backend_pid() AND query LIKE '%pg_try_advisory_lock%'";
+                            + " pid <> pg_backend_pid() AND query LIKE '%pg_try_advisory_lock%'";
             int advisoryLockAttemptsBeforeSecondRun = count(advisoryLockAttempts);
             Future<Map<String, Object>> secondRun =
                     runners.submit(() -> run(next, Command.MIGRATE));
@@ -282,7 +281,7 @@ class MigrationServiceIT {
                 1,
                 count(
                         "SELECT count(*) FROM flyway_schema_history WHERE version = '2' AND"
-                            + " success"));
+                                + " success"));
     }
 
     @Test
@@ -383,9 +382,8 @@ class MigrationServiceIT {
                 new MigrationService(
                         config("10s", false),
                         (bucket, key, version) -> new ByteArrayInputStream(snapshot),
-                        name ->
-                                new DatabaseCredentials(
-                                        "jdbc:postgresql://127.0.0.1:1/none", "u", "p"),
+                        name -> new DatabaseCredentials(
+                                "jdbc:postgresql://127.0.0.1:1/none", "u", "p"),
                         ConnectionFactory.jdbc(),
                         new FlywayRunner());
 
@@ -445,8 +443,7 @@ class MigrationServiceIT {
                 Path.of(System.getProperty("database.dir", "../../database")).resolve("migrations");
         var files = new TreeMap<String, String>();
         try (var paths = Files.list(migrations)) {
-            for (Path file :
-                    paths.filter(path -> path.getFileName().toString().endsWith(".sql")).toList())
+            for (Path file : paths.filter(path -> path.getFileName().toString().endsWith(".sql")).toList())
                 files.put(file.getFileName().toString(), Files.readString(file));
         }
         return fixture(files);
@@ -481,7 +478,8 @@ class MigrationServiceIT {
     private boolean exists(String sql, String... args) throws SQLException {
         try (var c = connect(database);
                 var s = c.prepareStatement(sql)) {
-            for (int i = 0; i < args.length; i++) s.setString(i + 1, args[i]);
+            for (int i = 0; i < args.length; i++)
+                s.setString(i + 1, args[i]);
             try (var rows = s.executeQuery()) {
                 return rows.next();
             }
@@ -504,7 +502,8 @@ class MigrationServiceIT {
             for (int attempt = 0; attempt < 600; attempt++) {
                 try (var rows = statement.executeQuery(countSql)) {
                     rows.next();
-                    if (rows.getInt(1) > baseline) return;
+                    if (rows.getInt(1) > baseline)
+                        return;
                 }
                 statement.execute("SELECT pg_sleep(0.05)");
             }
@@ -519,7 +518,7 @@ class MigrationServiceIT {
     private boolean tableExists(String schema, String table) throws SQLException {
         return exists(
                 "SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = ?"
-                    + " AND table_type = 'BASE TABLE'",
+                        + " AND table_type = 'BASE TABLE'",
                 schema,
                 table);
     }

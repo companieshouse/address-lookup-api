@@ -11,16 +11,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.postgresql.PGConnection;
-import org.postgresql.copy.CopyManager;
-import org.springframework.jdbc.UncategorizedSQLException;
-import org.springframework.jdbc.core.JdbcTemplate;
-
-import uk.gov.companieshouse.release.model.Dataset;
-import uk.gov.companieshouse.release.model.SupplyType;
-
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
@@ -34,8 +24,15 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-
 import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.postgresql.PGConnection;
+import org.postgresql.copy.CopyManager;
+import org.springframework.jdbc.UncategorizedSQLException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import uk.gov.companieshouse.release.model.Dataset;
+import uk.gov.companieshouse.release.model.SupplyType;
 
 final class AuroraOperationsTest {
     private static final Dataset DATASET = Dataset.ADD_GB_ROYALMAILADDRESS;
@@ -53,10 +50,9 @@ final class AuroraOperationsTest {
         var dataSource =
                 proxy(
                         DataSource.class,
-                        (method, args) ->
-                                "getConnection".equals(method)
-                                        ? proxy(Connection.class, this::connection)
-                                        : null);
+                        (method, args) -> "getConnection".equals(method)
+                                ? proxy(Connection.class, this::connection)
+                                : null);
         operations = new AuroraOperations(new JdbcTemplate(dataSource));
     }
 
@@ -81,32 +77,32 @@ final class AuroraOperationsTest {
                         statements.add(sql);
                         return 1;
                     }
-                    if (!"executeQuery".equals(method)) return null;
+                    if (!"executeQuery".equals(method))
+                        return null;
                     statements.add(sql);
                     return singleRow(sql.contains("count(*)") ? rowCount : "ok");
                 });
     }
 
     private ResultSet singleRow(Object value) {
-        var remaining = new boolean[] {true};
+        var remaining = new boolean[]{true};
         var metaData =
                 proxy(
                         ResultSetMetaData.class,
                         (method, args) -> "getColumnCount".equals(method) ? 1 : null);
         return proxy(
                 ResultSet.class,
-                (method, args) ->
-                        switch (method) {
-                            case "next" -> {
-                                boolean has = remaining[0];
-                                remaining[0] = false;
-                                yield has;
-                            }
-                            case "getMetaData" -> metaData;
-                            case "getLong" -> ((Number) value).longValue();
-                            case "getObject", "getString" -> value;
-                            default -> null;
-                        });
+                (method, args) -> switch (method) {
+                    case "next" -> {
+                        boolean has = remaining[0];
+                        remaining[0] = false;
+                        yield has;
+                    }
+                    case "getMetaData" -> metaData;
+                    case "getLong" -> ((Number) value).longValue();
+                    case "getObject", "getString" -> value;
+                    default -> null;
+                });
     }
 
     private interface Handler {
@@ -115,20 +111,19 @@ final class AuroraOperationsTest {
 
     @SuppressWarnings("unchecked")
     private static <T> T proxy(Class<T> type, Handler handler) {
-        return (T)
-                Proxy.newProxyInstance(
-                        type.getClassLoader(),
-                        new Class<?>[] {type},
-                        (proxy, method, args) -> {
-                            var result =
-                                    handler.handle(
-                                            method.getName(), args == null ? new Object[0] : args);
-                            if (result != null || !method.getReturnType().isPrimitive())
-                                return result;
-                            return method.getReturnType() == boolean.class
-                                    ? Boolean.FALSE
-                                    : (Object) 0;
-                        });
+        return (T) Proxy.newProxyInstance(
+                type.getClassLoader(),
+                new Class<?>[]{type},
+                (proxy, method, args) -> {
+                    var result =
+                            handler.handle(
+                                    method.getName(), args == null ? new Object[0] : args);
+                    if (result != null || !method.getReturnType().isPrimitive())
+                        return result;
+                    return method.getReturnType() == boolean.class
+                            ? Boolean.FALSE
+                            : (Object) 0;
+                });
     }
 
     @Test

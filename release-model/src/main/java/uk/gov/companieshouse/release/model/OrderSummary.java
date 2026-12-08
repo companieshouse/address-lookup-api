@@ -12,7 +12,8 @@ public record OrderSummary(
         @JsonFormat(pattern = "yyyy-MM-dd") LocalDate validToDate,
         long recordCount) {
     private static void require(boolean ok, String message) {
-        if (!ok) throw new IllegalArgumentException(message);
+        if (!ok)
+            throw new IllegalArgumentException(message);
     }
 
     public static int srid(DatasetCatalog.Table t) {
@@ -29,8 +30,10 @@ public record OrderSummary(
                 t.name().replace('_', '-').equals(featureName),
                 "Wrong featureName: " + featureName);
         require(t.version().equals(schemaVersion), "Unsupported schemaVersion");
-        if (type == SupplyType.COU) require(validFromDate.equals(previous), "COU continuity gap");
-        if (validFromDate != null) require(!validFromDate.isAfter(target), "Invalid validFromDate");
+        if (type == SupplyType.COU)
+            require(validFromDate.equals(previous), "COU continuity gap");
+        if (validFromDate != null)
+            require(!validFromDate.isAfter(target), "Invalid validFromDate");
         require(
                 validToDate.equals(target) && (previous == null || target.isAfter(previous)),
                 "Invalid COU target");

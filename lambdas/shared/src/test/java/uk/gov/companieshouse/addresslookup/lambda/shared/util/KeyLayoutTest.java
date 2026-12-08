@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
-
 import uk.gov.companieshouse.release.model.Dataset;
 
 class KeyLayoutTest {
@@ -68,8 +67,7 @@ class KeyLayoutTest {
                 assertFalse(
                         KeyLayout.parseLandingObject(KeyLayout.downloadZipKey(version, dataset))
                                 .isMainCsv());
-                for (String entry :
-                        new String[] {dataset.datasetName() + "_altadd.csv", "sub-table_01.csv"}) {
+                for (String entry : new String[]{dataset.datasetName() + "_altadd.csv", "sub-table_01.csv"}) {
                     String key = KeyLayout.extractedCsvKey(version, dataset, entry);
                     assertEquals(
                             KeyLayout.versionPrefix(version)
@@ -100,25 +98,25 @@ class KeyLayoutTest {
     @NullSource
     @ValueSource(
             strings = {
-                "",
-                "landing/initial_full/package.id/150450/manifest/data_package_manifest.json",
-                "landing/initial_full/24833/version.id/manifest/data_package_manifest.json",
-                "landing/initial_full//150450/manifest/data_package_manifest.json",
-                "landing/initial_full/24833//manifest/data_package_manifest.json",
-                "landing/initial_full/../150450/manifest/data_package_manifest.json",
-                "landing/initial_full/24833/../manifest/data_package_manifest.json",
-                "landing/initial_full/24833/150450/downloads/unknown.zip",
-                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/../data.csv",
-                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/a..csv",
-                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data.txt",
-                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/.csv",
-                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data file.csv",
-                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data\\file.csv",
-                "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data.csv/extra",
-                "landing/daily_cou/24833/150450/downloads/add_gb_royalmailaddress.csv",
-                "initial_full/24833/150450/manifest/data_package_manifest.json",
-                "control/initial_full/24833/150450/manifest/data_package_manifest.json",
-                "other/24833/150450/manifest/data_package_manifest.json"
+                    "",
+                    "landing/initial_full/package.id/150450/manifest/data_package_manifest.json",
+                    "landing/initial_full/24833/version.id/manifest/data_package_manifest.json",
+                    "landing/initial_full//150450/manifest/data_package_manifest.json",
+                    "landing/initial_full/24833//manifest/data_package_manifest.json",
+                    "landing/initial_full/../150450/manifest/data_package_manifest.json",
+                    "landing/initial_full/24833/../manifest/data_package_manifest.json",
+                    "landing/initial_full/24833/150450/downloads/unknown.zip",
+                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/../data.csv",
+                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/a..csv",
+                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data.txt",
+                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/.csv",
+                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data file.csv",
+                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data\\file.csv",
+                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data.csv/extra",
+                    "landing/daily_cou/24833/150450/downloads/add_gb_royalmailaddress.csv",
+                    "initial_full/24833/150450/manifest/data_package_manifest.json",
+                    "control/initial_full/24833/150450/manifest/data_package_manifest.json",
+                    "other/24833/150450/manifest/data_package_manifest.json"
             })
     void rejectsInvalidLandingKeys(String key) {
         assertThrows(IllegalArgumentException.class, () -> KeyLayout.parseLandingObject(key));
@@ -129,15 +127,13 @@ class KeyLayoutTest {
     void rejectsInvalidComponentsWhenBuildingKeys() {
         assertThrows(
                 IllegalArgumentException.class,
-                () ->
-                        new KeyLayout.PackageVersion(
-                                KeyLayout.Feed.INITIAL_FULL, "../24833", "150450"));
+                () -> new KeyLayout.PackageVersion(
+                        KeyLayout.Feed.INITIAL_FULL, "../24833", "150450"));
         var version = new KeyLayout.PackageVersion(KeyLayout.Feed.INITIAL_FULL, "24833", "150450");
         assertThrows(
                 IllegalArgumentException.class,
-                () ->
-                        KeyLayout.extractedCsvKey(
-                                version, Dataset.ADD_GB_ROYALMAILADDRESS, "../data.csv"));
+                () -> KeyLayout.extractedCsvKey(
+                        version, Dataset.ADD_GB_ROYALMAILADDRESS, "../data.csv"));
     }
 
     @Test
@@ -172,12 +168,12 @@ class KeyLayoutTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "acquisitions/2026-10-15/12345678-1234-1234-1234-123456789abc.json",
-                "manifests/2026-10-15/12345678-1234-1234-1234-123456789abc.json",
-                "Scanned/12345678-1234-1234-1234-123456789abc/add_gb_royalmailaddress.zip",
-                "zips/20780-131061/add_gb_royalmailaddress.zip",
-                "csv/20780-131061/add_gb_royalmailaddress.csv",
-                "quarantine/csv/12345678-1234-1234-1234-123456789abc/add_gb_royalmailaddress/12345678-1234-1234-1234-123456789abc.csv"
+                    "acquisitions/2026-10-15/12345678-1234-1234-1234-123456789abc.json",
+                    "manifests/2026-10-15/12345678-1234-1234-1234-123456789abc.json",
+                    "Scanned/12345678-1234-1234-1234-123456789abc/add_gb_royalmailaddress.zip",
+                    "zips/20780-131061/add_gb_royalmailaddress.zip",
+                    "csv/20780-131061/add_gb_royalmailaddress.csv",
+                    "quarantine/csv/12345678-1234-1234-1234-123456789abc/add_gb_royalmailaddress/12345678-1234-1234-1234-123456789abc.csv"
             })
     void rejectsRetiredKeyLayouts(String key) {
         assertThrows(IllegalArgumentException.class, () -> KeyLayout.parseObjectKey(key));

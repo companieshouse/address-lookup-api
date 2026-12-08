@@ -12,8 +12,7 @@ import java.time.LocalDate;
 public class Watermark {
     @Id private boolean singleton = true;
 
-    @Column(name = "valid_from")
-    private LocalDate date;
+    @Column(name = "valid_from") private LocalDate date;
 
     protected Watermark() {}
 

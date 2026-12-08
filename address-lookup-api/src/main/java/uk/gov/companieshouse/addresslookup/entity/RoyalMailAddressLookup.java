@@ -4,10 +4,8 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-
-import org.hibernate.annotations.Immutable;
-
 import java.math.BigDecimal;
+import org.hibernate.annotations.Immutable;
 
 @Entity
 @Immutable
@@ -16,44 +14,33 @@ public class RoyalMailAddressLookup {
 
     @Id private String id;
 
-    @Column(name = "address_source")
-    private String addressSource;
+    @Column(name = "address_source") private String addressSource;
 
     private Integer udprn;
 
-    @Column(name = "organisationname")
-    private String organisationName;
+    @Column(name = "organisationname") private String organisationName;
 
-    @Column(name = "departmentname")
-    private String departmentName;
+    @Column(name = "departmentname") private String departmentName;
 
-    @Column(name = "subbuildingname")
-    private String subBuildingName;
+    @Column(name = "subbuildingname") private String subBuildingName;
 
-    @Column(name = "buildingname")
-    private String buildingName;
+    @Column(name = "buildingname") private String buildingName;
 
-    @Column(name = "buildingnumber")
-    private Integer buildingNumber;
+    @Column(name = "buildingnumber") private Integer buildingNumber;
 
-    @Column(name = "dependentthoroughfare")
-    private String dependentThoroughfare;
+    @Column(name = "dependentthoroughfare") private String dependentThoroughfare;
 
     private String thoroughfare;
 
-    @Column(name = "doubledependentlocality")
-    private String doubleDependentLocality;
+    @Column(name = "doubledependentlocality") private String doubleDependentLocality;
 
-    @Column(name = "dependentlocality")
-    private String dependentLocality;
+    @Column(name = "dependentlocality") private String dependentLocality;
 
-    @Column(name = "posttown")
-    private String postTown;
+    @Column(name = "posttown") private String postTown;
 
     private String postcode;
 
-    @Column(name = "deliverypointsuffix")
-    private String deliveryPointSuffix;
+    @Column(name = "deliverypointsuffix") private String deliveryPointSuffix;
 
     private Long uprn;
 

@@ -3,12 +3,6 @@ package uk.gov.companieshouse.addresslookup.dbbootstrap;
 import com.amazonaws.services.lambda.runtime.Context;
 import com.amazonaws.services.lambda.runtime.RequestHandler;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
-import software.amazon.awssdk.services.ssm.SsmClient;
-
-import uk.gov.companieshouse.logging.Logger;
-import uk.gov.companieshouse.logging.LoggerFactory;
-
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -16,6 +10,9 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.function.Function;
+import software.amazon.awssdk.services.ssm.SsmClient;
+import uk.gov.companieshouse.logging.Logger;
+import uk.gov.companieshouse.logging.LoggerFactory;
 
 /**
  * Prepares the address lookup database for Flyway (ALS-90). Invoked only by Terraform
@@ -85,7 +82,12 @@ public final class Handler implements RequestHandler<Map<String, Object>, Map<St
                     DatabaseBootstrap.bootstrap(connection, master.username(), owner);
                 }
                 BootstrapVerifier.Report report =
-                        verifier().verify(connection, master, owner.username());
+                        verifier()
+                                .verify(
+                                        connection,
+                                        master,
+                                        owner.username(),
+                                        () -> connector.connect(owner));
                 Map<String, Object> result =
                         JSON.convertValue(
                                 report,
@@ -128,7 +130,7 @@ public final class Handler implements RequestHandler<Map<String, Object>, Map<St
                 "org.postgresql.ssl.LibPQFactory".equals(sslFactory)
                         || "org.postgresql.ssl.DefaultJavaSSLFactory".equals(sslFactory),
                 "Master JDBC connection requires a standard SSL factory");
-        for (String option : new String[] {"sslfactoryarg", "sslhostnameverifier"}) {
+        for (String option : new String[]{"sslfactoryarg", "sslhostnameverifier"}) {
             DatabaseCredentials.require(
                     !urlProperties.containsKey(option),
                     "Master JDBC connection must not override " + option);

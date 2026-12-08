@@ -109,7 +109,7 @@ public final class SnapshotZipExtractor {
         long totalExpandedByteCount = 0;
         try (ZipFile zipArchive = new ZipFile(tempZipFilePath.toFile())) {
             validateEntryCount(zipArchive, maxZipFileEntries);
-            for (var zipEntries = zipArchive.entries(); zipEntries.hasMoreElements(); ) {
+            for (var zipEntries = zipArchive.entries(); zipEntries.hasMoreElements();) {
                 ZipEntry zipEntry = zipEntries.nextElement();
 
                 Path targetPath = validateTargetPath(extractedRootDir, zipEntry.getName());

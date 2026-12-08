@@ -7,25 +7,21 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
+import java.util.Map;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import software.amazon.awssdk.services.eventbridge.EventBridgeClient;
 import software.amazon.awssdk.services.eventbridge.model.EventBridgeException;
 import software.amazon.awssdk.services.eventbridge.model.PutEventsRequest;
 import software.amazon.awssdk.services.eventbridge.model.PutEventsResponse;
-
-import java.util.Map;
-import java.util.function.Consumer;
 
 @ExtendWith(MockitoExtension.class)
 final class CommandsTest {
@@ -50,9 +46,9 @@ final class CommandsTest {
                             assertEquals("test-bus", entry.eventBusName());
                             assertEquals("os.acquisition", entry.source());
                             assertEquals("DOWNLOAD", entry.detailType());
-                                assertEquals(
-                                        Map.of("planKey", "plan.json", "dataset", "dataset"),
-                                        JSON.readValue(entry.detail(), Map.class));
+                            assertEquals(
+                                    Map.of("planKey", "plan.json", "dataset", "dataset"),
+                                    JSON.readValue(entry.detail(), Map.class));
 
                             return PutEventsResponse.builder().failedEntryCount(0).build();
                         });

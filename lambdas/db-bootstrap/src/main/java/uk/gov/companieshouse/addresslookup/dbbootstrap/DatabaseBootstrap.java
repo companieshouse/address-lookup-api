@@ -1,7 +1,5 @@
 package uk.gov.companieshouse.addresslookup.dbbootstrap;
 
-import org.postgresql.PGConnection;
-
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -9,6 +7,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Arrays;
 import java.util.List;
+import org.postgresql.PGConnection;
 
 /**
  * Prepares the database before the first Flyway run, connected as the master user. Idempotent:

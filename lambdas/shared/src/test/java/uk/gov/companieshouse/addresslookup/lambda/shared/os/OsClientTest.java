@@ -4,10 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
-
-import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.Authenticator;
@@ -27,10 +24,10 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
-
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
+import org.junit.jupiter.api.Test;
 
 final class OsClientTest {
     @Test
@@ -160,12 +157,11 @@ final class OsClientTest {
 
         RedirectingHttpClient() {
             this(
-                    request ->
-                            "api.os.uk".equals(request.uri().getHost())
-                                    ? redirect(
-                                            307,
-                                            "https://os-downloads.example/signed/add_isl_royalmailaddress.zip?token=redacted")
-                                    : new Reply(200, Map.of(), "zip-bytes".getBytes()));
+                    request -> "api.os.uk".equals(request.uri().getHost())
+                            ? redirect(
+                                    307,
+                                    "https://os-downloads.example/signed/add_isl_royalmailaddress.zip?token=redacted")
+                            : new Reply(200, Map.of(), "zip-bytes".getBytes()));
         }
 
         RedirectingHttpClient(Function<HttpRequest, Reply> script) {
@@ -274,7 +270,8 @@ final class OsClientTest {
     }
 
     private record ResponseInfo(int statusCode, HttpHeaders headers)
-            implements HttpResponse.ResponseInfo {
+            implements
+                HttpResponse.ResponseInfo {
         @Override
         public HttpClient.Version version() {
             return HttpClient.Version.HTTP_1_1;
@@ -282,7 +279,8 @@ final class OsClientTest {
     }
 
     private record BasicResponse<T>(int statusCode, HttpHeaders headers, T body)
-            implements HttpResponse<T> {
+            implements
+                HttpResponse<T> {
         @Override
         public HttpRequest request() {
             return null;

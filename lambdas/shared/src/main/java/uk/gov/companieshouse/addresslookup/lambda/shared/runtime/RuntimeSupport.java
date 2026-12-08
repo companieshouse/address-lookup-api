@@ -2,9 +2,6 @@ package uk.gov.companieshouse.addresslookup.lambda.shared.runtime;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
-import uk.gov.companieshouse.release.model.ReleaseJson;
-
 import java.io.IOException;
 import java.net.URI;
 import java.security.MessageDigest;
@@ -13,6 +10,7 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
+import uk.gov.companieshouse.release.model.ReleaseJson;
 
 public final class RuntimeSupport {
     public static final ObjectMapper JSON = ReleaseJson.MAPPER;
@@ -22,12 +20,14 @@ public final class RuntimeSupport {
     private RuntimeSupport() {}
 
     public static void check(boolean value, String message) {
-        if (!value) throw new IllegalArgumentException(message);
+        if (!value)
+            throw new IllegalArgumentException(message);
     }
 
     public static <E extends Exception> void check(boolean value, Supplier<E> exceptionSupplier)
             throws E {
-        if (!value) throw exceptionSupplier.get();
+        if (!value)
+            throw exceptionSupplier.get();
     }
 
     public static String sha(byte[] bytes) {
@@ -44,9 +44,11 @@ public final class RuntimeSupport {
 
     public static JsonNode detail(Map<String, Object> e) {
         JsonNode n = JSON.valueToTree(e);
-        if (!n.has(DETAIL_FIELD)) return n;
+        if (!n.has(DETAIL_FIELD))
+            return n;
         JsonNode detail = n.get(DETAIL_FIELD);
-        if (!detail.isTextual()) return detail;
+        if (!detail.isTextual())
+            return detail;
         try {
             return JSON.readTree(detail.asText());
         } catch (IOException ex) {

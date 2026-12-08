@@ -9,14 +9,12 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import static uk.gov.companieshouse.addresslookup.dbbootstrap.FakeDatabase.row;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
-
-import java.util.List;
 
 class DatabaseBootstrapTest {
 
@@ -36,7 +34,7 @@ class DatabaseBootstrapTest {
                         "CREATE ROLE \"address_lookup_owner\" LOGIN",
                         "CREATE ROLE \"als_upload\" NOLOGIN",
                         "GRANT CONNECT, CREATE ON DATABASE \"addressdb\" TO"
-                            + " \"address_lookup_owner\"",
+                                + " \"address_lookup_owner\"",
                         "GRANT USAGE, CREATE ON SCHEMA public TO \"address_lookup_owner\""),
                 db.executed);
         verify(db.pgConnection)
@@ -57,10 +55,10 @@ class DatabaseBootstrapTest {
                         "CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE",
                         "GRANT USAGE ON SCHEMA aws_commons TO \"address_lookup_owner\"",
                         "GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA aws_commons TO"
-                            + " \"address_lookup_owner\"",
+                                + " \"address_lookup_owner\"",
                         "GRANT USAGE ON SCHEMA aws_s3 TO \"address_lookup_owner\"",
                         "GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA aws_s3 TO"
-                            + " \"address_lookup_owner\""),
+                                + " \"address_lookup_owner\""),
                 db.executed.subList(5, db.executed.size()));
     }
 

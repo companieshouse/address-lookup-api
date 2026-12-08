@@ -7,11 +7,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import software.amazon.awssdk.services.eventbridge.EventBridgeClient;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
@@ -19,9 +20,6 @@ import software.amazon.awssdk.services.secretsmanager.model.GetSecretValueRespon
 import software.amazon.awssdk.services.ssm.SsmClient;
 import software.amazon.awssdk.services.ssm.model.GetParameterResponse;
 import software.amazon.awssdk.services.ssm.model.Parameter;
-
-import java.time.Duration;
-import java.util.function.Consumer;
 
 @ExtendWith(MockitoExtension.class)
 final class AcquisitionConfigurationTest {
@@ -85,19 +83,19 @@ final class AcquisitionConfigurationTest {
         assertEquals("Missing EVENT_BUS", failure.getMessage());
     }
 
-  private static AcquisitionProperties properties(String osApiKeyParameter, String eventBus) {
-    return new AcquisitionProperties(
-        "control-bucket",
-        "landing-bucket",
-        eventBus,
-        osApiKeyParameter,
-        "{}",
-        1024L,
-        null,
-        null,
-        1024L,
-        20,
-        Duration.ofSeconds(20),
-        Duration.ofSeconds(840));
-  }
+    private static AcquisitionProperties properties(String osApiKeyParameter, String eventBus) {
+        return new AcquisitionProperties(
+                "control-bucket",
+                "landing-bucket",
+                eventBus,
+                osApiKeyParameter,
+                "{}",
+                1024L,
+                null,
+                null,
+                1024L,
+                20,
+                Duration.ofSeconds(20),
+                Duration.ofSeconds(840));
+    }
 }

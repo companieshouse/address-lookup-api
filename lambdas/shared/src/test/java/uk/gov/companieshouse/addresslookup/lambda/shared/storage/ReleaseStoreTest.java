@@ -10,17 +10,18 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
-
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.AbortableInputStream;
@@ -33,13 +34,7 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
-
 import uk.gov.companieshouse.addresslookup.lambda.shared.testsupport.FakeS3;
-
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.function.UnaryOperator;
 
 final class ReleaseStoreTest {
     private static final String BUCKET = "landing-bucket";
@@ -281,9 +276,8 @@ final class ReleaseStoreTest {
         verify(client)
                 .putObject(
                         ArgumentMatchers.argThat(
-                                (PutObjectRequest request) ->
-                                        "etag".equals(request.ifMatch())
-                                                && request.ifNoneMatch() == null),
+                                (PutObjectRequest request) -> "etag".equals(request.ifMatch())
+                                        && request.ifNoneMatch() == null),
                         any(RequestBody.class));
     }
 
@@ -304,9 +298,8 @@ final class ReleaseStoreTest {
         verify(client, times(2))
                 .putObject(
                         ArgumentMatchers.argThat(
-                                (PutObjectRequest request) ->
-                                        "*".equals(request.ifNoneMatch())
-                                                && request.ifMatch() == null),
+                                (PutObjectRequest request) -> "*".equals(request.ifNoneMatch())
+                                        && request.ifMatch() == null),
                         any(RequestBody.class));
     }
 

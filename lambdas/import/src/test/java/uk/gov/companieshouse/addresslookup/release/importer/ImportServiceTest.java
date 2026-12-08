@@ -15,11 +15,17 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 
 import com.amazonaws.services.lambda.runtime.Context;
-
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,7 +35,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -45,7 +50,6 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.model.Tag;
-
 import uk.gov.companieshouse.addresslookup.lambda.shared.storage.ReconciliationCursor;
 import uk.gov.companieshouse.addresslookup.lambda.shared.storage.ReleaseStore;
 import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
@@ -58,15 +62,6 @@ import uk.gov.companieshouse.addresslookup.releasecore.state.ReleaseRepository;
 import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.DatasetCatalog;
 import uk.gov.companieshouse.release.model.ReleaseManifest;
-
-import java.io.ByteArrayInputStream;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
 
 @ExtendWith(MockitoExtension.class)
 class ImportServiceTest {
@@ -298,12 +293,11 @@ class ImportServiceTest {
                                             buckets.get(request.bucket()).keySet().stream()
                                                     .filter(key -> key.startsWith(request.prefix()))
                                                     .filter(
-                                                            key ->
-                                                                    request.startAfter() == null
-                                                                            || key.compareTo(
-                                                                                            request
-                                                                                                    .startAfter())
-                                                                                    > 0)
+                                                            key -> request.startAfter() == null
+                                                                    || key.compareTo(
+                                                                            request
+                                                                                    .startAfter())
+                                                                            > 0)
                                                     .sorted()
                                                     .limit(
                                                             request.maxKeys() == null
@@ -381,21 +375,18 @@ class ImportServiceTest {
         verify(s3)
                 .getObject(
                         argThat(
-                                (GetObjectRequest request) ->
-                                        manifestKey.equals(request.key())
-                                                && MANIFEST_VERSION.equals(request.versionId())));
+                                (GetObjectRequest request) -> manifestKey.equals(request.key())
+                                        && MANIFEST_VERSION.equals(request.versionId())));
         verify(s3)
                 .getObject(
                         argThat(
-                                (GetObjectRequest request) ->
-                                        csvKey.equals(request.key())
-                                                && "csv-version".equals(request.versionId())));
+                                (GetObjectRequest request) -> csvKey.equals(request.key())
+                                        && "csv-version".equals(request.versionId())));
         verify(s3)
                 .getObjectTagging(
                         argThat(
-                                (GetObjectTaggingRequest request) ->
-                                        manifestKey.equals(request.key())
-                                                && MANIFEST_VERSION.equals(request.versionId())));
+                                (GetObjectTaggingRequest request) -> manifestKey.equals(request.key())
+                                        && MANIFEST_VERSION.equals(request.versionId())));
         String position = JSON.readTree(buckets.get(control).get(cursorKey)).path("after").asText();
         assertEquals(manifestKey, position);
         assertTrue(buckets.get(control).keySet().stream().allMatch(cursorKey::equals));
@@ -480,7 +471,7 @@ class ImportServiceTest {
 
         assertEquals(
                 "Some manifests, files or promotions failed; successful work remains committed for"
-                    + " retry",
+                        + " retry",
                 failure.getMessage());
         assertEquals(2, failure.getSuppressed().length);
         assertTrue(failure.getSuppressed()[0].getMessage().contains(RELEASE_ID));

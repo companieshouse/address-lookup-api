@@ -14,6 +14,7 @@ command -v mvn >/dev/null 2>&1 || {
 temp="$(mktemp -d)"
 trap 'rm -rf "$temp"' EXIT
 cp "$root/pom.xml" "$temp/pom.xml"
+cp "$root/eclipse-formatter.xml" "$temp/eclipse-formatter.xml"
 
 files=()
 original_contents=()

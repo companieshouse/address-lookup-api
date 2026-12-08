@@ -3,17 +3,6 @@ package uk.gov.companieshouse.addresslookup.dbmigrate;
 import static uk.gov.companieshouse.addresslookup.dbmigrate.MigrationException.Code.MIGRATION_FAILED;
 import static uk.gov.companieshouse.addresslookup.dbmigrate.MigrationException.Code.VALIDATION_FAILED;
 
-import org.flywaydb.core.Flyway;
-import org.flywaydb.core.api.FlywayException;
-import org.flywaydb.core.api.MigrationInfo;
-import org.flywaydb.core.api.configuration.FluentConfiguration;
-import org.flywaydb.core.api.exception.FlywayValidateException;
-import org.flywaydb.core.api.output.RepairResult;
-import org.flywaydb.database.postgresql.PostgreSQLConfigurationExtension;
-
-import uk.gov.companieshouse.logging.Logger;
-import uk.gov.companieshouse.logging.LoggerFactory;
-
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -24,8 +13,16 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
-
 import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
+import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
+import org.flywaydb.core.api.exception.FlywayValidateException;
+import org.flywaydb.core.api.output.RepairResult;
+import org.flywaydb.database.postgresql.PostgreSQLConfigurationExtension;
+import uk.gov.companieshouse.logging.Logger;
+import uk.gov.companieshouse.logging.LoggerFactory;
 
 /**
  * Thin wrapper over the Flyway Community API. Flyway's lock on its schema history table serialises
@@ -104,7 +101,8 @@ public final class FlywayRunner {
             // Walk the cause chain to find it and rethrow it, so the caller sees its own error code
             // instead of a generic MIGRATION_FAILED.
             for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause())
-                if (cause instanceof MigrationException m) throw m;
+                if (cause instanceof MigrationException m)
+                    throw m;
             throw new MigrationException(MIGRATION_FAILED, e.getMessage(), e);
         }
     }
@@ -138,10 +136,9 @@ public final class FlywayRunner {
                 var appliedScriptFileNames =
                         migrateResult.migrations.stream()
                                 .map(
-                                        appliedMigration ->
-                                                Path.of(appliedMigration.filepath)
-                                                        .getFileName()
-                                                        .toString())
+                                        appliedMigration -> Path.of(appliedMigration.filepath)
+                                                .getFileName()
+                                                .toString())
                                 .toList();
                 yield new Outcome(
                         getLatestAppliedSchemaVersionOrNull(flyway.info().current()),
@@ -179,9 +176,9 @@ public final class FlywayRunner {
     private static List<String> getRepairedScriptFileNamesFromRepairResult(
             RepairResult repairResult) {
         return Stream.of(
-                        repairResult.migrationsRemoved,
-                        repairResult.migrationsDeleted,
-                        repairResult.migrationsAligned)
+                repairResult.migrationsRemoved,
+                repairResult.migrationsDeleted,
+                repairResult.migrationsAligned)
                 .filter(Objects::nonNull)
                 .flatMap(List::stream)
                 .map(repairedMigration -> repairedMigration.filepath)
@@ -215,7 +212,8 @@ public final class FlywayRunner {
      * opens.
      */
     private record FactoryDataSource(Supplier<Connection> dbConnectionSupplier)
-            implements DataSource {
+            implements
+                DataSource {
         @Override
         public Connection getConnection() {
             return dbConnectionSupplier.get();

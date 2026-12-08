@@ -131,7 +131,7 @@ The following environment variables can be set for the Discovery Lambda
 | CONTROL_BUCKET    | (tbc)                                |
 | LANDING_BUCKET    | (tbc)                                |
 | EVENT_BUS         | default                              |
-| OS_API_KEY        | Parameter Store name (not the key) holding the OS API key secret's ID, e.g. `/address-lookup/<env>/os-api-key` |
+| OS_API_KEY        | Secrets Manager secret name (not the key, and not an ARN) holding the OS API key, e.g. `address-lookup/<env>/os-api-key` |
 | ROYAL_MAIL_SCHEMA | 2.0                                  |
 
 ## AWS IAM
@@ -187,9 +187,10 @@ A policy needs to be defined, and attached to the role, to allow the Lambda to o
 ```
 
 The OS Data Hub API key is not set in the environment. It is stored as a plain
-string in Secrets Manager, and the parameter named by `OS_API_KEY` holds the
-secret's ARN. The Lambda reads both once, at cold start, and caches the key for
-the life of the execution environment. The role needs:
+string in the Secrets Manager secret named by `OS_API_KEY`, and the Lambda reads it
+with one Parameter Store call to `/aws/reference/secretsmanager/<OS_API_KEY>`. The
+key is read at cold start and re-read every 15 minutes, so a rotated key is picked
+up by warm environments without a redeploy. The role needs:
 
 ```
 {
@@ -199,7 +200,7 @@ the life of the execution environment. The role needs:
             "Sid": "ReadOsApiKeyReference",
             "Effect": "Allow",
             "Action": "ssm:GetParameter",
-            "Resource": "arn:aws:ssm:<aws_region>:<aws_account>:parameter<OS_API_KEY>"
+            "Resource": "arn:aws:ssm:<aws_region>:<aws_account>:parameter/aws/reference/secretsmanager/<OS_API_KEY>"
         },
         {
             "Sid": "ReadOsApiKey",

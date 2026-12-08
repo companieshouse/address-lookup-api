@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -15,8 +16,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import software.amazon.awssdk.services.eventbridge.EventBridgeClient;
 import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
-import software.amazon.awssdk.services.secretsmanager.model.GetSecretValueResponse;
 import software.amazon.awssdk.services.ssm.SsmClient;
 import software.amazon.awssdk.services.ssm.model.GetParameterResponse;
 import software.amazon.awssdk.services.ssm.model.Parameter;
@@ -28,7 +27,6 @@ final class AcquisitionConfigurationTest {
     @Mock private EventBridgeClient events;
     @Mock private OsApiKeySource keys;
     @Mock private SsmClient ssm;
-    @Mock private SecretsManagerClient secrets;
 
     @Test
     void createsEveryServiceFromValidProperties() {
@@ -46,16 +44,11 @@ final class AcquisitionConfigurationTest {
     @SuppressWarnings("unchecked")
     void osClientReadsTheKeyThroughTheConfiguredKeySource() {
         when(ssm.getParameter(any(Consumer.class)))
-                .thenReturn(
-                        GetParameterResponse.builder()
-                                .parameter(Parameter.builder().value("secret-id").build())
-                                .build());
-        when(secrets.getSecretValue(any(Consumer.class)))
-                .thenReturn(GetSecretValueResponse.builder().secretString("os-key").build());
-        var source = configuration.osApiKeySource(ssm, secrets);
+                .thenReturn(GetParameterResponse.builder().parameter(Parameter.builder().value("os-key").build()).build());
+        var source = configuration.osApiKeySource(ssm);
 
-        assertNotNull(
-                configuration.osClient(properties("/address-lookup/os-api-key", "event-bus"), source));
+        assertNotNull(configuration.osClient(properties("/address-lookup/os-api-key", "event-bus"), source));
+        verify(ssm).getParameter(any(Consumer.class));
     }
 
     @Test
@@ -83,12 +76,12 @@ final class AcquisitionConfigurationTest {
         assertEquals("Missing EVENT_BUS", failure.getMessage());
     }
 
-    private static AcquisitionProperties properties(String osApiKeyParameter, String eventBus) {
+    private static AcquisitionProperties properties(String osApiKeySecret, String eventBus) {
         return new AcquisitionProperties(
                 "control-bucket",
                 "landing-bucket",
                 eventBus,
-                osApiKeyParameter,
+                osApiKeySecret,
                 "{}",
                 1024L,
                 null,

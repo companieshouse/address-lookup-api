@@ -8,7 +8,6 @@ import org.springframework.context.annotation.Lazy;
 
 import software.amazon.awssdk.services.eventbridge.EventBridgeClient;
 import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient;
 import software.amazon.awssdk.services.ssm.SsmClient;
 
 import uk.gov.companieshouse.release.model.ReleaseJson;
@@ -30,11 +29,6 @@ public class AwsClientsConfiguration {
     @Bean(destroyMethod = "close")
     SsmClient ssmClient() {
         return SsmClient.create();
-    }
-
-    @Bean(destroyMethod = "close")
-    SecretsManagerClient secretsManagerClient() {
-        return SecretsManagerClient.create();
     }
 
     @Bean

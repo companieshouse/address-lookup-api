@@ -33,12 +33,10 @@ final class AwsClientsConfigurationTest {
     void createsEveryAwsClientWithoutCallingAws() {
         try (SdkClient s3 = configuration.s3Client();
                 SdkClient events = configuration.eventBridgeClient();
-                SdkClient ssm = configuration.ssmClient();
-                SdkClient secrets = configuration.secretsManagerClient()) {
+                SdkClient ssm = configuration.ssmClient()) {
             assertNotNull(s3);
             assertNotNull(events);
             assertNotNull(ssm);
-            assertNotNull(secrets);
         }
     }
 

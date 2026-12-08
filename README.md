@@ -261,7 +261,7 @@ handlers that use them; they are not API startup requirements.
 
 | Variable | Purpose | Default or requirement |
 | --- | --- | --- |
-| `OS_API_KEY` | Parameter Store name (not the key itself) whose value is the Secrets Manager secret ID holding the OS API key. The key is read once per Lambda cold start and is never set in the environment. | No default; required when the OS client is used. |
+| `OS_API_KEY` | Secrets Manager secret name (not the key itself, and not an ARN) holding the OS API key. The key is read through `/aws/reference/secretsmanager/<name>` at cold start and re-read every 15 minutes, so a rotated key is picked up without a redeploy. It is never set in the environment. | No default; required when the OS client is used. |
 | `OS_PACKAGES` | Comma-separated package/feed mappings, e.g. `24833=initial_full,20780=daily_cou,12345=monthly_full`. | Required for Discovery feed selection. |
 | `CONTROL_BUCKET` | Unscanned storage for acquisition cursors and operational control state. | Unset; configure for handlers using control storage. |
 | `LANDING_BUCKET` | GuardDuty-scanned storage for manifests and downloaded or extracted data. | Unset; configure for handlers using landing storage. |

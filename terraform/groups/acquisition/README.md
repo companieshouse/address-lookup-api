@@ -6,9 +6,9 @@ functions are added by the tickets that need them.
 
 | Function | Network | Concurrency | Memory / timeout | Reads | Writes |
 |---|---|---|---|---|---|
-| `address-lookup-ngd-download-<env>` | No VPC (egress to `api.os.uk`) | Reserved 1 | 10240 MB / 900 s | Its cursor, landing feeds | Its cursor, landing feeds (multipart) |
-| `address-lookup-ngd-extraction-<env>` | No VPC | Reserved 1 | 10240 MB, 10240 MB `/tmp` / 900 s | Its cursor, landing feeds and their tags | Its cursor, landing feeds (unpacked CSVs, receipts) |
-| `address-lookup-ngd-upload-<env>` | Aurora data subnets | Reserved 1 (`upload_reserved_concurrency`) | 4096 MB / 900 s | Its cursor, `daily_cou` feed and its tags, upload DB credentials | Its cursor, `daily_cou` receipts, PostgreSQL (direct, no RDS Proxy) |
+| `address-lookup-ngd-download-<env>` | No VPC (egress to `api.os.uk`) | Reserved 1 | 10240 MB / 1800 s | Its cursor, landing feeds | Its cursor, landing feeds (multipart) |
+| `address-lookup-ngd-extraction-<env>` | No VPC | Reserved 1 | 10240 MB, 10240 MB `/tmp` / 1800 s | Its cursor, landing feeds and their tags | Its cursor, landing feeds (unpacked CSVs, receipts) |
+| `address-lookup-ngd-upload-<env>` | Aurora data subnets | Reserved 1 (`upload_reserved_concurrency`) | 4096 MB / 1800 s | Its cursor, `daily_cou` feed and its tags, upload DB credentials | Its cursor, `daily_cou` receipts, PostgreSQL (direct, no RDS Proxy) |
 
 Each function handles both feeds (COU and FULL); the event says which. Async
 retries are 0: the next scheduled run resumes from the cursor. Each function
@@ -86,7 +86,7 @@ The code must:
 ```shell
 for name in download extraction upload; do
   aws lambda invoke --function-name "address-lookup-ngd-${name}-cidev" \
-    --cli-binary-format raw-in-base64-out \
+    --cli-read-timeout 1860 --cli-binary-format raw-in-base64-out \
     --payload '{"feed":"daily_cou"}' "/tmp/${name}.json" && cat "/tmp/${name}.json"
 done
 ```

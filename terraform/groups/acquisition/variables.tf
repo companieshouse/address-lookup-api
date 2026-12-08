@@ -90,7 +90,7 @@ variable "download_memory_size" {
 variable "download_timeout_seconds" {
   type        = number
   description = "Download Lambda timeout. It stops itself before the cut-off and resumes on the next run"
-  default     = 900
+  default     = 1800
 }
 
 variable "extraction_handler" {
@@ -108,7 +108,7 @@ variable "extraction_memory_size" {
 variable "extraction_timeout_seconds" {
   type        = number
   description = "Extraction Lambda timeout. It stops itself before the cut-off and resumes on the next run"
-  default     = 900
+  default     = 1800
 }
 
 variable "extraction_ephemeral_storage_size" {
@@ -131,8 +131,8 @@ variable "upload_memory_size" {
 
 variable "upload_timeout_seconds" {
   type        = number
-  description = "Upload Lambda timeout. Must stay above the JDBC socketTimeout (840 s)"
-  default     = 900
+  description = "Upload Lambda timeout. Must stay above the JDBC socketTimeout (1740 s)"
+  default     = 1800
 }
 
 variable "upload_reserved_concurrency" {

@@ -47,7 +47,7 @@ variable "db_bootstrap_memory_size" {
 variable "db_bootstrap_timeout_seconds" {
   type        = number
   description = "Timeout, in seconds, for the db-bootstrap Lambda"
-  default     = 120
+  default     = 1800
 }
 
 variable "db_migrate_function_name" {

@@ -24,7 +24,7 @@ public record AcquisitionProperties(
         @DefaultValue("1073741824") long maxExtractedBytes,
         @DefaultValue("20") int sweepLimit,
         @DefaultValue("20s") Duration connectTimeout,
-        @DefaultValue("840s") Duration requestTimeout) {
+        @DefaultValue("1740s") Duration requestTimeout) {
     public AcquisitionProperties {
         check(
                 maxZipBytes > 0 && maxExtractedBytes > 0 && sweepLimit > 0,

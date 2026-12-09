@@ -64,7 +64,7 @@ clean:
 	rm -f ./build.log
 
 .PHONY: build
-build: lint-openapi
+build:
 	$(MVN) versions:set -DnewVersion=$(version) -DgenerateBackupPoms=false
 	$(MVN) -pl $(api_module) -am package -DskipTests=true
 	cp ./$(api_module)/target/$(artifact_name)-$(version).jar ./$(artifact_name).jar
@@ -74,7 +74,7 @@ test: test-integration test-unit
 	@# Help: Run all test-* targets (convenience method for developers)
 
 .PHONY: test-unit
-test-unit: lint-openapi
+test-unit:
 	@# Help: Run unit tests
 	$(MVN) test -Dskip.integration.tests=true
 
@@ -234,7 +234,7 @@ deps:
 	brew install kafka
 
 .PHONY: dependency-check
-dependency-check: build package
+dependency-check: lint-openapi build package
 	$(MVN) install -DskipTests -Dskip.integration.tests=true
 	dependency-check-runner --repo-name=address-lookup-api
 

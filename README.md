@@ -42,7 +42,8 @@ Changes to a legacy endpoint, status code or `LegacyAddress` must also update
 `docs/openapi.yaml`.
 
 Run `make lint-openapi` to check the specification with Redocly. It also runs
-before `make build` and `make test-unit` and requires Node.js 20.19+ and npm 10+.
+in the CI dependency-check job before PR analysis and requires Node.js 20.19+
+and npm 10+. `make build` and `make test-unit` do not require Node.js.
 The API unit tests check actual postcode lookup responses against the
 specification using MockMvc and the OpenAPI 3.1 JSON Schema dialect.
 

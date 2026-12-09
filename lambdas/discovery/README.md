@@ -131,7 +131,7 @@ The following environment variables can be set for the Discovery Lambda
 | CONTROL_BUCKET    | (tbc)                                |
 | LANDING_BUCKET    | (tbc)                                |
 | EVENT_BUS         | default                              |
-| OS_API_KEY        | ************************************ |
+| OS_API_KEY        | Secrets Manager secret name (not the key, and not an ARN) holding the OS API key, e.g. `address-lookup/<env>/os-api-key` |
 | ROYAL_MAIL_SCHEMA | 2.0                                  |
 
 ## AWS IAM
@@ -179,6 +179,43 @@ A policy needs to be defined, and attached to the role, to allow the Lambda to o
             "Condition": {
                 "StringLike": {
                     "iam:PassedToService": "events.amazonaws.com"
+                }
+            }
+        }
+    ]
+}
+```
+
+The OS Data Hub API key is not set in the environment. It is stored as a plain
+string in the Secrets Manager secret named by `OS_API_KEY`, and the Lambda reads it
+with one Parameter Store call to `/aws/reference/secretsmanager/<OS_API_KEY>`. The
+key is read at cold start and re-read every 15 minutes, so a rotated key is picked
+up by warm environments without a redeploy. The role needs:
+
+```
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "ReadOsApiKeyReference",
+            "Effect": "Allow",
+            "Action": "ssm:GetParameter",
+            "Resource": "arn:aws:ssm:<aws_region>:<aws_account>:parameter/aws/reference/secretsmanager/<OS_API_KEY>"
+        },
+        {
+            "Sid": "ReadOsApiKey",
+            "Effect": "Allow",
+            "Action": "secretsmanager:GetSecretValue",
+            "Resource": "<os_api_key_secret_arn>"
+        },
+        {
+            "Sid": "DecryptOsApiKey",
+            "Effect": "Allow",
+            "Action": "kms:Decrypt",
+            "Resource": "<secret_kms_key_arn>",
+            "Condition": {
+                "StringEquals": {
+                    "kms:ViaService": "secretsmanager.<aws_region>.amazonaws.com"
                 }
             }
         }

@@ -7,25 +7,21 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
+import java.util.Map;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import software.amazon.awssdk.services.eventbridge.EventBridgeClient;
 import software.amazon.awssdk.services.eventbridge.model.EventBridgeException;
 import software.amazon.awssdk.services.eventbridge.model.PutEventsRequest;
 import software.amazon.awssdk.services.eventbridge.model.PutEventsResponse;
-
-import java.util.Map;
-import java.util.function.Consumer;
 
 @ExtendWith(MockitoExtension.class)
 final class CommandsTest {
@@ -38,7 +34,7 @@ final class CommandsTest {
     }
 
     @Test
-    void sendsCommandsWithAndWithoutPlanKey() {
+    void sendsDownloadCommand() {
         when(events.putEvents(any(Consumer.class)))
                 .thenAnswer(
                         invocation -> {
@@ -49,21 +45,27 @@ final class CommandsTest {
                             var entry = request.build().entries().getFirst();
                             assertEquals("test-bus", entry.eventBusName());
                             assertEquals("os.acquisition", entry.source());
-                            if ("DOWNLOAD".equals(entry.detailType())) {
-                                assertEquals(
-                                        Map.of("planKey", "plan.json", "dataset", "dataset"),
-                                        JSON.readValue(entry.detail(), Map.class));
-                            } else {
-                                assertEquals("CSV_SCAN", entry.detailType());
-                                assertEquals(
-                                        Map.of("dataset", "dataset"),
-                                        JSON.readValue(entry.detail(), Map.class));
-                            }
+                            assertEquals("DOWNLOAD", entry.detailType());
+                            assertEquals(
+                                    Map.of("planKey", "plan.json", "dataset", "dataset"),
+                                    JSON.readValue(entry.detail(), Map.class));
+
                             return PutEventsResponse.builder().failedEntryCount(0).build();
                         });
 
         commands.send("DOWNLOAD", "plan.json", "dataset");
-        commands.send("CSV_SCAN", "dataset");
+
+    }
+
+    @Test
+    void retiredIngestionCommandsCannotPublishEvents() {
+        var payload = Map.<String, Object>of();
+        var failure =
+                assertThrows(
+                        UnsupportedOperationException.class,
+                        () -> commands.sendIngestion("ExtractRequested", payload));
+        assertEquals("Scan ingestion events have been retired", failure.getMessage());
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -76,7 +78,7 @@ final class CommandsTest {
         var thrown =
                 assertThrows(
                         Commands.CommandDispatchException.class,
-                        () -> failingCommands.send("CSV_SCAN", "dataset"));
+                        () -> failingCommands.send("DOWNLOAD", "plan.json", "dataset"));
 
         assertEquals(failure, thrown.getCause());
         verifyNoInteractions(events);
@@ -90,7 +92,7 @@ final class CommandsTest {
         var thrown =
                 assertThrows(
                         Commands.CommandDispatchException.class,
-                        () -> commands.send("CSV_SCAN", "dataset"));
+                        () -> commands.send("DOWNLOAD", "plan.json", "dataset"));
 
         assertTrue(thrown.getMessage().contains("EventBridge rejected command"));
     }

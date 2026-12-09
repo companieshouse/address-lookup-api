@@ -1,12 +1,5 @@
 package db.local.java;
 
-import org.flywaydb.core.api.migration.BaseJavaMigration;
-import org.flywaydb.core.api.migration.Context;
-import org.postgresql.PGConnection;
-
-import uk.gov.companieshouse.logging.Logger;
-import uk.gov.companieshouse.logging.LoggerFactory;
-
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,6 +20,11 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.zip.CRC32;
 import java.util.zip.CheckedInputStream;
+import org.flywaydb.core.api.migration.BaseJavaMigration;
+import org.flywaydb.core.api.migration.Context;
+import org.postgresql.PGConnection;
+import uk.gov.companieshouse.logging.Logger;
+import uk.gov.companieshouse.logging.LoggerFactory;
 
 /**
  * Local-only repeatable migration that bulk-loads a Royal Mail CSV (downloaded from the OS API and
@@ -199,7 +197,7 @@ public abstract class LocalRoyalMailCsvSeed extends BaseJavaMigration {
             if ("geometry".equals(column)) {
                 select.append(
                         "ST_SetSRID(ST_MakePoint(s.%I::double precision, s.%I::double precision),"
-                            + " %s)");
+                                + " %s)");
                 insertArgs.add(xColumn);
                 insertArgs.add(yColumn);
                 insertArgs.add(srid);

@@ -6,6 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.List;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
@@ -13,23 +21,14 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.ResultSet;
-import java.sql.Statement;
-import java.util.List;
-
 @Testcontainers
 class DatabaseBootstrapIT {
 
     @SuppressWarnings("resource")
-    @Container
-    private static final PostgreSQLContainer POSTGRES =
+    @Container private static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(
-                            DockerImageName.parse("postgis/postgis:18-3.6")
-                                    .asCompatibleSubstituteFor("postgres"))
+                    DockerImageName.parse("postgis/postgis:18-3.6")
+                            .asCompatibleSubstituteFor("postgres"))
                     .withUsername("bootstrap_master")
                     .withCreateContainerCmdModifier(command -> command.withPlatform("linux/amd64"));
 
@@ -43,11 +42,15 @@ class DatabaseBootstrapIT {
             DatabaseBootstrap.bootstrap(connection, master.username(), owner);
             assertEquals(
                     BootstrapVerifier.DatabaseState.EMPTY,
-                    verifier.verify(connection, master, owner.username()).databaseState());
+                    verifier.verify(
+                            connection, master, owner.username(), () -> connect(owner))
+                            .databaseState());
             DatabaseBootstrap.bootstrap(connection, master.username(), owner);
             assertEquals(
                     BootstrapVerifier.DatabaseState.EMPTY,
-                    verifier.verify(connection, master, owner.username()).databaseState());
+                    verifier.verify(
+                            connection, master, owner.username(), () -> connect(owner))
+                            .databaseState());
         }
 
         Flyway flyway =
@@ -58,7 +61,7 @@ class DatabaseBootstrapIT {
                         .baselineOnMigrate(false)
                         .createSchemas(false)
                         .load();
-        assertEquals(18, flyway.migrate().migrationsExecuted);
+        assertEquals(8, flyway.migrate().migrationsExecuted);
         flyway.validate();
         assertEquals(
                 List.of(
@@ -69,17 +72,7 @@ class DatabaseBootstrapIT {
                         "2026.005",
                         "2026.006",
                         "2026.007",
-                        "2026.008",
-                        "2026.009",
-                        "2026.010",
-                        "2026.011",
-                        "2026.012",
-                        "2026.013",
-                        "2026.014",
-                        "2026.015",
-                        "2026.016",
-                        "2026.017",
-                        "2026.018"),
+                        "2026.008"),
                 List.of(flyway.info().applied()).stream()
                         .map(migration -> migration.getVersion().getVersion())
                         .toList());
@@ -90,7 +83,7 @@ class DatabaseBootstrapIT {
             try (ResultSet result =
                     statement.executeQuery(
                             "SELECT current_user, rolsuper FROM pg_roles WHERE rolname ="
-                                + " current_user")) {
+                                    + " current_user")) {
                 assertTrue(result.next());
                 assertEquals(owner.username(), result.getString(1));
                 assertFalse(result.getBoolean(2));
@@ -98,19 +91,21 @@ class DatabaseBootstrapIT {
             try (ResultSet result =
                     statement.executeQuery(
                             """
-                            SELECT count(*) FROM pg_namespace
-                            WHERE nspname IN ('os_control', 'os_stage', 'os_stage_full', 'os_data', 'os_prev', 'os_ingest', 'address_lookup')
-                              AND nspowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                            """)) {
+                                    SELECT count(*) FROM pg_namespace
+                                    WHERE nspname IN ('os_control', 'os_stage', 'os_data', 'os_ingest', 'address_lookup')
+                                      AND nspowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                                    """)) {
                 assertTrue(result.next());
-                assertEquals(7, result.getInt(1));
+                assertEquals(5, result.getInt(1));
             }
         }
         try (Connection connection = connect(master)) {
             DatabaseBootstrap.bootstrap(connection, master.username(), owner);
-            assertEquals(
-                    BootstrapVerifier.DatabaseState.MIGRATED,
-                    verifier.verify(connection, master, owner.username()).databaseState());
+            BootstrapVerifier.Report report =
+                    verifier.verify(connection, master, owner.username(), () -> connect(owner));
+            assertEquals(BootstrapVerifier.DatabaseState.MIGRATED, report.databaseState());
+            assertEquals("2026.008", report.flywayVersion());
+            assertEquals(0, report.failedMigrations());
         }
     }
 
@@ -128,9 +123,12 @@ class DatabaseBootstrapIT {
             BootstrapVerifier.VerificationException exception =
                     assertThrows(
                             BootstrapVerifier.VerificationException.class,
-                            () ->
-                                    new BootstrapVerifier(null)
-                                            .verify(connection, master, owner.username()));
+                            () -> new BootstrapVerifier(null)
+                                    .verify(
+                                            connection,
+                                            master,
+                                            owner.username(),
+                                            () -> connect(owner)));
 
             assertEquals(
                     BootstrapVerifier.DatabaseState.NOT_EMPTY, exception.report().databaseState());
@@ -145,10 +143,10 @@ class DatabaseBootstrapIT {
 
     private static DatabaseCredentials createDatabase(String name) throws Exception {
         try (Connection connection =
-                        DriverManager.getConnection(
-                                POSTGRES.getJdbcUrl(),
-                                POSTGRES.getUsername(),
-                                POSTGRES.getPassword());
+                DriverManager.getConnection(
+                        POSTGRES.getJdbcUrl(),
+                        POSTGRES.getUsername(),
+                        POSTGRES.getPassword());
                 Statement statement = connection.createStatement()) {
             statement.execute("CREATE DATABASE " + name);
         }
@@ -168,7 +166,7 @@ class DatabaseBootstrapIT {
                 master.jdbcUrl(), "address_lookup_owner", "bootstrap-owner-password");
     }
 
-    private static Connection connect(DatabaseCredentials credentials) throws Exception {
+    private static Connection connect(DatabaseCredentials credentials) throws SQLException {
         return DriverManager.getConnection(
                 credentials.jdbcUrl(), credentials.username(), credentials.password());
     }

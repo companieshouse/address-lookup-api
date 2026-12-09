@@ -8,6 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
+import java.util.List;
+import java.util.function.Supplier;
+import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.ErrorCode;
 import org.flywaydb.core.api.ErrorDetails;
@@ -37,17 +46,6 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.SQLException;
-import java.sql.SQLFeatureNotSupportedException;
-import java.util.List;
-import java.util.function.Supplier;
-
-import javax.sql.DataSource;
-
 /**
  * Unit tests for FlywayRunner. Flyway itself is mocked, so these cover how the runner configures
  * Flyway, builds the outcome for each command and maps failures to error codes. Running real
@@ -60,8 +58,7 @@ class FlywayRunnerTest {
 
     @TempDir Path migrationsDir;
 
-    @Mock(answer = Answers.RETURNS_SELF)
-    private FluentConfiguration fluentConfiguration;
+    @Mock(answer = Answers.RETURNS_SELF) private FluentConfiguration fluentConfiguration;
 
     @Mock private PostgreSQLConfigurationExtension postgresConfigurationExtension;
     @Mock private Flyway flyway;
@@ -86,7 +83,7 @@ class FlywayRunnerTest {
                     .when(() -> Flyway.configure(ArgumentMatchers.any(ClassLoader.class)))
                     .thenReturn(fluentConfiguration);
             when(fluentConfiguration.getConfigurationExtension(
-                            PostgreSQLConfigurationExtension.class))
+                    PostgreSQLConfigurationExtension.class))
                     .thenReturn(postgresConfigurationExtension);
             when(fluentConfiguration.load()).thenReturn(flyway);
             return flywayRunner.run(command, migrationsDir, dbConnectionSupplier, LOCK_TIMEOUT);
@@ -143,12 +140,11 @@ class FlywayRunnerTest {
         var e =
                 assertThrows(
                         MigrationException.class,
-                        () ->
-                                flywayRunner.run(
-                                        command,
-                                        migrationsDir,
-                                        failingConnectionSupplier,
-                                        LOCK_TIMEOUT));
+                        () -> flywayRunner.run(
+                                command,
+                                migrationsDir,
+                                failingConnectionSupplier,
+                                LOCK_TIMEOUT));
 
         assertEquals(MigrationException.Code.DATABASE_UNAVAILABLE, e.code());
         assertSame(connectionFailure, e);

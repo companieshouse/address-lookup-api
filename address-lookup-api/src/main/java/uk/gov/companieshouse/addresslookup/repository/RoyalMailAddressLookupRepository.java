@@ -1,15 +1,14 @@
 package uk.gov.companieshouse.addresslookup.repository;
 
+import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-
 import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
 
-import java.util.List;
-
 public interface RoyalMailAddressLookupRepository
-        extends JpaRepository<RoyalMailAddressLookup, String> {
+        extends
+            JpaRepository<RoyalMailAddressLookup, String> {
 
     /**
      * Finds ordered address lookup rows for the supplied normalized postcode.
@@ -18,8 +17,7 @@ public interface RoyalMailAddressLookupRepository
      * @return matching address rows in the API's stable order
      */
     @Query(
-            value =
-                    """
+            value = """
                     SELECT *
                     FROM address_lookup.address_lookup
                     WHERE upper(replace(postcode, ' ', '')) = :postcode

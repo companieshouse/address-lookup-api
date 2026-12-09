@@ -19,8 +19,8 @@
         <module>address-lookup-api</module>
         <module>lambdas/shared</module>
         <module>lambdas/download</module>
+        <module>lambdas/extraction</module>
         <module>lambdas/scan</module>
-        <module>lambdas/unzip</module>
         <module>lambdas/import</module>
         <module>lambdas/db-bootstrap</module>
         <module>lambdas/db-migrate</module>
@@ -31,16 +31,11 @@
         <maven.compiler.source>25</maven.compiler.source>
         <maven.compiler.target>25</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <commons-lang-plugin.version>3.22.0</commons-lang-plugin.version>
+        <commons-compress.version>1.28.0</commons-compress.version>
         <spring.boot.version>4.2.0</spring.boot.version>
-        <spring-framework.version>6.2.20</spring-framework.version>
-        <spring-data-bom.version>2025.0.14</spring-data-bom.version>
         <flyway.version>13.13.0</flyway.version>
         <tomcat-embed-plugin.version>11.0.29</tomcat-embed-plugin.version>
         <jackson.version>2.23.0</jackson.version>
-        <log4j.version>2.26.1</log4j.version>
-        <log4j2.version>2.26.1</log4j2.version>
-        <postgresql.version>42.7.15</postgresql.version>
         <jib-maven-plugin.version>3.5.2</jib-maven-plugin.version>
         <mapstruct.version>1.6.3</mapstruct.version>
         <aws-lambda-java-core.version>1.4.1</aws-lambda-java-core.version>
@@ -53,7 +48,6 @@
         <maven-failsafe-plugin.version>3.6.1</maven-failsafe-plugin.version>
         <jacoco.version>0.8.16</jacoco.version>
         <spotless.version>3.12.0</spotless.version>
-        <google-java-format.version>2.0.0</google-java-format.version>
         <!-- Jackson 3.2 databind needs annotations 2.22+ (JsonApplyView) -->
         <jackson-annotations.version>2.23</jackson-annotations.version>
         <jackson-databind.version>2.23.0</jackson-databind.version>
@@ -167,6 +161,11 @@
             </dependency>
             <dependency>
                 <groupId>org.apache.commons</groupId>
+                <artifactId>commons-compress</artifactId>
+                <version>${commons-compress.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.commons</groupId>
                 <artifactId>commons-lang3</artifactId>
                 <version>${commons-lang-version}</version>
             </dependency>
@@ -269,14 +268,13 @@
                             <exclude>**/.local-run/**</exclude>
                             <exclude>**/build-*/**</exclude>
                         </excludes>
-                        <googleJavaFormat>
-                            <version>${google-java-format.version}</version>
-                            <style>GOOGLE</style>
-                            <cleanup>false</cleanup>
-                            <reflowLongStrings>false</reflowLongStrings>
-                            <formatJavadoc>false</formatJavadoc>
-                            <reorderImports>true</reorderImports>
-                        </googleJavaFormat>
+                        <eclipse>
+                            <file>${project.basedir}/eclipse-formatter.xml</file>
+                        </eclipse>
+                        <removeUnusedImports/>
+                        <importOrder>
+                            <order>\#,</order>
+                        </importOrder>
                         <trimTrailingWhitespace/>
                         <endWithNewline/>
                     </java>

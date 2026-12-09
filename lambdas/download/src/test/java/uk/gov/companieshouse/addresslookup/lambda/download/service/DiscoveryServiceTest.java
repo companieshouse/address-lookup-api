@@ -71,50 +71,50 @@ class DiscoveryServiceTest {
 
     private static final String COU_REQUEST_JSON =
             """
-                    {"mode":"COU"}
-            """;
+                            {"mode":"COU"}
+                    """;
 
     private static final String FULL_REQUEST_JSON =
             """
-            {
-              "mode":"FULL",
-              "versions": {
-                  "data_package": "20780",
-                  "version_id": "130989"
-              }
-            }
-            """;
+                    {
+                      "mode":"FULL",
+                      "versions": {
+                          "data_package": "20780",
+                          "version_id": "130989"
+                      }
+                    }
+                    """;
 
     private static final String TEST_CURSOR_JSON =
             """
-            {
-              "dataPackageId": "20780",
-              "lastProcessedVersionId": "150035",
-              "lastProcessedDate": "2026-10-05"
-            }
-            """;
+                    {
+                      "dataPackageId": "20780",
+                      "lastProcessedVersionId": "150035",
+                      "lastProcessedDate": "2026-10-05"
+                    }
+                    """;
 
     private static final String TEST_COU_UPDATE_CURSOR_JSON =
             """
-              {
-                "dataPackageId": "20780",
-                "lastProcessedVersionId": "150104",
-                "lastProcessedDate": "2026-10-06"
-              }
-            """;
+                      {
+                        "dataPackageId": "20780",
+                        "lastProcessedVersionId": "150104",
+                        "lastProcessedDate": "2026-10-06"
+                      }
+                    """;
 
     private static final String TEST_FULL_UPDATE_CURSOR_JSON =
             """
-              {
-                "dataPackageId": "20780",
-                "lastProcessedVersionId": "130989",
-                "lastProcessedDate": "2026-05-01"
-              }
-            """;
+                      {
+                        "dataPackageId": "20780",
+                        "lastProcessedVersionId": "130989",
+                        "lastProcessedDate": "2026-05-01"
+                      }
+                    """;
 
     private static final String CONTROL_BUCKET = "control-bucket",
             LANDING_BUCKET = "landing-bucket",
-            CURSOR_KEY = "cursors/20780.json";
+            CURSOR_KEY = "control/cursors/20780.json";
 
     private static final String TEST_RELEASE_ID = "12345678-1234-1234-1234-123456789abc";
 
@@ -147,14 +147,13 @@ class DiscoveryServiceTest {
         lenient()
                 .when(properties.feedForPackage("20780"))
                 .thenReturn(
-                        uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed
-                                .INITIAL_FULL);
+                        uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.INITIAL_FULL);
         lenient()
                 .when(
-                        properties.packageForFeed(
+                        properties.packagesForFeed(
                                 uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout
                                         .Feed.DAILY_COU))
-                .thenReturn("20780");
+                .thenReturn(List.of("20780"));
 
         discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, JSON);
     }
@@ -183,17 +182,17 @@ class DiscoveryServiceTest {
 
     @Test
     void shouldThrowPermanentFailureForInvalidVersionCursor() throws Exception {
-        when(properties.packageForFeed(
+        when(properties.packagesForFeed(
                 uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed
                         .DAILY_COU))
-                .thenReturn("20780");
+                .thenReturn(List.of("20780"));
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
         when(s3Client.getObject(any(GetObjectRequest.class)))
                 .thenAnswer(
                         call -> {
                             call.getArgument(0, GetObjectRequest.class)
                                             .key()
-                                            .replace("cursors/", "")
+                                            .replace("control/cursors/", "")
                                             .replace(".json", "");
                             return TestUtils.createResponseInputStream(
                                     "INVALID JSON");
@@ -207,10 +206,10 @@ class DiscoveryServiceTest {
 
     @Test
     void rejectsCursorForDifferentConfiguredPackage() throws Exception {
-        when(properties.packageForFeed(
+        when(properties.packagesForFeed(
                         uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed
                                 .DAILY_COU))
-                .thenReturn("20781");
+                .thenReturn(List.of("20781"));
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
         when(s3Client.getObject(any(GetObjectRequest.class)))
                 .thenReturn(TestUtils.createResponseInputStream(TEST_CURSOR_JSON));
@@ -237,11 +236,11 @@ class DiscoveryServiceTest {
         PutObjectRequest saveManifestRequest =
                 PutObjectRequest.builder()
                         .bucket(LANDING_BUCKET)
-                        .key("daily_cou/20780/150104/manifest/data_package_manifest.json")
+                        .key("landing/daily_cou/20780/150104/manifest/data_package_manifest.json")
                         .contentType("application/json")
                         .build();
 
-        String expectedPlanKey = "daily_cou/20780/150104/manifest/data_package_manifest.json";
+        String expectedPlanKey = "landing/daily_cou/20780/150104/manifest/data_package_manifest.json";
 
         S3PutRequestBodyMatcher<VersionCursor> cursorUpdateMatcher =
                 new S3PutRequestBodyMatcher<>(TEST_COU_UPDATE_CURSOR_JSON, VersionCursor.class);
@@ -276,13 +275,13 @@ class DiscoveryServiceTest {
                                 JSON));
 
         when(osClient.json(
-                        "https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104/downloads?fileName=add_gb_royalmailaddress_orderSummary.json"))
+                "https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104/downloads?fileName=add_gb_royalmailaddress_orderSummary.json"))
                 .thenReturn(
                         jsonFileToJsonNode(
                                 "OsData/COU/add_gb_royalmailaddress_orderSummary.json", JSON));
 
         when(osClient.json(
-                        "https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104/downloads?fileName=add_isl_royalmailaddress_orderSummary.json"))
+                "https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104/downloads?fileName=add_isl_royalmailaddress_orderSummary.json"))
                 .thenReturn(
                         jsonFileToJsonNode(
                                 "OsData/COU/add_isl_royalmailaddress_orderSummary.json", JSON));
@@ -297,8 +296,8 @@ class DiscoveryServiceTest {
         verify(s3Client).getObject(request);
         verify(s3Client).putObject(eq(updateCursorRequest), argThat(cursorUpdateMatcher));
         verify(s3Client).putObject(eq(saveManifestRequest), argThat(manifestMatcher));
-        verifyOrderSummarySaved("daily_cou/20780/150104", "add_gb_royalmailaddress");
-        verifyOrderSummarySaved("daily_cou/20780/150104", "add_isl_royalmailaddress");
+        verifyOrderSummarySaved("landing/daily_cou/20780/150104", "add_gb_royalmailaddress");
+        verifyOrderSummarySaved("landing/daily_cou/20780/150104", "add_isl_royalmailaddress");
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150035");
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104");
         verify(osClient)
@@ -329,11 +328,11 @@ class DiscoveryServiceTest {
         PutObjectRequest saveManifestRequest =
                 PutObjectRequest.builder()
                         .bucket(LANDING_BUCKET)
-                        .key("initial_full/20780/130989/manifest/data_package_manifest.json")
+                        .key("landing/initial_full/20780/130989/manifest/data_package_manifest.json")
                         .contentType("application/json")
                         .build();
 
-        String expectedPlanKey = "initial_full/20780/130989/manifest/data_package_manifest.json";
+        String expectedPlanKey = "landing/initial_full/20780/130989/manifest/data_package_manifest.json";
 
         S3PutRequestBodyMatcher<VersionCursor> cursorUpdateMatcher =
                 new S3PutRequestBodyMatcher<>(TEST_FULL_UPDATE_CURSOR_JSON, VersionCursor.class);
@@ -360,13 +359,13 @@ class DiscoveryServiceTest {
                                 JSON));
 
         when(osClient.json(
-                        "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_gb_royalmailaddress_orderSummary.json"))
+                "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_gb_royalmailaddress_orderSummary.json"))
                 .thenReturn(
                         jsonFileToJsonNode(
                                 "OsData/Full/add_gb_royalmailaddress_orderSummary.json", JSON));
 
         when(osClient.json(
-                        "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_isl_royalmailaddress_orderSummary.json"))
+                "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_isl_royalmailaddress_orderSummary.json"))
                 .thenReturn(
                         jsonFileToJsonNode(
                                 "OsData/Full/add_isl_royalmailaddress_orderSummary.json", JSON));
@@ -394,8 +393,8 @@ class DiscoveryServiceTest {
 
         verify(s3Client).putObject(eq(updateCursorRequest), argThat(cursorUpdateMatcher));
         verify(s3Client).putObject(eq(saveManifestRequest), argThat(manifestMatcher));
-        verifyOrderSummarySaved("initial_full/20780/130989", "add_gb_royalmailaddress");
-        verifyOrderSummarySaved("initial_full/20780/130989", "add_isl_royalmailaddress");
+        verifyOrderSummarySaved("landing/initial_full/20780/130989", "add_gb_royalmailaddress");
+        verifyOrderSummarySaved("landing/initial_full/20780/130989", "add_isl_royalmailaddress");
 
         verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_gb_royalmailaddress");
         verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_isl_royalmailaddress");
@@ -449,14 +448,14 @@ class DiscoveryServiceTest {
                                 JSON));
 
         when(osClient.json(
-                        "https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104/downloads?fileName=add_gb_royalmailaddress_orderSummary.json"))
+                "https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104/downloads?fileName=add_gb_royalmailaddress_orderSummary.json"))
                 .thenReturn(
                         jsonFileToJsonNode(
                                 "OsData/COU/add_gb_royalmailaddress_orderSummary_incorrect_target_date.json",
                                 JSON));
 
         when(osClient.json(
-                        "https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104/downloads?fileName=add_isl_royalmailaddress_orderSummary.json"))
+                "https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104/downloads?fileName=add_isl_royalmailaddress_orderSummary.json"))
                 .thenReturn(
                         jsonFileToJsonNode(
                                 "OsData/COU/add_isl_royalmailaddress_orderSummary.json", JSON));
@@ -485,14 +484,14 @@ class DiscoveryServiceTest {
                                 JSON));
 
         when(osClient.json(
-                        "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_gb_royalmailaddress_orderSummary.json"))
+                "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_gb_royalmailaddress_orderSummary.json"))
                 .thenReturn(
                         jsonFileToJsonNode(
                                 "OsData/Full/add_gb_royalmailaddress_orderSummary_incorrect_target_date.json",
                                 JSON));
 
         when(osClient.json(
-                        "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_isl_royalmailaddress_orderSummary.json"))
+                "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_isl_royalmailaddress_orderSummary.json"))
                 .thenReturn(
                         jsonFileToJsonNode(
                                 "OsData/Full/add_isl_royalmailaddress_orderSummary.json", JSON));
@@ -639,13 +638,13 @@ class DiscoveryServiceTest {
         try {
             discoveryService.discover(
                     """
-                    {
-                      "mode":"FULL",
-                      "versions": {
-                          "version_id": "130989"
-                      }
-                    }
-                    """);
+                            {
+                              "mode":"FULL",
+                              "versions": {
+                                  "version_id": "130989"
+                              }
+                            }
+                            """);
             fail("Should have thrown an exception");
         } catch (Throwable throwable) {
             assertEquals("Missing data_package", throwable.getMessage());
@@ -657,13 +656,13 @@ class DiscoveryServiceTest {
         try {
             discoveryService.discover(
                     """
-                    {
-                      "mode":"FULL",
-                      "versions": {
-                          "data_package": "130989"
-                      }
-                    }
-                    """);
+                            {
+                              "mode":"FULL",
+                              "versions": {
+                                  "data_package": "130989"
+                              }
+                            }
+                            """);
             fail("Should have thrown an exception");
         } catch (Throwable throwable) {
             assertEquals("Missing version_id", throwable.getMessage());
@@ -675,10 +674,10 @@ class DiscoveryServiceTest {
         try {
             discoveryService.discover(
                     """
-                    {
-                      "mode":"FULL"
-                    }
-                    """);
+                            {
+                              "mode":"FULL"
+                            }
+                            """);
             fail("Should have thrown an exception");
         } catch (Throwable throwable) {
             assertEquals(
@@ -828,13 +827,13 @@ class DiscoveryServiceTest {
 
     @Test
     void shouldThrowExceptionPackagesForFeed() throws Exception {
-        when(properties.packageForFeed(KeyLayout.Feed.DAILY_COU)).thenReturn("");
+        when(properties.packagesForFeed(KeyLayout.Feed.DAILY_COU)).thenReturn(List.of());
         discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, JSON);
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> discoveryService.discover(COU_REQUEST_JSON));
 
-        assertEquals("No daily_cou packages configured in OS_PACKAGES",
+        assertEquals("Exactly one daily_cou package must be configured in OS_PACKAGES",
                 exception.getMessage());
     }
 

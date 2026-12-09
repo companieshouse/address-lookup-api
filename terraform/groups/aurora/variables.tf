@@ -22,6 +22,12 @@ variable "instances" {
   }
 }
 
+variable "deletion_protection" {
+  type        = bool
+  description = "Whether the Aurora cluster can be deleted. Set per environment in the profile vars; see the README's rebuild steps."
+  default     = true
+}
+
 variable "release_bucket_name" {
   type        = string
   description = "The S3 bucket holding the db-bootstrap Lambda release artefact"
@@ -41,7 +47,7 @@ variable "db_bootstrap_memory_size" {
 variable "db_bootstrap_timeout_seconds" {
   type        = number
   description = "Timeout, in seconds, for the db-bootstrap Lambda"
-  default     = 120
+  default     = 1800
 }
 
 variable "db_migrate_function_name" {

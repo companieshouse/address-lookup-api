@@ -67,3 +67,16 @@ data "aws_ssm_parameter" "global_secret" {
 data "vault_generic_secret" "shared_s3" {
   path = "aws-accounts/shared-services/s3"
 }
+# Created by terraform/groups/aurora, which must be applied first.
+data "aws_rds_cluster" "aurora" {
+  cluster_identifier = "${var.environment}-${local.database_service_name}"
+}
+
+data "aws_security_group" "aurora" {
+  vpc_id = data.aws_vpc.vpc.id
+
+  filter {
+    name   = "group-name"
+    values = ["${var.environment}-${local.database_service_name}-rds-sg"]
+  }
+}

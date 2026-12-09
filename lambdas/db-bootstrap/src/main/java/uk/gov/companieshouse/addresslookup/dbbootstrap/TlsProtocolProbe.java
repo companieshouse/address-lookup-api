@@ -95,10 +95,10 @@ public final class TlsProtocolProbe {
 
             StopAtServerCertificate stopper = new StopAtServerCertificate();
             SSLContext context = SSLContext.getInstance("TLS");
-            context.init(null, new TrustManager[] {stopper}, null);
+            context.init(null, new TrustManager[]{stopper}, null);
             try (SSLSocket tls =
                     (SSLSocket) context.getSocketFactory().createSocket(socket, host, port, true)) {
-                tls.setEnabledProtocols(new String[] {protocol});
+                tls.setEnabledProtocols(new String[]{protocol});
                 tls.startHandshake();
                 return new Outcome(
                         Result.REFUSED, "handshake completed without a server certificate");

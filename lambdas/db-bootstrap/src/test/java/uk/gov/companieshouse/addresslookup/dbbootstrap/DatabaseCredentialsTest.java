@@ -5,9 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.Test;
-
 import java.util.Map;
+import org.junit.jupiter.api.Test;
 
 class DatabaseCredentialsTest {
 
@@ -16,9 +15,9 @@ class DatabaseCredentialsTest {
         DatabaseCredentials credentials =
                 DatabaseCredentials.fromJson(
                         """
-                        {"jdbcUrl":"jdbc:postgresql://cidev-address-rds.cluster-abc.eu-west-2.rds.amazonaws.com:5432/addressdb?sslmode=require",
-                         "username":"address_lookup_owner","password":"s3cret"}\
-                        """);
+                                {"jdbcUrl":"jdbc:postgresql://cidev-address-rds.cluster-abc.eu-west-2.rds.amazonaws.com:5432/addressdb?sslmode=require",
+                                 "username":"address_lookup_owner","password":"s3cret"}\
+                                """);
 
         assertEquals(
                 "cidev-address-rds.cluster-abc.eu-west-2.rds.amazonaws.com", credentials.host());
@@ -32,8 +31,8 @@ class DatabaseCredentialsTest {
         DatabaseCredentials credentials =
                 DatabaseCredentials.fromJson(
                         """
-                        {"host":"writer.example","port":6543,"dbname":"addressdb","username":"owner","password":"pw"}\
-                        """);
+                                {"host":"writer.example","port":6543,"dbname":"addressdb","username":"owner","password":"pw"}\
+                                """);
 
         assertEquals(
                 "jdbc:postgresql://writer.example:6543/addressdb?sslmode=require",
@@ -79,16 +78,14 @@ class DatabaseCredentialsTest {
                 () -> DatabaseCredentials.fromJson("{\"username\":\"u\",\"password\":\"p\"}"));
         assertThrows(
                 IllegalArgumentException.class,
-                () ->
-                        DatabaseCredentials.fromJson(
-                                """
+                () -> DatabaseCredentials.fromJson(
+                        """
                                 {"jdbcUrl":"jdbc:postgresql://h/d","username":"u","password":""}\
                                 """));
         assertThrows(
                 IllegalArgumentException.class,
-                () ->
-                        DatabaseCredentials.fromJson(
-                                """
+                () -> DatabaseCredentials.fromJson(
+                        """
                                 {"jdbcUrl":"jdbc:mysql://h/d","username":"u","password":"p"}\
                                 """));
     }

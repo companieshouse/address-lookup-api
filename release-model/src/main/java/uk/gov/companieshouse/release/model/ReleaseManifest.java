@@ -57,12 +57,13 @@ public record ReleaseManifest(
     }
 
     /** A detached wire-format copy for adapters that need to publish or amend a description. */
-    public JsonNode json() throws JsonProcessingException {
+    public JsonNode json() throws com.fasterxml.jackson.core.JsonProcessingException {
         return ReleaseJson.MAPPER.readTree(document);
     }
 
     public static ReleaseManifest read(JsonNode node) {
-        if (!node.isObject()) throw new IllegalArgumentException("Manifest must be an object");
+        if (!node.isObject())
+            throw new IllegalArgumentException("Manifest must be an object");
 
         verifyFields(node);
 

@@ -109,7 +109,13 @@ public final class DiscoveryService {
 
     public ReleaseManifest discover(String event) throws PermanentFailureException,
             TransientFailureException {
-        return discover(detail(event));
+        JsonNode input;
+        try {
+            input = detail(event);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Invalid event detail", e);
+        }
+        return discover(input);
     }
 
     private ReleaseManifest discover(JsonNode input) throws PermanentFailureException,
@@ -117,8 +123,10 @@ public final class DiscoveryService {
         SupplyType mode = deriveMode(input);
         String packageId = null;
         if (mode == COU) {
-            packageId = properties.packageForFeed(KeyLayout.Feed.DAILY_COU);
-            check(packageId != null && !packageId.isEmpty(), "No daily_cou packages configured in OS_PACKAGES");
+            // Temporary until ALS-181 replaces OS_PACKAGES with FEED and OS_PACKAGE_ID.
+            List<String> packageIds = properties.packagesForFeed(KeyLayout.Feed.DAILY_COU);
+            check(packageIds.size() == 1, "Exactly one daily_cou package must be configured in OS_PACKAGES");
+            packageId = packageIds.getFirst();
         }
         return discover(input, packageId);
     }
@@ -379,7 +387,8 @@ public final class DiscoveryService {
     }
 
     private boolean matchDownloadToDataset(Download download, String dataset) {
-        if (download == null || StringUtils.isEmpty(download.fileName())) return false;
+        if (download == null || StringUtils.isEmpty(download.fileName()))
+            return false;
 
         return (dataset != null && dataset.equals(download.fileName()));
     }

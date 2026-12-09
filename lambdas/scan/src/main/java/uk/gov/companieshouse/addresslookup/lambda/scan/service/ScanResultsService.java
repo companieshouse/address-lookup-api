@@ -3,9 +3,11 @@ package uk.gov.companieshouse.addresslookup.lambda.scan.service;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 
 import com.fasterxml.jackson.databind.JsonNode;
-
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Component;
-
 import uk.gov.companieshouse.addresslookup.lambda.scan.InvalidReason;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.Commands;
@@ -15,15 +17,9 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.ObjectKe
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-
 /**
- * Stateless router for GuardDuty scan results. It never touches S3 or stores state; duplicate
- * events are republished and downstream processing must be repeatable. A failed publish throws so
- * that the invocation is retried.
+ * Historical GuardDuty routing contract. The retired handler never calls this service, and
+ * Commands refuses to publish ingestion events.
  */
 @Component
 public final class ScanResultsService {
@@ -72,7 +68,8 @@ public final class ScanResultsService {
                         case MANIFEST -> "ManifestReady";
                         case UNPACK_STATE, ORDER_SUMMARY -> "IGNORED_OBJECT";
                     };
-            if (!"IGNORED_OBJECT".equals(decision)) commands.sendIngestion(decision, payload);
+            if (!"IGNORED_OBJECT".equals(decision))
+                commands.sendIngestion(decision, payload);
         } else {
             rejectionCode = "THREATS_FOUND".equals(result) ? MALWARE_FOUND : "SCAN_INCONCLUSIVE";
             String message =
@@ -105,8 +102,10 @@ public final class ScanResultsService {
                 || !DETAIL_TYPE.equals(text(input, "detail-type"))) {
             return new Validation(parsed, InvalidReason.UNEXPECTED_SOURCE_OR_DETAIL_TYPE);
         }
-        if (parsed == null) return new Validation(null, InvalidReason.INVALID_OBJECT_KEY);
-        if (versionId == null) return new Validation(parsed, InvalidReason.MISSING_VERSION_ID);
+        if (parsed == null)
+            return new Validation(null, InvalidReason.INVALID_OBJECT_KEY);
+        if (versionId == null)
+            return new Validation(parsed, InvalidReason.MISSING_VERSION_ID);
         return new Validation(
                 parsed,
                 landingBucket.equals(bucket) ? null : InvalidReason.UNKNOWN_BUCKET_FOR_OBJECT_KEY);
@@ -121,7 +120,8 @@ public final class ScanResultsService {
         payload.put("step", parsed == null ? "scan" : step(parsed.fileType()));
         payload.put("code", code);
         payload.put("message", message);
-        if (objectUri != null) payload.put("objectUri", objectUri);
+        if (objectUri != null)
+            payload.put("objectUri", objectUri);
         commands.sendIngestion("StepRejected", payload);
         return "StepRejected:" + code;
     }
@@ -131,7 +131,8 @@ public final class ScanResultsService {
         payload.put("schemaVersion", 1);
         if (parsed != null) {
             payload.put("releaseId", parsed.releaseId());
-            if (parsed.dataset() != null) payload.put("dataset", parsed.dataset().datasetName());
+            if (parsed.dataset() != null)
+                payload.put("dataset", parsed.dataset().datasetName());
         }
         return payload;
     }
@@ -139,9 +140,12 @@ public final class ScanResultsService {
     private static Map<String, Object> objectReference(
             String bucket, String key, String versionId) {
         Map<String, Object> object = new LinkedHashMap<>();
-        if (bucket != null) object.put("bucket", bucket);
-        if (key != null) object.put("key", key);
-        if (versionId != null) object.put("versionId", versionId);
+        if (bucket != null)
+            object.put("bucket", bucket);
+        if (key != null)
+            object.put("key", key);
+        if (versionId != null)
+            object.put("versionId", versionId);
         return object;
     }
 
@@ -164,7 +168,8 @@ public final class ScanResultsService {
                         threat.isTextual()
                                 ? threat.asText()
                                 : firstText(threat, "name", "threatName", "threatType");
-                if (name != null) names.add(name);
+                if (name != null)
+                    names.add(name);
             }
         } else if (threats.isTextual()) {
             names.add(threats.asText());
@@ -175,7 +180,8 @@ public final class ScanResultsService {
     private static String firstText(JsonNode node, String... fields) {
         for (String field : fields) {
             String value = text(node, field);
-            if (value != null) return value;
+            if (value != null)
+                return value;
         }
         return null;
     }
@@ -208,7 +214,8 @@ public final class ScanResultsService {
     }
 
     private static void putIfPresent(Map<String, Object> context, String key, Object value) {
-        if (value != null) context.put(key, value);
+        if (value != null)
+            context.put(key, value);
     }
 
     private static String resultOrUnknown(String result) {
@@ -216,7 +223,8 @@ public final class ScanResultsService {
     }
 
     private static String required(String value, String name) {
-        if (value == null || value.isBlank()) throw new IllegalArgumentException("Missing " + name);
+        if (value == null || value.isBlank())
+            throw new IllegalArgumentException("Missing " + name);
         return value;
     }
 

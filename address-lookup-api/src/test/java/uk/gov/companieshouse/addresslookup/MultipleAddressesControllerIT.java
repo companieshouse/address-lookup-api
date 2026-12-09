@@ -1,19 +1,20 @@
 package uk.gov.companieshouse.addresslookup;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import static uk.gov.companieshouse.logging.util.LogContextProperties.REQUEST_ID;
 
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import java.util.stream.Stream;
 
 /**
  * Integration tests for the /multiple-addresses endpoint. Tests the legacy address format with
@@ -29,8 +30,7 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
     void shouldReturnMultipleAddressesGBPostcode() throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", "AB101AU")
+                        get("/multiple-addresses/{postcode}", "AB101AU")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
@@ -48,19 +48,47 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
 
     /** Verifies each approved regional fixture through the legacy list endpoint. */
     @ParameterizedTest
-    @MethodSource("uk.gov.companieshouse.addresslookup.BorderPostcodeFixtures#cases")
+    @MethodSource("uk.gov.companieshouse.addresslookup.BorderPostcodeFixtures#multipleAddressesCases")
     void shouldReturnMultipleAddressesForBorderPostcodes(
             String postcode, String expectedPostcode, String expectedCountry) throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", postcode)
+                        get("/multiple-addresses/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$.length()").value(greaterThan(0)))
                 .andExpect(jsonPath("$[0].postcode").value(expectedPostcode))
                 .andExpect(jsonPath("$[0].country").value(expectedCountry));
+    }
+
+    /** LL13 7TD has one organisation-only address with no premise, so the list is empty. */
+    @Test
+    void shouldLeaveOutAddressesWithoutAPremise() throws Exception {
+        this.mockMvc
+                .perform(
+                        get("/multiple-addresses/{postcode}", "LL137TD")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    /**
+     * Pins the current order: building number as a number, then rows with no number, then
+     * building name. Legacy does not sort, so this order is our own and must not change by accident.
+     * By udprn alone, 9 would come first.
+     */
+    @Test
+    void shouldReturnAddressesInTheCurrentSortOrder() throws Exception {
+        this.mockMvc
+                .perform(
+                        get("/multiple-addresses/{postcode}", "SY11EB")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$[*].premise")
+                                .value(contains("5", "6", "9", "10", "7-8", "7A", "7B")));
     }
 
     @ParameterizedTest
@@ -74,8 +102,7 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
             throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", postcode)
+                        get("/multiple-addresses/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
@@ -93,17 +120,16 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
             String postcode, String premise, String addressLine1) throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", postcode)
+                        get("/multiple-addresses/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(
                         jsonPath(
-                                        "$[?(@.premise == '"
-                                                + premise
-                                                + "' && @.addressLine1 == '"
-                                                + addressLine1
-                                                + "')]")
+                                "$[?(@.premise == '"
+                                        + premise
+                                        + "' && @.addressLine1 == '"
+                                        + addressLine1
+                                        + "')]")
                                 .isNotEmpty());
     }
 
@@ -114,42 +140,41 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "   ",
-                "A",
-                "AB124NYEXTRA",
-                "INVALID",
-                "ZZZZZZ",
-                "INVALID@POSTCODE",
-                "12345",
-                "LU49P1",
-                "' OR '1'='1",
-                "<script>alert(1)</script>"
+                    "   ",
+                    "A",
+                    "AB124NYEXTRA",
+                    "INVALID",
+                    "ZZZZZZ",
+                    "INVALID@POSTCODE",
+                    "12345",
+                    "LU49P1",
+                    "' OR '1'='1",
+                    "<script>alert(1)"
             })
     void shouldReturnEmptyListForInvalidPostcode(String postcode) throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", postcode)
+                        get("/multiple-addresses/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
     }
 
     @Test
-    void shouldReturnBadRequestForMissingPostcodeParameter() throws Exception {
+    void shouldReturnNotFoundForTheRemovedQueryParameterRoute() throws Exception {
         this.mockMvc
                 .perform(
                         get("/address-lookup-api/multiple-addresses")
+                                .queryParam("postcode", "AB101AU")
                                 .header(REQUEST_ID.value(), "request_id"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @Test
     void shouldAcceptLowerCasePostcodeWithoutSpace() throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", "ab101au")
+                        get("/multiple-addresses/{postcode}", "ab101au")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].postcode").value("AB10 1AU"));
@@ -160,21 +185,23 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
     void shouldReturnEmptyListForPostcodeContainingSpaces(String postcode) throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", postcode)
+                        get("/multiple-addresses/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
     }
 
+    /** Legacy has no route for an empty postcode, so Go returns its default plain-text 404. */
     @Test
     void shouldReturnNotFoundForEmptyPostcode() throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", "")
+                        get("/multiple-addresses/{postcode}", "")
                                 .header(REQUEST_ID.value(), "request_id"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentType("text/plain;charset=UTF-8"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(content().string("404 page not found\n"));
     }
 
     @ParameterizedTest
@@ -182,8 +209,7 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
     void shouldReturnEmptyArrayForUnknownPostcode(String postcode) throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", postcode)
+                        get("/multiple-addresses/{postcode}", postcode)
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
@@ -194,8 +220,7 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
     void shouldVerifyAllAddressesHavePremiseField() throws Exception {
         this.mockMvc
                 .perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", "AB101AU")
+                        get("/multiple-addresses/{postcode}", "AB101AU")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
@@ -221,8 +246,8 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
         return Stream.of(
                 Arguments.of("BT100EQ", "BT10 0EQ", "GARRON CRESCENT", "BELFAST", "GB-NIR"),
                 Arguments.of("BT513TU", "BT51 3TU", "GRANARY CLOSE", "COLERAINE", "GB-NIR"),
-                Arguments.of("GY79AD", "GY7 9AD", "RUE DES HECHES", "GUERNSEY", "Channel Islands"),
+                Arguments.of("GY79AD", "GY7 9AD", "RUE DES HECHES", "GUERNSEY", "Channel Island"),
                 Arguments.of("IM11BD", "IM1 1BD", "2 PRINCES STREET", "ISLE OF MAN", "Isle of Man"),
-                Arguments.of("JE27NA", "JE2 7NA", "LES GRANDS VAUX", "JERSEY", "Channel Islands"));
+                Arguments.of("JE27NA", "JE2 7NA", "LES GRANDS VAUX", "JERSEY", "Channel Island"));
     }
 }

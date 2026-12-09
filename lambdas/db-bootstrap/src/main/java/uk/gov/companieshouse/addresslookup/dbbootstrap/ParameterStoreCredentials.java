@@ -1,8 +1,7 @@
 package uk.gov.companieshouse.addresslookup.dbbootstrap;
 
-import software.amazon.awssdk.services.ssm.SsmClient;
-
 import java.util.function.Function;
+import software.amazon.awssdk.services.ssm.SsmClient;
 
 /**
  * Reads a credentials SecureString on every invocation, so a rotation in Vault reaches the function

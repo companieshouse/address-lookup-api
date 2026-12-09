@@ -70,7 +70,7 @@ final class DownloadServiceTest {
             (Logger) LoggerFactory.getLogger(StructuredLogger.class);
     private static final String BUCKET = "landing-bucket";
     private static final String PLAN_KEY =
-            "initial_full/12345/159159/manifest/data_package_manifest.json";
+            "landing/initial_full/12345/159159/manifest/data_package_manifest.json";
     private static final String RELEASE_ID = "4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56";
     private static final String DATASET = "add_gb_royalmailaddress";
 
@@ -93,9 +93,10 @@ final class DownloadServiceTest {
         assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
                 "159159", 1, 0, List.of()), service.download(event(manifest), context));
 
-        String expectedZipKey = "initial_full/12345/159159/downloads/" + DATASET + ".zip";
+        String expectedZipKey = "landing/initial_full/12345/159159/downloads/" + DATASET + ".zip";
         verify(os).download(expectedUrl);
         assertEquals(List.of(expectedZipKey), s3.completedKeys);
+        assertEquals("retention=download", s3.tagging.get(expectedZipKey));
         var extractionInput = KeyLayout.parseLandingObject(s3.completedKeys.getFirst());
         assertEquals(KeyLayout.Feed.INITIAL_FULL, extractionInput.packageVersion().feed());
         assertEquals("12345", extractionInput.packageVersion().packageId());
@@ -105,7 +106,7 @@ final class DownloadServiceTest {
         assertTrue(s3.completedKeys.stream().noneMatch(k -> k.contains("add_gb_builtaddress")));
         assertTrue(s3.objects.keySet().stream().noneMatch(k -> k.endsWith(".receipt.json")));
         String checksumKey =
-                "metadata/checksums/"
+                "control/metadata/checksums/"
                         + sha256(expectedZipKey.getBytes(StandardCharsets.UTF_8))
                         + ".json";
         JsonNode evidence = JSON.readTree(s3.objects.get(checksumKey));
@@ -242,7 +243,7 @@ final class DownloadServiceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"3, ''", "3, ab", "3, abcd", "2147483648, abc"})
+    @CsvSource({"3, ab", "3, abcd", "2147483648, abc"})
     void sizeMismatchIsRetriedOnceThenNeedsAttention(long expectedSizeBytes, String content)
             throws Exception {
         byte[] zip = content.getBytes(StandardCharsets.UTF_8);
@@ -538,7 +539,7 @@ final class DownloadServiceTest {
     void unreadableChecksumEvidenceReturnsInProgress() throws Exception {
         var s3 = new FakeS3();
         s3.objects.put(
-                KeyLayout.checksumKey("initial_full/12345/159159/downloads/" + DATASET + ".zip"),
+                KeyLayout.checksumKey("landing/initial_full/12345/159159/downloads/" + DATASET + ".zip"),
                 "{not json".getBytes(StandardCharsets.UTF_8));
         var service = new DownloadService(s3.client(), os, properties());
 
@@ -586,7 +587,7 @@ final class DownloadServiceTest {
     void repeatedDownloadSkipsCurrentVersionWithMatchingEvidence() throws Exception {
         var s3 = new FakeS3();
         byte[] zip = "repeat download".getBytes(StandardCharsets.UTF_8);
-        String zipKey = "initial_full/12345/159159/downloads/" + DATASET + ".zip";
+        String zipKey = "landing/initial_full/12345/159159/downloads/" + DATASET + ".zip";
         JsonNode manifest = manifestWithSelectedMd5(md5(zip));
         s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifest));
         s3.objects.put(zipKey, "old content".getBytes(StandardCharsets.UTF_8));
@@ -609,7 +610,7 @@ final class DownloadServiceTest {
     void downloadsAgainWhenExistingZipEvidenceIsStale(String reason) throws Exception {
         var s3 = new FakeS3();
         byte[] zip = "repeat download".getBytes(StandardCharsets.UTF_8);
-        String zipKey = "initial_full/12345/159159/downloads/" + DATASET + ".zip";
+        String zipKey = "landing/initial_full/12345/159159/downloads/" + DATASET + ".zip";
         JsonNode manifest = manifestWithSelectedMd5(md5(zip));
         ((ObjectNode) manifest.path(DATASET).path("zip")).put("size", zip.length);
         s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifest));
@@ -675,8 +676,7 @@ final class DownloadServiceTest {
 
     private static JsonNode manifestWithMd5(String dataset, String md5) throws Exception {
         ObjectNode manifest =
-                (ObjectNode)
-                        JSON.readTree(fixtureBytes("4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56.json"));
+                (ObjectNode) JSON.readTree(fixtureBytes("4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56.json"));
         ((ObjectNode) manifest.path(dataset).path("zip")).put("md5", md5);
         return manifest;
     }

@@ -5,11 +5,13 @@ import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeS
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.sha;
 
 import com.amazonaws.services.lambda.runtime.Context;
-
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Component;
-
 import software.amazon.awssdk.services.s3.S3Client;
-
 import uk.gov.companieshouse.addresslookup.lambda.shared.storage.ReconciliationCursor;
 import uk.gov.companieshouse.addresslookup.lambda.shared.storage.ReleaseStore;
 import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
@@ -24,12 +26,6 @@ import uk.gov.companieshouse.logging.LoggerFactory;
 import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.DatasetCatalog;
 import uk.gov.companieshouse.release.model.ReleaseManifest;
-
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
 
 /**
  * Events are wake-ups only; persisted immutable descriptions and clean evidence authorize import.
@@ -65,14 +61,13 @@ public final class ImportService {
         var cursors =
                 Arrays.stream(KeyLayout.Feed.values())
                         .map(
-                                feed ->
-                                        new ReconciliationCursor(
-                                                s3,
-                                                controlBucket,
-                                                bucket,
-                                                KeyLayout.feedManifestPrefix(feed),
-                                                "imports-" + feed.name(),
-                                                KeyLayout::isDataPackageManifestKey))
+                                feed -> new ReconciliationCursor(
+                                        s3,
+                                        controlBucket,
+                                        bucket,
+                                        KeyLayout.feedManifestPrefix(feed),
+                                        "imports-" + feed.name(),
+                                        KeyLayout::isDataPackageManifestKey))
                         .toList();
         return reconcile(new ReleaseStore(s3), cursors, bucket, context);
     }
@@ -95,7 +90,8 @@ public final class ImportService {
                     count < properties.sweepLimit() && context.getRemainingTimeInMillis() > 60000;
                     count++) {
                 var next = cursor.next();
-                if (next.isEmpty() || !visited.add(next.get())) break;
+                if (next.isEmpty() || !visited.add(next.get()))
+                    break;
                 String key = next.get();
                 try {
                     importManifest(store, bucket, key, context, failures);
@@ -110,7 +106,7 @@ public final class ImportService {
             var failure =
                     new IllegalStateException(
                             "Some manifests, files or promotions failed; successful work remains"
-                                + " committed for retry");
+                                    + " committed for retry");
             // Lambda's serialized exception does not reliably include suppressed causes.
             for (Exception cause : failures) {
                 LOG.error(
@@ -149,18 +145,22 @@ public final class ImportService {
             List<Exception> failures)
             throws Exception {
         var existing = releases.findByManifestKey(key);
-        if (existing.isPresent() && existing.get().getStatus() != Release.Status.PROCESSING) return;
+        if (existing.isPresent() && existing.get().getStatus() != Release.Status.PROCESSING)
+            return;
         String manifestVersion = store.version(bucket, key);
-        if (!store.isClean(bucket, key, manifestVersion)) return;
+        if (!store.isClean(bucket, key, manifestVersion))
+            return;
         var node = store.read(bucket, key, manifestVersion);
-        if (node == null) return;
+        if (node == null)
+            return;
         check(
                 packageVersion.packageId().equals(required(node, "dataPackageId"))
                         && packageVersion.versionId().equals(required(node, "versionId")),
                 "Manifest package/version does not match its Landing key");
         var manifest = ReleaseManifest.read(node);
         existing = releases.findById(manifest.id());
-        if (existing.isPresent() && existing.get().getStatus() != Release.Status.PROCESSING) return;
+        if (existing.isPresent() && existing.get().getStatus() != Release.Status.PROCESSING)
+            return;
         registration.register(
                 manifest,
                 key,
@@ -171,7 +171,8 @@ public final class ImportService {
     private void promoteAvailable(List<Exception> failures, Context context) {
         // Ordered, bounded candidates: later releases cannot bypass their predecessor anyway.
         for (var release : releases.findTop20ByStatusOrderByValidToAsc(Release.Status.PROCESSING)) {
-            if (context.getRemainingTimeInMillis() < 30000) break;
+            if (context.getRemainingTimeInMillis() < 30000)
+                break;
             try {
                 promotion.promote(release.getId());
             } catch (Exception failure) {
@@ -189,7 +190,8 @@ public final class ImportService {
             Context context) {
         var failures = new ArrayList<Exception>();
         for (var dataset : DatasetCatalog.datasets()) {
-            if (context.getRemainingTimeInMillis() < 60000) break;
+            if (context.getRemainingTimeInMillis() < 60000)
+                break;
             try {
                 importDataset(store, bucket, manifest, packageVersion, dataset);
             } catch (Exception failure) {
@@ -208,11 +210,14 @@ public final class ImportService {
             throws Exception {
         String key =
                 KeyLayout.extractedCsvKey(packageVersion, dataset, dataset.datasetName() + ".csv");
-        if (!store.exists(bucket, key)) return;
+        if (!store.exists(bucket, key))
+            return;
         String version = store.version(bucket, key);
-        if (!store.isClean(bucket, key, version)) return;
+        if (!store.isClean(bucket, key, version))
+            return;
         var evidence = store.read(bucket, KeyLayout.checksumKey(key));
-        if (evidence == null) return;
+        if (evidence == null)
+            return;
         check(version.equals(required(evidence, "versionId")), "CSV checksum version mismatch");
         String checksum = required(evidence, "sha256");
         check(checksum.matches("[a-f0-9]{64}"), "Invalid CSV checksum evidence");

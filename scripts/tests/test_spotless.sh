@@ -6,7 +6,7 @@ work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 mkdir -p "$work_dir/project/scripts" "$work_dir/project/nested path" "$work_dir/bin"
 cp "$root/scripts/spotless.sh" "$work_dir/project/scripts/"
-cp "$root/pom.xml" "$work_dir/project/"
+cp "$root/pom.xml" "$root/eclipse-formatter.xml" "$work_dir/project/"
 cat >"$work_dir/bin/mvn" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -19,6 +19,7 @@ while (( $# )); do
     shift
 done
 [[ -f "$pom" ]] || exit 9
+[[ -f "$(dirname "$pom")/eclipse-formatter.xml" ]] || exit 10
 while IFS= read -r -d '' file; do
     sed 's/[[:blank:]]*$//' "$file" >"$file.formatted"
     mv "$file.formatted" "$file"

@@ -3,11 +3,9 @@ package uk.gov.companieshouse.release.model;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import org.junit.jupiter.api.Test;
-
-import uk.gov.companieshouse.release.model.utils.TestUtils;
-
 import java.time.LocalDate;
+import org.junit.jupiter.api.Test;
+import uk.gov.companieshouse.release.model.utils.TestUtils;
 
 class PackageVersionDataTest {
 

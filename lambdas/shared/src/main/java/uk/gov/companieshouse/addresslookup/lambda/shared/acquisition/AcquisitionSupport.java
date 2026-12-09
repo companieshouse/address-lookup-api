@@ -3,17 +3,15 @@ package uk.gov.companieshouse.addresslookup.lambda.shared.acquisition;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
-
+import java.util.UUID;
 import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.DatasetCatalog;
-
-import java.util.UUID;
 
 public final class AcquisitionSupport {
 
     private AcquisitionSupport() {}
 
-    public static DatasetCatalog.Table table(String name) throws Exception {
+    public static DatasetCatalog.Table table(String name) {
         return DatasetCatalog.table(Dataset.named(name));
     }
 

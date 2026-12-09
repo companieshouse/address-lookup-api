@@ -44,7 +44,7 @@ public final class DownloadService {
 
     private static final String ZIP_FILE_UPLOAD_ERROR_MESSAGE =
             "Error occurred whilst attempting to verify if the ZIP file has previously been stored"
-                + " in the S3 bucket.";
+                    + " in the S3 bucket.";
 
     private static final String REASON_CODE_ZIP_FILE_UPLOAD_FAILURE = "ZIP_FILE_UPLOAD_FAILURE";
 

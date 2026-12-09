@@ -3,9 +3,10 @@ package uk.gov.companieshouse.addresslookup;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import static uk.gov.companieshouse.logging.util.LogContextProperties.REQUEST_ID;
 
 import org.junit.jupiter.api.Test;
@@ -31,11 +32,10 @@ import org.testcontainers.utility.DockerImageName;
 class AddressLookupApplicationIT {
 
     @SuppressWarnings("resource")
-    @Container
-    private static final PostgreSQLContainer POSTGRES =
+    @Container private static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(
-                            DockerImageName.parse("postgis/postgis:18-3.6")
-                                    .asCompatibleSubstituteFor("postgres"))
+                    DockerImageName.parse("postgis/postgis:18-3.6")
+                            .asCompatibleSubstituteFor("postgres"))
                     .withCreateContainerCmdModifier(command -> command.withPlatform("linux/amd64"));
 
     @Autowired protected MockMvc mockMvc;
@@ -63,7 +63,7 @@ class AddressLookupApplicationIT {
         Integer historyTables =
                 jdbcTemplate.queryForObject(
                         "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema ="
-                            + " 'public' AND table_name = 'flyway_schema_history'",
+                                + " 'public' AND table_name = 'flyway_schema_history'",
                         Integer.class);
 
         assertNotNull(historyTables);
@@ -78,5 +78,15 @@ class AddressLookupApplicationIT {
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    /** The legacy health check answers like legacy and does not replace the Actuator one. */
+    @Test
+    void shouldReturn200WithAnEmptyBodyFromTheLegacyHealthcheck() throws Exception {
+        this.mockMvc
+                .perform(get("/healthcheck").header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Content-Type"))
+                .andExpect(content().string(""));
     }
 }

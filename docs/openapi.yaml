@@ -139,10 +139,12 @@ paths:
       tags: [Health]
       operationId: healthcheck
       summary: Return a successful health response
-      description: Always returns 200 with an empty body; does not check the database.
+      description: >
+        The public legacy service returns 204 with no body. This describes the
+        legacy service, not the new address-lookup-api healthcheck (which returns 200).
       responses:
-        '200':
-          description: Healthy. Empty body; no Content-Type.
+        '204':
+          description: No Content. Empty body; no Content-Type.
 components:
   parameters:
     Postcode:

@@ -80,8 +80,7 @@ test-unit: lint-openapi
 
 .PHONY: lint-openapi
 lint-openapi:
-	npm ci --ignore-scripts --no-audit --no-fund
-	npm run lint:openapi
+	npx --yes @redocly/cli@2.87.0 lint docs/openapi.yaml
 
 .PHONY: tidy spotless-check
 tidy:

@@ -16,11 +16,14 @@ import java.util.Objects;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import uk.gov.companieshouse.addresslookup.lambda.download.NeedsAttentionException;
+import uk.gov.companieshouse.addresslookup.lambda.download.RunFailure;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadResponse;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
+import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsHttpStatusException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.storage.ReleaseStore;
 import uk.gov.companieshouse.addresslookup.lambda.shared.storage.StreamingS3;
 import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
@@ -37,13 +40,15 @@ public final class DownloadService {
     private static final String DOWNLOAD_COMMAND_DATASET = "dataset";
     private static final String MANIFEST_EVENT_FIELD =  "manifest";
     private static final String LOG_RELEASE_ID = "release_id";
+    static final String DOWNLOAD_FILE_FAILED_MESSAGE = "Download file failed";
 
-    private static final String CHECKSUM_FAILURE_MESSAGE = "Download failure, checksum mismatch";
     private static final String ZIP_FILE_UPLOAD_ERROR_MESSAGE =
             "Error occurred whilst attempting to verify if the ZIP file has previously been stored"
                 + " in the S3 bucket.";
 
     private static final String REASON_CODE_ZIP_FILE_UPLOAD_FAILURE = "ZIP_FILE_UPLOAD_FAILURE";
+
+    private static final int MAX_INTEGRITY_ATTEMPTS = 2;
 
     // terraform/groups/s3 expires Landing objects with this tag after landing_retention_days.
     static final String RETENTION_TAGGING = "retention=download";
@@ -54,8 +59,6 @@ public final class DownloadService {
 
     private final ReleaseStore store;
 
-    private String currentFileName;
-
     public DownloadService(S3Client s3, OsClient os, AcquisitionProperties properties) {
         this.s3 = s3;
         this.os = os;
@@ -64,8 +67,7 @@ public final class DownloadService {
         AcquisitionProperties.required(properties.landingBucket(), "LANDING_BUCKET");
     }
 
-    public DownloadResponse download(Map<String, Object> event, Context context)
-            throws PermanentFailureException, TransientFailureException {
+    public DownloadResponse download(Map<String, Object> event, Context context) {
 
         ReleaseManifest releaseManifest = validateEvent(event);
         JsonNode manifestNode = manifestToJsonNode(releaseManifest);
@@ -75,29 +77,53 @@ public final class DownloadService {
         String landingBucket = properties.landingBucket();
 
         int filesDone = 0;
-        int filesRemaining = properties.datasets().size();
+        boolean anyFileDownloaded = false;
         List<String> filesFailed = new ArrayList<>();
-
-        DownloadResponse.Status currentStatus = null;
+        DownloadResponse.Status failureStatus = null;
 
         for (DatasetDefault dataset : properties.datasets()) {
-            String result = processDataSet(dataset.name(), manifestReleaseId, packageVersion, landingBucket,
-                manifestNode, context);
-
-            if ("SKIPPED".equals(result) && currentStatus == null) {
-                currentStatus = DownloadResponse.Status.NOTHING_NEW;
-            } else if ("ZIP_SCAN".equals(result)) {
-                currentStatus = DownloadResponse.Status.IN_PROGRESS;
+            try {
+                String result = processDataSet(dataset.name(), manifestReleaseId, packageVersion,
+                        landingBucket, manifestNode, context);
+                filesDone++;
+                anyFileDownloaded |= "ZIP_SCAN".equals(result);
+            } catch (Exception failure) {
+                // A failed file does not stop the run. It is downloaded again on the next run.
+                RunFailure runFailure = RunFailure.from(failure);
+                String failedFileName =
+                        failure instanceof NeedsAttentionException needsAttention
+                                        && needsAttention.fileName() != null
+                                ? needsAttention.fileName()
+                                : dataset.name() + ".zip";
+                LOG.error(
+                        DOWNLOAD_FILE_FAILED_MESSAGE,
+                        failure,
+                        Map.of(
+                                "status", runFailure.status().name(),
+                                "reason_code", runFailure.reasonCode(),
+                                LOG_RELEASE_ID, manifestReleaseId,
+                                DOWNLOAD_COMMAND_DATASET, dataset.name(),
+                                "file_name", failedFileName));
+                filesFailed.add(failedFileName);
+                failureStatus = RunFailure.moreUrgent(failureStatus, runFailure.status());
+                if (Thread.currentThread().isInterrupted()) {
+                    // The run is being stopped. The other files stay for the next run.
+                    break;
+                }
             }
-            filesDone++;
-            filesRemaining--;
         }
 
-        if (filesRemaining == 0 && currentStatus != DownloadResponse.Status.NOTHING_NEW) {
-            currentStatus = DownloadResponse.Status.COMPLETE;
+        int filesRemaining = properties.datasets().size() - filesDone;
+        DownloadResponse.Status status;
+        if (failureStatus != null) {
+            status = failureStatus;
+        } else if (anyFileDownloaded) {
+            status = DownloadResponse.Status.COMPLETE;
+        } else {
+            status = DownloadResponse.Status.NOTHING_NEW;
         }
 
-        return new DownloadResponse(currentStatus, releaseManifest.type(),
+        return new DownloadResponse(status, releaseManifest.type(),
                 releaseManifest.versionId(), filesDone, filesRemaining,
                 filesFailed);
     }
@@ -119,11 +145,20 @@ public final class DownloadService {
 
         var datasetZipJsonObj = datasetJsonObj.path("zip");
         String datasetFileName = required(datasetZipJsonObj, "fileName");
-        currentFileName = datasetFileName;
         check((dataset + ".zip").equals(datasetFileName), "Unexpected ZIP filename");
 
         String expectedDatasetMd5 = required(datasetZipJsonObj, "md5");
         check(expectedDatasetMd5.matches("(?i)[0-9a-f]{32}"), "Invalid ZIP MD5");
+
+        JsonNode sizeNode = datasetZipJsonObj.path("size");
+        Long expectedSizeBytes = null;
+        // Historical manifests do not contain a size. Supplied sizes must be valid.
+        if (!sizeNode.isMissingNode()) {
+            check(sizeNode.isIntegralNumber() && sizeNode.canConvertToLong()
+                            && sizeNode.longValue() > 0,
+                    "INVALID_ZIP_SIZE: expected a positive byte count");
+            expectedSizeBytes = sizeNode.longValue();
+        }
 
         String datasetUrl = required(datasetZipJsonObj, "url");
 
@@ -133,6 +168,8 @@ public final class DownloadService {
                 readChecksumEvidence(store, landingBucket, zipUploadS3Path, dataset);
         if (evidence != null
                 && expectedDatasetMd5.equalsIgnoreCase(evidence.path("md5").asText())
+                && (expectedSizeBytes == null
+                        || expectedSizeBytes == evidence.path("bytes").asLong(-1))
                 && store.exists(landingBucket, zipUploadS3Path)
                 && store.version(landingBucket, zipUploadS3Path)
                 .equals(evidence.path("versionId").asText())) {
@@ -153,8 +190,7 @@ public final class DownloadService {
                         "source_url",
                         sanitizedDatasetUrl));
 
-        // Stream the supplier ZIP directly into S3 multipart upload. StreamingS3 calculates the MD5
-        // while uploading and completes the upload only when it matches the manifest value.
+        // StreamingS3 validates the size and MD5 before completing the multipart upload.
         StreamingS3.Uploaded upload =
                 getUpload(
                         datasetUrl,
@@ -162,6 +198,7 @@ public final class DownloadService {
                         landingBucket,
                         zipUploadS3Path,
                         expectedDatasetMd5,
+                        expectedSizeBytes,
                         manifestReleaseId,
                         dataset);
 
@@ -195,51 +232,80 @@ public final class DownloadService {
             String landingBucket,
             String zipUploadS3Path,
             String expectedDatasetMd5,
+            Long expectedSizeBytes,
             String manifestReleaseId,
             String downloadCommandDataset)
             throws TransientFailureException, PermanentFailureException {
 
-        try (var inputStream = os.download(datasetUrl)) {
-            return new StreamingS3(s3, context::getRemainingTimeInMillis)
-                    .putOverwrite(
-                            inputStream,
-                            landingBucket,
-                            zipUploadS3Path,
-                            expectedDatasetMd5,
-                            properties.maxZipBytes(),
-                            RETENTION_TAGGING);
-        } catch (StreamingS3.ChecksumMismatchException e) {
-            throw handleChecksumException(
-                    e, manifestReleaseId, downloadCommandDataset, zipUploadS3Path);
-        } catch (StreamingS3.ExistingObjectVerificationException exception) {
-            throw handleExistingObjectVerificationException(
-                    exception, downloadCommandDataset, manifestReleaseId);
-        } catch (NoSuchAlgorithmException exception) {
-            throw PermanentFailureException.builder()
-                    .description(exception.getMessage())
-                    .cause(exception)
-                    .dataset(Dataset.named(downloadCommandDataset))
-                    .reasonCode("UNRECOGNISED_DIGEST_SCHEME")
-                    .releaseId(manifestReleaseId)
-                    .build();
-        } catch (IOException exception) {
-            throw TransientFailureException.builder()
-                    .description(exception.getMessage())
-                    .cause(exception)
-                    .dataset(Dataset.named(downloadCommandDataset))
-                    .reasonCode(REASON_CODE_ZIP_FILE_UPLOAD_FAILURE)
-                    .releaseId(manifestReleaseId)
-                    .build();
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw TransientFailureException.builder()
-                    .description(exception.getMessage())
-                    .cause(exception)
-                    .dataset(Dataset.named(downloadCommandDataset))
-                    .reasonCode(REASON_CODE_ZIP_FILE_UPLOAD_FAILURE)
-                    .releaseId(manifestReleaseId)
-                    .build();
+        String datasetFileName = downloadCommandDataset + ".zip";
+        Exception lastIntegrityMismatch = null;
+        // A size or MD5 mismatch is retried once in the same run.
+        for (int attempt = 1; attempt <= MAX_INTEGRITY_ATTEMPTS; attempt++) {
+            try (var inputStream = os.download(datasetUrl)) {
+                return new StreamingS3(s3, context::getRemainingTimeInMillis)
+                        .putOverwrite(
+                                inputStream,
+                                landingBucket,
+                                zipUploadS3Path,
+                                expectedDatasetMd5,
+                                expectedSizeBytes,
+                                properties.maxZipBytes(),
+                                RETENTION_TAGGING);
+            } catch (StreamingS3.ChecksumMismatchException | StreamingS3.SizeMismatchException e) {
+                lastIntegrityMismatch = e;
+                LOG.info(
+                        "Integrity mismatch on download attempt",
+                        Map.of(
+                                DOWNLOAD_COMMAND_DATASET, downloadCommandDataset,
+                                "attempt", attempt,
+                                "s3_key", zipUploadS3Path));
+            } catch (OsHttpStatusException exception) {
+                NeedsAttentionException needsAttention =
+                        NeedsAttentionException.fromOsStatus(exception, datasetFileName);
+                if (needsAttention != null) {
+                    throw needsAttention;
+                }
+                throw exception;
+            } catch (StreamingS3.ExistingObjectVerificationException exception) {
+                throw handleExistingObjectVerificationException(
+                        exception, downloadCommandDataset, manifestReleaseId);
+            } catch (NoSuchAlgorithmException exception) {
+                throw PermanentFailureException.builder()
+                        .description(exception.getMessage())
+                        .cause(exception)
+                        .dataset(Dataset.named(downloadCommandDataset))
+                        .reasonCode("UNRECOGNISED_DIGEST_SCHEME")
+                        .releaseId(manifestReleaseId)
+                        .build();
+            } catch (IOException exception) {
+                throw TransientFailureException.builder()
+                        .description(exception.getMessage())
+                        .cause(exception)
+                        .dataset(Dataset.named(downloadCommandDataset))
+                        .reasonCode(REASON_CODE_ZIP_FILE_UPLOAD_FAILURE)
+                        .releaseId(manifestReleaseId)
+                        .build();
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw TransientFailureException.builder()
+                        .description(exception.getMessage())
+                        .cause(exception)
+                        .dataset(Dataset.named(downloadCommandDataset))
+                        .reasonCode(REASON_CODE_ZIP_FILE_UPLOAD_FAILURE)
+                        .releaseId(manifestReleaseId)
+                        .build();
+            }
         }
+        String reasonCode = lastIntegrityMismatch instanceof StreamingS3.SizeMismatchException
+                ? NeedsAttentionException.SIZE_MISMATCH : NeedsAttentionException.CHECKSUM_MISMATCH;
+        throw new NeedsAttentionException(
+                reasonCode,
+                datasetFileName,
+                "Download integrity check failed after retry: "
+                        + getExceptionText(lastIntegrityMismatch)
+                        + " s3Key="
+                        + zipUploadS3Path,
+                lastIntegrityMismatch);
     }
 
     private JsonNode readChecksumEvidence(
@@ -255,25 +321,6 @@ public final class DownloadService {
                     .reasonCode("FAILED_TO_READ_CHECKSUM_EVIDENCE")
                     .build();
         }
-    }
-
-    private TransientFailureException handleChecksumException(
-            StreamingS3.ChecksumMismatchException exception,
-            String releaseId,
-            String dataset,
-            String key) {
-        return TransientFailureException.builder()
-                .cause(exception)
-                .description(
-                        CHECKSUM_FAILURE_MESSAGE
-                                + ": "
-                                + getExceptionText(exception)
-                                + " s3Key="
-                                + key)
-                .dataset(Dataset.named(dataset))
-                .reasonCode("CHECKSUM_MISMATCH")
-                .releaseId(releaseId)
-                .build();
     }
 
     private PermanentFailureException handleExistingObjectVerificationException(

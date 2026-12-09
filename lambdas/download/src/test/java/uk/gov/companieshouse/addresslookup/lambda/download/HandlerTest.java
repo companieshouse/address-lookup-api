@@ -2,17 +2,18 @@ package uk.gov.companieshouse.addresslookup.lambda.download;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 
 import com.amazonaws.services.lambda.runtime.Context;
+import com.fasterxml.jackson.databind.JsonNode;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,7 +33,6 @@ import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadRespons
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DiscoveryService;
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DownloadService;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.AbstractLambdaFailureException;
-import uk.gov.companieshouse.addresslookup.lambda.shared.exception.LambdaFailureRuntimeException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AcquisitionApplication;
@@ -99,64 +99,167 @@ class HandlerTest {
         when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifest);
         when(downloadService.download(downloadRequest, context)).thenReturn(TEST_RESPONSE);
 
-        String response = handler.handleRequest(TEST_FULL_UPDATE_CURSOR_JSON, context);
+        DownloadResponse response = handler.handleRequest(TEST_FULL_UPDATE_CURSOR_JSON, context);
 
-        assertEquals(TEST_RESPONSE_JSON, response);
+        assertEquals(TEST_RESPONSE, response);
+        JsonNode serialisedResponse =
+                RuntimeSupport.JSON.readTree(RuntimeSupport.JSON.writeValueAsBytes(response));
+        assertTrue(serialisedResponse.isObject());
+        assertEquals(6, serialisedResponse.size());
+        assertEquals(TEST_RESPONSE_JSON, serialisedResponse.toString());
     }
 
     @Test
-    void shouldThrowExceptionForTransientFailureException() throws Exception {
+    void shouldReturnNeedsAttentionResponseWhenDiscoveryNeedsAttention() throws Exception {
+        Map<String, Object> fullRequest =
+                Map.of(
+                        "mode", "FULL",
+                        "versions", Map.of("data_package", "20780", "version_id", "130989"));
+        when(discoveryService.discover(fullRequest))
+                .thenThrow(
+                        new NeedsAttentionException(
+                                NeedsAttentionException.UNSUPPORTED_SCHEMA_VERSION,
+                                "add_gb_royalmailaddress_orderSummary.json",
+                                "Order summary version wrong",
+                                null));
+        when(discoveryService.datasetCount()).thenReturn(6);
+        var appender = captureStructuredLogs();
 
-        final String EXCEPTION_TEXT = "Something went wrong!!";
+        DownloadResponse response;
+        try {
+            response = handler.handleRequest(fullRequest, context);
+        } finally {
+            stopCapturingStructuredLogs(appender);
+        }
+
+        assertEquals(
+                new DownloadResponse(
+                        DownloadResponse.Status.NEEDS_ATTENTION,
+                        SupplyType.FULL,
+                        "130989",
+                        0,
+                        6,
+                        List.of("add_gb_royalmailaddress_orderSummary.json")),
+                response);
+        ILoggingEvent needsAttentionLog = appender.list.getFirst();
+        assertEquals(Level.ERROR, needsAttentionLog.getLevel());
+        assertEquals(
+                "UNSUPPORTED_SCHEMA_VERSION", structuredField(needsAttentionLog, "reason_code"));
+        verifyNoInteractions(downloadService);
+    }
+
+    @Test
+    void shouldReturnNeedsAttentionWithoutVersionForCouAccessDenied() throws Exception {
+        Map<String, Object> couRequest = Map.of("mode", "COU");
+        when(discoveryService.discover(couRequest))
+                .thenThrow(
+                        new NeedsAttentionException(
+                                NeedsAttentionException.OS_ACCESS_DENIED,
+                                null,
+                                "OS HTTP status 403",
+                                null));
+        when(discoveryService.datasetCount()).thenReturn(6);
+
+        JsonNode response =
+                RuntimeSupport.JSON.valueToTree(handler.handleRequest(couRequest, context));
+
+        assertEquals("NEEDS_ATTENTION", response.path("status").asText());
+        assertEquals("COU", response.path("mode").asText());
+        assertTrue(response.path("version").isMissingNode() || response.path("version").isNull());
+        assertEquals(6, response.path("filesRemaining").asInt());
+        assertTrue(response.path("failed").isEmpty());
+    }
+
+    private static Stream<Arguments> discoveryFailuresAndExpectedResults() {
+        return Stream.of(
+                Arguments.of(
+                        TransientFailureException.builder().description("OS timed out").build(),
+                        "IN_PROGRESS",
+                        "TRANSIENT_FAILURE"),
+                Arguments.of(
+                        PermanentFailureException.builder().description("Bad cursor").build(),
+                        "NEEDS_ATTENTION",
+                        "PERMANENT_FAILURE"),
+                Arguments.of(
+                        new IllegalArgumentException("Missing version_id"),
+                        "NEEDS_ATTENTION",
+                        "PERMANENT_FAILURE"),
+                Arguments.of(new NullPointerException(), "NEEDS_ATTENTION", "PERMANENT_FAILURE"),
+                Arguments.of(
+                        S3Exception.builder().statusCode(500).build(),
+                        "IN_PROGRESS",
+                        "TRANSIENT_FAILURE"),
+                Arguments.of(
+                        S3Exception.builder().statusCode(404).build(),
+                        "NEEDS_ATTENTION",
+                        "PERMANENT_FAILURE"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("discoveryFailuresAndExpectedResults")
+    void discoveryFailureReturnsJsonInsteadOfFailingTheLambda(
+            Exception failure, String expectedStatus, String expectedReasonCode)
+            throws Exception {
+        Map<String, Object> fullRequest =
+                Map.of(
+                        "mode", "FULL",
+                        "versions", Map.of("data_package", "20780", "version_id", "130989"));
+        when(discoveryService.discover(fullRequest)).thenThrow(failure);
+        when(discoveryService.datasetCount()).thenReturn(6);
+        var appender = captureStructuredLogs();
+
+        JsonNode response;
+        try {
+            response = RuntimeSupport.JSON.valueToTree(handler.handleRequest(fullRequest, context));
+        } finally {
+            stopCapturingStructuredLogs(appender);
+        }
+
+        assertEquals(expectedStatus, response.path("status").asText());
+        assertEquals("FULL", response.path("mode").asText());
+        assertEquals("130989", response.path("version").asText());
+        assertEquals(0, response.path("filesDone").asInt());
+        assertEquals(6, response.path("filesRemaining").asInt());
+        assertTrue(response.path("failed").isEmpty());
+        ILoggingEvent failureLog = appender.list.getFirst();
+        assertEquals(Handler.RUN_FAILED_MESSAGE, failureLog.getMessage());
+        assertEquals(Level.ERROR, failureLog.getLevel());
+        assertEquals(expectedStatus, structuredField(failureLog, "status"));
+        assertEquals(expectedReasonCode, structuredField(failureLog, "reason_code"));
+        verifyNoInteractions(downloadService);
+    }
+
+    @Test
+    void downloadFailureUsesModeAndVersionFromTheManifest() throws Exception {
         Map<String, Object> downloadRequest = Map.of("manifest", testManifest);
-
         when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifest);
         when(downloadService.download(downloadRequest, context))
-                .thenThrow(TransientFailureException.builder().description(EXCEPTION_TEXT).build());
+                .thenThrow(new IllegalArgumentException("Missing manifest entry"));
+        when(discoveryService.datasetCount()).thenReturn(6);
 
-        Exception exception =
-                assertThrows(
-                        LambdaFailureRuntimeException.class,
-                        () -> handler.handleRequest(TEST_FULL_UPDATE_CURSOR_JSON, context));
+        JsonNode response =
+                RuntimeSupport.JSON.valueToTree(
+                        handler.handleRequest(TEST_FULL_UPDATE_CURSOR_JSON, context));
 
-        assertEquals("download failed; durable state allows retry", exception.getMessage());
-        assertTrue(exception.getCause().getMessage().contains(EXCEPTION_TEXT));
+        assertEquals("NEEDS_ATTENTION", response.path("status").asText());
+        assertEquals(testManifest.type().name(), response.path("mode").asText());
+        assertEquals(testManifest.versionId(), response.path("version").asText());
     }
 
     @Test
-    void shouldThrowExceptionForPermanentFailureException() throws Exception {
-        final String EXCEPTION_TEXT = "Something went wrong!!";
-        doTestForExceptionFailingInvocation(
-                PermanentFailureException.builder().description(EXCEPTION_TEXT).build());
+    void unknownModeReturnsNeedsAttentionWithoutMode() throws Exception {
+        Map<String, Object> invalidRequest = Map.of("mode", "FRED");
+        when(discoveryService.discover(invalidRequest))
+                .thenThrow(new IllegalArgumentException("Unknown mode"));
+
+        JsonNode response =
+                RuntimeSupport.JSON.valueToTree(handler.handleRequest(invalidRequest, context));
+
+        assertEquals("NEEDS_ATTENTION", response.path("status").asText());
+        assertTrue(response.path("mode").isMissingNode() || response.path("mode").isNull());
     }
 
-    @Test
-    void shouldThrowExceptionForNPE() throws Exception {
-        doTestForExceptionFailingInvocation(new NullPointerException());
-    }
-
-    @Test
-    void shouldThrowExceptionForS3404Exception() throws Exception {
-
-        S3Exception.Builder exceptionBuilder = S3Exception.builder().statusCode(404);
-        doTestForExceptionFailingInvocation(exceptionBuilder.build());
-    }
-
-    private void doTestForExceptionFailingInvocation(Exception exception) throws Exception {
-        Map<String, Object> downloadRequest = Map.of("manifest", testManifest);
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifest);
-        when(downloadService.download(downloadRequest, context)).thenThrow(exception);
-
-        Exception failure =
-                assertThrows(
-                        LambdaFailureRuntimeException.class,
-                        () -> handler.handleRequest(TEST_FULL_UPDATE_CURSOR_JSON, context));
-
-        assertEquals("Download failed and a retry will not succeed", failure.getMessage());
-        assertSame(exception, failure.getCause());
-    }
-
-    private static Stream<Arguments> failuresAndExpectedOutcomes() {
+    private static Stream<Arguments> failuresWithReleaseIdAndDataset() {
         return Stream.of(
                 Arguments.of(
                         TransientFailureException.builder()
@@ -165,7 +268,7 @@ class HandlerTest {
                                 .reasonCode("FAILED_TO_STORE_MANIFEST")
                                 .releaseId(RELEASE_ID)
                                 .build(),
-                        "TRANSIENT_FAILURE"),
+                        "IN_PROGRESS"),
                 Arguments.of(
                         PermanentFailureException.builder()
                                 .description("MD5 not available")
@@ -173,27 +276,23 @@ class HandlerTest {
                                 .reasonCode("UNRECOGNISED_DIGEST_SCHEME")
                                 .releaseId(RELEASE_ID)
                                 .build(),
-                        "PERMANENT_FAILURE"));
+                        "NEEDS_ATTENTION"));
     }
 
     @ParameterizedTest
-    @MethodSource("failuresAndExpectedOutcomes")
-    void failureLogHasOutcomeReasonCodeReleaseIdAndDataset(
-            AbstractLambdaFailureException failure, String expectedOutcome) throws Exception {
-        Map<String, Object> downloadRequest = Map.of("manifest", testManifest);
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifest);
-        when(downloadService.download(downloadRequest, context)).thenThrow(failure);
+    @MethodSource("failuresWithReleaseIdAndDataset")
+    void failureLogHasStatusReasonCodeReleaseIdAndDataset(
+            AbstractLambdaFailureException failure, String expectedStatus) throws Exception {
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenThrow(failure);
         var appender = captureStructuredLogs();
 
         try {
-            assertThrows(
-                    LambdaFailureRuntimeException.class,
-                    () -> handler.handleRequest(TEST_FULL_UPDATE_CURSOR_JSON, context));
+            handler.handleRequest(TEST_FULL_UPDATE_CURSOR_JSON, context);
         } finally {
             stopCapturingStructuredLogs(appender);
         }
         ILoggingEvent failureLog = appender.list.getFirst();
-        assertEquals(expectedOutcome, structuredField(failureLog, "outcome"));
+        assertEquals(expectedStatus, structuredField(failureLog, "status"));
         assertEquals(failure.reasonCode(), structuredField(failureLog, "reason_code"));
         assertEquals(RELEASE_ID, structuredField(failureLog, "release_id"));
         assertEquals(DATASET_NAME, structuredField(failureLog, "dataset"));
@@ -206,15 +305,11 @@ class HandlerTest {
                         .description("Failed to read manifest")
                         .reasonCode("FAILED_TO_READ_MANIFEST")
                         .build();
-        Map<String, Object> downloadRequest = Map.of("manifest", testManifest);
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifest);
-        when(downloadService.download(downloadRequest, context)).thenThrow(failure);
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenThrow(failure);
         var appender = captureStructuredLogs();
 
         try {
-            assertThrows(
-                    LambdaFailureRuntimeException.class,
-                    () -> handler.handleRequest(TEST_FULL_UPDATE_CURSOR_JSON, context));
+            handler.handleRequest(TEST_FULL_UPDATE_CURSOR_JSON, context);
         } finally {
             stopCapturingStructuredLogs(appender);
         }

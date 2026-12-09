@@ -33,6 +33,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import uk.gov.companieshouse.addresslookup.lambda.download.NeedsAttentionException;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.OrderSummary;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.VersionCursor;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
@@ -76,8 +77,6 @@ public final class DiscoveryService {
 
     private static final String MISSING_CURSOR_FILE_MESSAGE =
             "The active.json Cursor file could not be found in the S3 bucket.";
-    private static final String NO_COMMON_CONTIGUOUS_RELEASE_RESPONSE =
-            "NO_COMMON_CONTIGUOUS_RELEASE";
 
     private static final Set<String> SUPPLY_TYPE_SET = Set.of(FULL.name(), SupplyType.COU.name());
 
@@ -97,6 +96,10 @@ public final class DiscoveryService {
             throw new IllegalArgumentException("No datasets defined");
         }
         this.objectMapper = objectMapper;
+    }
+
+    public int datasetCount() {
+        return datasets.size();
     }
 
     public ReleaseManifest discover(Map<String, Object> event) throws PermanentFailureException,
@@ -291,7 +294,7 @@ public final class DiscoveryService {
                         cursor.lastProcessedVersionId(), cursor.dataPackageId());
 
         PackageVersionData packageVersionData =
-                retrieveOSData(urlForPrevious, PackageVersionData.class);
+                retrieveOSData(urlForPrevious, PackageVersionData.class, null);
         if (packageVersionData == null) {
             return null;
         }
@@ -300,11 +303,11 @@ public final class DiscoveryService {
 
     private PackageVersionData getPackageVersionData(String url) throws PermanentFailureException, TransientFailureException {
         LOG.info("Retrieving package version data", Map.of("url", sanitizeUrl(url)));
-        return retrieveOSData(url, PackageVersionData.class);
+        return retrieveOSData(url, PackageVersionData.class, null);
     }
 
     private Map<DatasetDefault, DownloadDoublet> verifyPackageVersionDataAndReturnDownloads(
-            PackageVersionData packageVersionData) throws PermanentFailureException {
+            PackageVersionData packageVersionData) {
 
         Map<DatasetDefault, DownloadDoublet> datasetDownloadsMap = new HashMap<>();
 
@@ -317,7 +320,7 @@ public final class DiscoveryService {
     }
 
     private void checkDatasets(DatasetDefault dataset, PackageVersionData packageVersionData,
-                               Map<DatasetDefault, DownloadDoublet> datasetDownloadsMap) throws PermanentFailureException {
+                               Map<DatasetDefault, DownloadDoublet> datasetDownloadsMap) {
         Download zipDownload =
                 findMatchingDownload(
                         packageVersionData, dataset.name() + ".zip");
@@ -330,19 +333,22 @@ public final class DiscoveryService {
                 String.format(
                         "md5 value missing for %s ZIP download",
                         dataset.name()));
+        check(zipDownload.size() > 0, "INVALID_ZIP_SIZE: expected a positive byte count");
         datasetDownloadsMap.put(
                 dataset, new DownloadDoublet(orderSummaryDownload, zipDownload));
     }
 
-    private Download findMatchingDownload(PackageVersionData packageVersionData, String filename) throws PermanentFailureException {
+    private Download findMatchingDownload(PackageVersionData packageVersionData, String filename) {
         return packageVersionData.downloads().stream()
                 .filter(download -> matchDownloadToDataset(download, filename))
                 .findFirst()
                 .orElseThrow(
                         () ->
-                                PermanentFailureException.builder().description(
-                                        String.format("Failed to find entry for [%s]", filename))
-                                        .build());
+                                new NeedsAttentionException(
+                                        NeedsAttentionException.DATASET_MISSING,
+                                        filename,
+                                        String.format("Failed to find entry for [%s]", filename),
+                                        null));
     }
 
     private Map<String, OrderSummary> retrieveAndValidateOrderSummaries(
@@ -362,7 +368,8 @@ public final class DiscoveryService {
             Map<String, OrderSummary> orderSummaries) throws PermanentFailureException, TransientFailureException {
 
         String url = entry.getValue().orderSummaryDownload.url();
-        OrderSummary orderSummary = retrieveOSData(url, OrderSummary.class);
+        String orderSummaryFileName = entry.getValue().orderSummaryDownload.fileName();
+        OrderSummary orderSummary = retrieveOSData(url, OrderSummary.class, orderSummaryFileName);
         if (orderSummary == null) {
             LOG.error("Failed to retrieve order summary", Map.of("url", sanitizeUrl(url)));
             return;
@@ -389,14 +396,18 @@ public final class DiscoveryService {
                         "featureName [%s] does not match expected value [%s] for the Order Summary",
                         orderSummary.featureName(), datasetDefault.name()));
 
-        check(
-                datasetDefault.version().equals(orderSummary.schemaVersion()),
-                String.format(
-                        "Order summary version wrong, expecting [%s], actual [%s], for dataset"
-                            + " [%s]",
-                        datasetDefault.version(),
-                        orderSummary.schemaVersion(),
-                        datasetDefault.name()));
+        if (!datasetDefault.version().equals(orderSummary.schemaVersion())) {
+            throw new NeedsAttentionException(
+                    NeedsAttentionException.UNSUPPORTED_SCHEMA_VERSION,
+                    datasetDefault.name() + "_orderSummary.json",
+                    String.format(
+                            "Order summary version wrong, expecting [%s], actual [%s], for dataset"
+                                + " [%s]",
+                            datasetDefault.version(),
+                            orderSummary.schemaVersion(),
+                            datasetDefault.name()),
+                    null);
+        }
 
         check(
                 orderSummary.recordCount() > -1,
@@ -461,7 +472,8 @@ public final class DiscoveryService {
                     ObjectNode zipNode = objectMapper.createObjectNode();
                     zipNode.put("fileName", zipDownload.fileName())
                             .put("url", zipDownload.url())
-                            .put("md5", zipDownload.md5());
+                            .put("md5", zipDownload.md5())
+                            .put("size", zipDownload.size());
 
                     OrderSummary orderSummary = orderSummaries.get(key.name());
                     JsonNode summaryNode = objectMapper.valueToTree(orderSummary);
@@ -482,7 +494,9 @@ public final class DiscoveryService {
 
         JsonNode copyOfReleaseManifest = releaseManifest.deepCopy();
 
-        copyOfReleaseManifest.findValues("zip").forEach(zip -> ((ObjectNode) zip).remove("url"));
+        // Size is validation metadata. Exclude it to keep existing release IDs.
+        copyOfReleaseManifest.findValues("zip")
+                .forEach(zip -> ((ObjectNode) zip).remove(List.of("url", "size")));
 
         String json;
         try {
@@ -528,12 +542,17 @@ public final class DiscoveryService {
         }
     }
 
-    private <T> T retrieveOSData(String url, Class<T> clazz) throws PermanentFailureException,
-            TransientFailureException {
+    private <T> T retrieveOSData(String url, Class<T> clazz, String listedFileName)
+            throws PermanentFailureException, TransientFailureException {
         TreeNode treeNode;
         try {
             treeNode = osClient.json(url);
         } catch (Exception e) {
+            NeedsAttentionException needsAttention =
+                    NeedsAttentionException.fromOsStatus(e, listedFileName);
+            if (needsAttention != null) {
+                throw needsAttention;
+            }
             LOG.error("Failed to get data from OS", e, Map.of("url", sanitizeUrl(url)));
             throw TransientFailureException.builder().description("Failed to get data from OS")
                     .cause(e).build();

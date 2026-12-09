@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -26,6 +27,7 @@ import static uk.gov.companieshouse.release.model.DetailType.DOWNLOAD;
 import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -36,6 +38,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatcher;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -45,12 +50,14 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import uk.gov.companieshouse.addresslookup.lambda.download.NeedsAttentionException;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.VersionCursor;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.Commands;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
+import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsHttpStatusException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
 import uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils;
 import uk.gov.companieshouse.release.model.DatasetDefault;
@@ -111,6 +118,13 @@ class DiscoveryServiceTest {
 
     private static final String TEST_RELEASE_ID = "12345678-1234-1234-1234-123456789abc";
 
+    private static final String OS_URL_TEMPLATE =
+            "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}";
+    private static final String FULL_VERSION_URL =
+            "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989";
+    private static final String FULL_GB_ROYALMAIL_ORDER_SUMMARY_URL =
+            FULL_VERSION_URL + "/downloads?fileName=add_gb_royalmailaddress_orderSummary.json";
+
     private DiscoveryService discoveryService;
 
     @Mock private S3Client s3Client;
@@ -143,6 +157,28 @@ class DiscoveryServiceTest {
                 .thenReturn("20780");
 
         discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, JSON);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, -1})
+    void invalidSupplierZipSizeIsRejectedBeforePublishing(long sizeBytes) throws Exception {
+        DiscoveryService service = serviceWithDatasets(
+                List.of(new DatasetDefault("add_gb_royalmailaddress", "2.0")));
+        JsonNode version = jsonFileToJsonNode(
+                "OsData/Full/full-data-package-20780-version-130989-data.json", JSON);
+        for (JsonNode download : version.path("downloads")) {
+            if ("add_gb_royalmailaddress.zip".equals(download.path("fileName").asText())) {
+                ((ObjectNode) download).put("size", sizeBytes);
+            }
+        }
+        when(properties.osHttpURLTemplate()).thenReturn(OS_URL_TEMPLATE);
+        when(osClient.json(FULL_VERSION_URL)).thenReturn(version);
+
+        var failure = assertThrows(IllegalArgumentException.class,
+                () -> service.discover(FULL_REQUEST_JSON));
+
+        assertTrue(failure.getMessage().contains("INVALID_ZIP_SIZE"));
+        verifyNoInteractions(s3Client, commands);
     }
 
     @Test
@@ -276,6 +312,10 @@ class DiscoveryServiceTest {
         verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_isl_royalmailaddress");
         assertNotNull(releaseManifest);
         assertEquals(TEST_RELEASE_ID, releaseManifest.id().toString());
+        assertEquals(471, releaseManifest.json().path("add_gb_royalmailaddress")
+                .path("zip").path("size").asLong());
+        assertEquals(473, releaseManifest.json().path("add_isl_royalmailaddress")
+                .path("zip").path("size").asLong());
     }
 
     @Test
@@ -361,6 +401,10 @@ class DiscoveryServiceTest {
         verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_isl_royalmailaddress");
         assertNotNull(releaseManifest);
         assertEquals(TEST_RELEASE_ID, releaseManifest.id().toString());
+        assertEquals(1512259626L, releaseManifest.json().path("add_gb_royalmailaddress")
+                .path("zip").path("size").asLong());
+        assertEquals(49131595L, releaseManifest.json().path("add_isl_royalmailaddress")
+                .path("zip").path("size").asLong());
     }
 
     private void verifyOrderSummarySaved(String prefix, String dataset) {
@@ -466,6 +510,101 @@ class DiscoveryServiceTest {
         verify(osClient)
                 .json(
                         "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_isl_royalmailaddress_orderSummary.json");
+    }
+
+    @Test
+    void unsupportedSchemaVersionNeedsAttention() throws Exception {
+        DiscoveryService service =
+                serviceWithDatasets(List.of(new DatasetDefault("add_gb_royalmailaddress", "3.0")));
+        stubFullVersionData();
+        when(osClient.json(FULL_GB_ROYALMAIL_ORDER_SUMMARY_URL))
+                .thenReturn(
+                        jsonFileToJsonNode(
+                                "OsData/Full/add_gb_royalmailaddress_orderSummary.json", JSON));
+
+        NeedsAttentionException failure =
+                assertThrows(
+                        NeedsAttentionException.class, () -> service.discover(FULL_REQUEST_JSON));
+
+        assertEquals(NeedsAttentionException.UNSUPPORTED_SCHEMA_VERSION, failure.reasonCode());
+        assertEquals("add_gb_royalmailaddress_orderSummary.json", failure.fileName());
+        verifyNoInteractions(s3Client, commands);
+    }
+
+    @Test
+    void versionMissingADatasetNeedsAttention() throws Exception {
+        DiscoveryService service =
+                serviceWithDatasets(
+                        List.of(
+                                new DatasetDefault("add_gb_royalmailaddress", "2.0"),
+                                new DatasetDefault("add_gb_unknownaddress", "2.0")));
+        stubFullVersionData();
+
+        NeedsAttentionException failure =
+                assertThrows(
+                        NeedsAttentionException.class, () -> service.discover(FULL_REQUEST_JSON));
+
+        assertEquals(NeedsAttentionException.DATASET_MISSING, failure.reasonCode());
+        assertEquals("add_gb_unknownaddress.zip", failure.fileName());
+        verifyNoInteractions(s3Client, commands);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"401, OS_ACCESS_DENIED", "403, OS_ACCESS_DENIED", "404, OS_FILE_NOT_FOUND"})
+    void osStatusOnListedOrderSummaryNeedsAttention(int statusCode, String expectedReasonCode)
+            throws Exception {
+        DiscoveryService service =
+                serviceWithDatasets(List.of(new DatasetDefault("add_gb_royalmailaddress", "2.0")));
+        stubFullVersionData();
+        when(osClient.json(FULL_GB_ROYALMAIL_ORDER_SUMMARY_URL))
+                .thenThrow(new OsHttpStatusException(statusCode));
+
+        NeedsAttentionException failure =
+                assertThrows(
+                        NeedsAttentionException.class, () -> service.discover(FULL_REQUEST_JSON));
+
+        assertEquals(expectedReasonCode, failure.reasonCode());
+        assertEquals("add_gb_royalmailaddress_orderSummary.json", failure.fileName());
+        verifyNoInteractions(s3Client, commands);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403})
+    void accessDeniedOnVersionNeedsAttention(int statusCode) throws Exception {
+        when(properties.osHttpURLTemplate()).thenReturn(OS_URL_TEMPLATE);
+        when(osClient.json(FULL_VERSION_URL)).thenThrow(new OsHttpStatusException(statusCode));
+
+        NeedsAttentionException failure =
+                assertThrows(
+                        NeedsAttentionException.class,
+                        () -> discoveryService.discover(FULL_REQUEST_JSON));
+
+        assertEquals(NeedsAttentionException.OS_ACCESS_DENIED, failure.reasonCode());
+        assertNull(failure.fileName());
+    }
+
+    @Test
+    void notFoundOnVersionIsNotAListedFileAndStaysTransient() throws Exception {
+        when(properties.osHttpURLTemplate()).thenReturn(OS_URL_TEMPLATE);
+        when(osClient.json(FULL_VERSION_URL)).thenThrow(new OsHttpStatusException(404));
+
+        assertThrows(
+                TransientFailureException.class,
+                () -> discoveryService.discover(FULL_REQUEST_JSON));
+    }
+
+    private DiscoveryService serviceWithDatasets(List<DatasetDefault> datasetDefaults) {
+        when(properties.datasets()).thenReturn(datasetDefaults);
+        return new DiscoveryService(s3Client, osClient, commands, properties, JSON);
+    }
+
+    private void stubFullVersionData() throws Exception {
+        when(properties.osHttpURLTemplate()).thenReturn(OS_URL_TEMPLATE);
+        when(osClient.json(FULL_VERSION_URL))
+                .thenReturn(
+                        jsonFileToJsonNode(
+                                "OsData/Full/full-data-package-20780-version-130989-data.json",
+                                JSON));
     }
 
     @Test
@@ -631,6 +770,30 @@ class DiscoveryServiceTest {
 
         assertNotNull(uuid);
         assertFalse(uuid.toString().isBlank());
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {471, 2147483648L})
+    void addingZipSizeKeepsTheHistoricalReleaseId(long sizeBytes) throws Exception {
+        Method method = DiscoveryService.class.getDeclaredMethod("generateReleaseId", JsonNode.class);
+        method.setAccessible(true);
+        JsonNode historicalManifest = jsonFileToJsonNode(
+                "example-download-lambda/download-test-manifest.json", JSON);
+        JsonNode historicalIdentity = historicalManifest.deepCopy();
+        historicalIdentity.findValues("zip")
+                .forEach(zip -> ((ObjectNode) zip).remove("url"));
+        UUID expectedReleaseId = UUID.nameUUIDFromBytes(JSON.writeValueAsBytes(historicalIdentity));
+
+        JsonNode sizedManifest = historicalManifest.deepCopy();
+        sizedManifest.findValues("zip")
+                .forEach(zip -> ((ObjectNode) zip).put("size", sizeBytes));
+
+        assertEquals(expectedReleaseId, method.invoke(discoveryService, historicalManifest));
+        assertEquals(expectedReleaseId, method.invoke(discoveryService, sizedManifest));
+        assertEquals(sizeBytes, sizedManifest.path("add_gb_royalmailaddress")
+                .path("zip").path("size").longValue());
+        assertTrue(historicalManifest.path("add_gb_royalmailaddress")
+                .path("zip").path("size").isMissingNode());
     }
 
     @Test

@@ -123,7 +123,7 @@ public final class DiscoveryService {
         SupplyType mode = deriveMode(input);
         String packageId = null;
         if (mode == COU) {
-            // Temporary until ALS-181 replaces OS_PACKAGES with FEED and OS_PACKAGE_ID.
+            // Temporary until FEED and OS_PACKAGE_ID replace OS_PACKAGES.
             List<String> packageIds = properties.packagesForFeed(KeyLayout.Feed.DAILY_COU);
             check(packageIds.size() == 1, "Exactly one daily_cou package must be configured in OS_PACKAGES");
             packageId = packageIds.getFirst();

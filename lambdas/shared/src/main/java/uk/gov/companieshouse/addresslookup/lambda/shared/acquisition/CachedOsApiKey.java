@@ -14,14 +14,14 @@ final class CachedOsApiKey implements Supplier<String> {
     static final Duration TTL = Duration.ofMinutes(15);
 
     private final Supplier<String> loader;
-    private final Duration ttl;
+    private final Duration refreshInterval;
     private final Clock clock;
     private String key;
     private Instant expiresAt;
 
-    CachedOsApiKey(Supplier<String> loader, Duration ttl, Clock clock) {
+    CachedOsApiKey(Supplier<String> loader, Duration refreshInterval, Clock clock) {
         this.loader = loader;
-        this.ttl = ttl;
+        this.refreshInterval = refreshInterval;
         this.clock = clock;
         refresh();
     }
@@ -36,6 +36,6 @@ final class CachedOsApiKey implements Supplier<String> {
 
     private void refresh() {
         key = loader.get();
-        expiresAt = clock.instant().plus(ttl);
+        expiresAt = clock.instant().plus(refreshInterval);
     }
 }

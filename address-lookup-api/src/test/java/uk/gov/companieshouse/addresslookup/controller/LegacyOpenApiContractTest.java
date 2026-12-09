@@ -146,7 +146,7 @@ class LegacyOpenApiContractTest {
                         .path(Integer.toString(status));
         assertFalse(response.isMissingNode(), operationPath + " does not document HTTP " + status);
         if (response.has("$ref")) {
-            response = CONTRACT.at(response.path("$ref").asText().substring(1));
+            response = CONTRACT.at(response.path("$ref").asString().substring(1));
         }
         assertFalse(response.isMissingNode(), operationPath + " references a missing response");
 
@@ -172,7 +172,7 @@ class LegacyOpenApiContractTest {
                     header -> {
                         String actual = result.getResponse().getHeader(header.getKey());
                         assertNotNull(actual, operationPath + " is missing " + header.getKey());
-                        String expected = header.getValue().path("schema").path("const").asText();
+                        String expected = header.getValue().path("schema").path("const").asString();
                         if ("Content-Type".equalsIgnoreCase(header.getKey())) {
                             assertEquals(
                                     MediaType.parseMediaType(expected),
@@ -184,7 +184,7 @@ class LegacyOpenApiContractTest {
         }
 
         if ("text/plain".equals(mediaType)) {
-            assertEquals(content.path(mediaType).path("schema").path("const").asText(), body);
+            assertEquals(content.path(mediaType).path("schema").path("const").asString(), body);
             return;
         }
 

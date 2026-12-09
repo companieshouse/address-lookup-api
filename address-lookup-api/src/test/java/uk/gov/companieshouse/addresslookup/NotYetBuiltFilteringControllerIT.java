@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import static uk.gov.companieshouse.logging.util.LogContextProperties.REQUEST_ID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -32,27 +31,25 @@ class NotYetBuiltFilteringControllerIT extends AddressTestBaseIT {
                         FilteredRoyalMailRows.POSTCODE));
 
         mockMvc.perform(
-                        get("/address-lookup-api/addresses")
-                                .queryParam("postcode", "ZZ999ZZ")
-                                .header(REQUEST_ID.value(), "request_id"))
+                get("/address-lookup-api/addresses")
+                        .queryParam("postcode", "ZZ999ZZ")
+                        .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalResults").value(2))
                 .andExpect(jsonPath("$.addresses[0].buildingName").value("2 BUILT"))
                 .andExpect(jsonPath("$.addresses[1].buildingName").value("4 PREBUILD"));
 
         mockMvc.perform(
-                        get("/address-lookup-api/multiple-addresses")
-                                .queryParam("postcode", "ZZ999ZZ")
-                                .header(REQUEST_ID.value(), "request_id"))
+                get("/multiple-addresses/{postcode}", "ZZ999ZZ")
+                        .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].premise").value("2 BUILT"))
                 .andExpect(jsonPath("$[1].premise").value("4 PREBUILD"));
 
         mockMvc.perform(
-                        get("/address-lookup-api/postcode")
-                                .queryParam("postcode", "ZZ999ZZ")
-                                .header(REQUEST_ID.value(), "request_id"))
+                get("/postcode/{postcode}", "ZZ999ZZ")
+                        .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.addressLine1").value("BUILT ROAD"));
     }

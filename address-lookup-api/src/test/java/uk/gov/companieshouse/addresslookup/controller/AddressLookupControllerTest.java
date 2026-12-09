@@ -42,6 +42,8 @@ import uk.gov.companieshouse.addresslookup.service.AddressLookupService;
 @ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class AddressLookupControllerTest {
 
+    private static final boolean EXCLUDE_NOT_YET_BUILT = false;
+
     private static final String DATABASE_ERROR_MESSAGE =
             "Error querying the database for the given postcode";
     private static final String ERROR_EVENT = "\"event\":\"error\"";
@@ -151,13 +153,13 @@ class AddressLookupControllerTest {
         RoyalMailAddressLookup firstAddress = addressWithLocality("FIRST ROW");
         RoyalMailAddressLookup secondAddress = addressWithLocality("SECOND ROW");
         RoyalMailAddressLookupRepository repository = mock(RoyalMailAddressLookupRepository.class);
-        when(repository.findByNormalizedPostcode("SY11EB", false))
+        when(repository.findByNormalizedPostcode("SY11EB", EXCLUDE_NOT_YET_BUILT))
                 .thenReturn(List.of(firstAddress, secondAddress));
         AddressLookupService realService =
                 new AddressLookupService(
                         repository,
                         Mappers.getMapper(LegacyAddressMapper.class),
-                        Mappers.getMapper(RoyalMailAddressMapper.class), false);
+                        Mappers.getMapper(RoyalMailAddressMapper.class), EXCLUDE_NOT_YET_BUILT);
         MockMvc mockMvcWithRealService =
                 MockMvcBuilders.standaloneSetup(new AddressLookupController(realService))
                         .setControllerAdvice(new LegacyLookupExceptionHandler())
@@ -265,13 +267,13 @@ class AddressLookupControllerTest {
     void repositoryErrorReturnsNotFoundWithAnEmptyBodyAndIsLogged(
             String pathPattern, CapturedOutput output) throws Exception {
         RoyalMailAddressLookupRepository repository = mock(RoyalMailAddressLookupRepository.class);
-        when(repository.findByNormalizedPostcode("SW1A1AA", false))
+        when(repository.findByNormalizedPostcode("SW1A1AA", EXCLUDE_NOT_YET_BUILT))
                 .thenThrow(new DataAccessResourceFailureException("database is down"));
         AddressLookupService realService =
                 new AddressLookupService(
                         repository,
                         mock(LegacyAddressMapper.class),
-                        mock(RoyalMailAddressMapper.class), false);
+                        mock(RoyalMailAddressMapper.class), EXCLUDE_NOT_YET_BUILT);
         MockMvc mockMvcWithRealService =
                 MockMvcBuilders.standaloneSetup(new AddressLookupController(realService))
                         .setControllerAdvice(new LegacyLookupExceptionHandler())

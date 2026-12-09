@@ -8,10 +8,14 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import uk.gov.companieshouse.release.model.Dataset;
+import java.util.Map;
 
 class KeyLayoutTest {
     @Test
     void buildsAndParsesPerVersionLandingKeys() {
+        Map<KeyLayout.Feed, String > expectedPrefixes = Map.of(KeyLayout.Feed.INITIAL_FULL, "initial_full",
+                KeyLayout.Feed.MONTHLY_FULL, "monthly_full",
+                KeyLayout.Feed.DAILY_COU, "daily_cou");
         for (var feed : KeyLayout.Feed.values()) {
             var version = new KeyLayout.PackageVersion(feed, "24833", "150450");
             String prefix = feed.name().toLowerCase(java.util.Locale.ROOT) + "/24833/150450/";
@@ -21,6 +25,7 @@ class KeyLayoutTest {
             assertTrue(KeyLayout.isDataPackageManifestKey(manifest));
             assertFalse(KeyLayout.isDataPackageManifestKey(state));
             assertEquals(prefix + "manifest/unpack_state.json", state);
+            assertEquals(expectedPrefixes.get(feed), feed.getPrefix());
             assertEquals(
                     new KeyLayout.LandingObject(
                             version, null, KeyLayout.LandingFileType.MANIFEST, null),

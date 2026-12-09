@@ -42,6 +42,13 @@ public final class StreamingS3 {
         }
     }
 
+    public static final class SizeMismatchException extends IOException {
+        public SizeMismatchException(long expectedSizeBytes, long actualSizeBytes) {
+            super("SIZE_MISMATCH: expectedBytes=" + expectedSizeBytes
+                    + " actualBytes=" + actualSizeBytes);
+        }
+    }
+
     public static final class ExistingObjectVerificationException extends Exception {
         public ExistingObjectVerificationException(Throwable cause) {
             super("Could not verify existing extracted CSV", cause);
@@ -102,12 +109,49 @@ public final class StreamingS3 {
                     NoSuchAlgorithmException,
                     ChecksumMismatchException,
                     ExistingObjectVerificationException {
+        return putOverwrite(in, bucket, key, expectedMd5, limit, null);
+    }
+
+    /**
+     * As {@link #putOverwrite(InputStream, String, String, String, long)}, with object tags (URL
+     * query form, for example {@code retention=download}) set when the upload is created.
+     */
+    public Uploaded putOverwrite(
+            InputStream in,
+            String bucket,
+            String key,
+            String expectedMd5,
+            long limit,
+            String tagging)
+            throws IOException,
+                    NoSuchAlgorithmException,
+                    ChecksumMismatchException,
+                    ExistingObjectVerificationException {
+        return putOverwrite(in, bucket, key, expectedMd5, null, limit, tagging);
+    }
+
+    /** A null expected size keeps the behaviour of historical manifests. */
+    public Uploaded putOverwrite(
+            InputStream in,
+            String bucket,
+            String key,
+            String expectedMd5,
+            Long expectedSizeBytes,
+            long limit,
+            String tagging)
+            throws IOException,
+                    NoSuchAlgorithmException,
+                    ChecksumMismatchException,
+                    ExistingObjectVerificationException {
+        check(expectedSizeBytes == null || expectedSizeBytes > 0, "Invalid expected ZIP size");
         return put(
                 in,
                 new ObjectTarget(bucket, key),
                 limit,
                 expectedMd5 == null ? ChecksumVerifier.none() : ChecksumVerifier.md5(expectedMd5),
-                ExistingObjectPolicy.overwrite());
+                ExistingObjectPolicy.overwrite(),
+                tagging,
+                expectedSizeBytes);
     }
 
     public static String checksumKey(String key) {
@@ -124,15 +168,38 @@ public final class StreamingS3 {
                     NoSuchAlgorithmException,
                     ChecksumMismatchException,
                     ExistingObjectVerificationException {
+        return put(in, target, limit, verifier, policy, null, null);
+    }
+
+    private Uploaded put(
+            InputStream in,
+            ObjectTarget target,
+            long limit,
+            ChecksumVerifier verifier,
+            ExistingObjectPolicy policy,
+            String tagging,
+            Long expectedSizeBytes)
+            throws IOException,
+                    NoSuchAlgorithmException,
+                    ChecksumMismatchException,
+                    ExistingObjectVerificationException {
+        // Tags set here apply to the completed object, so they never overwrite tags added later
+        // (for example GuardDuty's scan result).
         String uploadId =
-                s3.createMultipartUpload(b -> b.bucket(target.bucket()).key(target.key()))
+                s3.createMultipartUpload(
+                                b -> b.bucket(target.bucket()).key(target.key()).tagging(tagging))
                         .uploadId();
         LOG.info("Multipart upload started", target.logFields());
 
         try {
             var streamed = uploadParts(in, target, uploadId, limit);
 
-            // Complete the multipart upload only after proving the supplier checksum matches.
+            if (expectedSizeBytes != null && streamed.bytes() != expectedSizeBytes) {
+                throw new SizeMismatchException(expectedSizeBytes, streamed.bytes());
+            }
+            check(streamed.bytes() > 0, "Empty object");
+
+            // Validate size and checksum before making the object available.
             verifier.verify(streamed.md5());
             String version = completeUpload(target, uploadId, streamed, policy);
 
@@ -179,7 +246,6 @@ public final class StreamingS3 {
             parts.add(uploadPart(target, uploadId, parts.size() + 1, bytes));
         }
 
-        check(total > 0, "Empty object");
         return new StreamedParts(parts, total, digests.md5Hex(), digests.sha256Hex());
     }
 

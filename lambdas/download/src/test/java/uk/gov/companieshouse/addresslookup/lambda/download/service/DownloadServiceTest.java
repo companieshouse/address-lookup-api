@@ -3,14 +3,14 @@ package uk.gov.companieshouse.addresslookup.lambda.download.service;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.times;
@@ -19,6 +19,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.LoggerContext;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.amazonaws.services.lambda.runtime.Context;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -29,45 +34,45 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
-import org.mockito.MockedConstruction;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadResponse;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
-import uk.gov.companieshouse.addresslookup.lambda.shared.exception.AbstractLambdaFailureException;
-import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
-import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
+import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsHttpStatusException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.storage.StreamingS3;
 import uk.gov.companieshouse.addresslookup.lambda.shared.testsupport.FakeS3;
 import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
+import uk.gov.companieshouse.logging.StructuredLogger;
 import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.DatasetDefault;
+import uk.gov.companieshouse.release.model.ReleaseManifest;
+import uk.gov.companieshouse.release.model.SupplyType;
 
 @ExtendWith(MockitoExtension.class)
 final class DownloadServiceTest {
-
+    private static final Logger STRUCTURED_LOGGER =
+            (Logger) LoggerFactory.getLogger(StructuredLogger.class);
     private static final String BUCKET = "landing-bucket";
     private static final String PLAN_KEY =
             "initial_full/12345/159159/manifest/data_package_manifest.json";
-
-    private static final String RELEASE_ID = "6d5dccf3-5b0f-3134-b244-e0bdb67938ab";
-
-    private static final String TEST_MANIFEST_FILE_NAME = "download-test-manifest.json";
+    private static final String RELEASE_ID = "4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56";
     private static final String DATASET = "add_gb_royalmailaddress";
-    private static final List<String> DATASETS = List.of( "add_gb_royalmailaddress",
-            "add_isl_royalmailaddress");
-    private static final String TEST_ZIP_BYTES_STRING = "local test zip bytes";
 
     @Mock private OsClient os;
 
@@ -75,26 +80,22 @@ final class DownloadServiceTest {
 
     @Test
     void downloadsOnlyTheDatasetNamedByTheEventBridgeCommand() throws Exception {
-        byte[] zip = TEST_ZIP_BYTES_STRING.getBytes(StandardCharsets.UTF_8);
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
         JsonNode manifest = manifestWithSelectedMd5(md5(zip));
-        Map<String, Object> event = Map.of("manifest", JSON.writeValueAsString(manifest));
         var s3 = new FakeS3();
         s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifest));
-        List<String> expectedUrls = List.of(manifest.path(DATASETS.get(0)).path("zip").path("url").asText(),
-                manifest.path(DATASETS.get(1)).path("zip").path("url").asText());
-
-        when(os.download(expectedUrls.get(0))).thenReturn(new ByteArrayInputStream(zip));
-        when(os.download(expectedUrls.get(1))).thenReturn(new ByteArrayInputStream(zip));
+        String expectedUrl = manifest.path(DATASET).path("zip").path("url").asText();
+        when(os.download(expectedUrl)).thenReturn(new ByteArrayInputStream(zip));
         when(context.getRemainingTimeInMillis()).thenReturn(900000);
 
         var service = new DownloadService(s3.client(), os, properties());
-        assertEquals("ZIP_SCAN,ZIP_SCAN", service.download(event, context));
 
-        List<String> expectedZipKeys = List.of("initial_full/12345/159159/downloads/" + DATASETS.get(0) + ".zip",
-                "initial_full/12345/159159/downloads/" + DATASETS.get(1) + ".zip");
-        verify(os).download(expectedUrls.get(0));
-        verify(os).download(expectedUrls.get(1));
-        assertEquals(expectedZipKeys, s3.completedKeys);
+        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
+                "159159", 1, 0, List.of()), service.download(event(manifest), context));
+
+        String expectedZipKey = "initial_full/12345/159159/downloads/" + DATASET + ".zip";
+        verify(os).download(expectedUrl);
+        assertEquals(List.of(expectedZipKey), s3.completedKeys);
         var extractionInput = KeyLayout.parseLandingObject(s3.completedKeys.getFirst());
         assertEquals(KeyLayout.Feed.INITIAL_FULL, extractionInput.packageVersion().feed());
         assertEquals("12345", extractionInput.packageVersion().packageId());
@@ -105,11 +106,11 @@ final class DownloadServiceTest {
         assertTrue(s3.objects.keySet().stream().noneMatch(k -> k.endsWith(".receipt.json")));
         String checksumKey =
                 "metadata/checksums/"
-                        + sha256(expectedZipKeys.getFirst().getBytes(StandardCharsets.UTF_8))
+                        + sha256(expectedZipKey.getBytes(StandardCharsets.UTF_8))
                         + ".json";
         JsonNode evidence = JSON.readTree(s3.objects.get(checksumKey));
         assertEquals(BUCKET, evidence.path("bucket").asText());
-        assertEquals(expectedZipKeys.getFirst(), evidence.path("key").asText());
+        assertEquals(expectedZipKey, evidence.path("key").asText());
         assertEquals(md5(zip), evidence.path("md5").asText());
         assertEquals(sha256(zip), evidence.path("sha256").asText());
         assertEquals(zip.length, evidence.path("bytes").asLong());
@@ -124,7 +125,7 @@ final class DownloadServiceTest {
     }
 
     @Test
-    void rejectsEventWithoutManifest() {
+    void rejectsCommandWithNullManifest() {
         Map<String, Object> event = new HashMap<>();
         event.put("manifest", null);
 
@@ -132,47 +133,46 @@ final class DownloadServiceTest {
     }
 
     @Test
-    void rejectsCommandWithInvalidManifest() {
+    void rejectsCommandWithNonObjectManifest() {
         Map<String, Object> event = new HashMap<>();
-        event.put("manifest", "Not a manifest");
+        event.put("detail", "not-an-object");
 
-        assertRejected(event, "Invalid manifest entry");
+        assertRejected(event, "Missing manifest entry");
     }
 
     @Test
     void doesNotPublishDownloadCompleteEventAfterSuccessfulDownload() throws Exception {
-        byte[] zip = TEST_ZIP_BYTES_STRING.getBytes(StandardCharsets.UTF_8);
+        byte[] zip = "event zip bytes".getBytes(StandardCharsets.UTF_8);
         var s3 = new FakeS3();
-        s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifestWithSelectedMd5(md5(zip))));
-        when(os.download(anyString())).thenReturn(new ByteArrayInputStream(zip))
-                .thenReturn(new ByteArrayInputStream(zip));
+        JsonNode manifest = manifestWithSelectedMd5(md5(zip));
+        s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifest));
+        when(os.download(anyString())).thenReturn(new ByteArrayInputStream(zip));
         when(context.getRemainingTimeInMillis()).thenReturn(900000);
 
         var service = new DownloadService(s3.client(), os, properties());
 
-        assertEquals("ZIP_SCAN,ZIP_SCAN", service.download(event(), context));
+        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
+                "159159", 1, 0, List.of()), service.download(event(manifest), context));
 
-        assertEquals(2, s3.completedKeys.size());
+        assertEquals(1, s3.completedKeys.size());
     }
 
     @Test
     void doesNotPublishEventOnChecksumMismatch() throws Exception {
         var s3 = new FakeS3();
-        s3.objects.put(PLAN_KEY, fixtureBytes());
+        s3.objects.put(PLAN_KEY, fixtureBytes("4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56.json"));
         when(os.download(anyString()))
-                .thenReturn(
-                        new ByteArrayInputStream("wrong content".getBytes(StandardCharsets.UTF_8)));
+                .thenAnswer(
+                        _ ->
+                                new ByteArrayInputStream(
+                                        "wrong content".getBytes(StandardCharsets.UTF_8)));
         when(context.getRemainingTimeInMillis()).thenReturn(900000);
 
         var service = new DownloadService(s3.client(), os, properties());
 
-        Exception exception =
-                assertThrows(
-                        TransientFailureException.class, () -> service.download(event(), context));
-        assertTrue(
-                exception
-                        .getMessage()
-                        .startsWith("Description [Download failure, checksum mismatch:"));
+        assertEquals(
+                needsAttentionResponse(), service.download(event(), context));
+        assertTrue(s3.objects.keySet().stream().noneMatch(k -> k.endsWith(".receipt.json")));
     }
 
     private void assertRejected(Map<String, Object> event, String expectedMessage) {
@@ -190,60 +190,278 @@ final class DownloadServiceTest {
     }
 
     @Test
-    void checksumMismatchAbortsUploadAndDoesNotPublishReceipt() throws Exception {
+    void checksumMismatchIsRetriedOnceThenNeedsAttention() throws Exception {
         var s3 = new FakeS3();
-        s3.objects.put(PLAN_KEY, fixtureBytes());
+        s3.objects.put(PLAN_KEY, fixtureBytes("4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56.json"));
         when(os.download(anyString()))
-                .thenReturn(
-                        new ByteArrayInputStream("wrong content".getBytes(StandardCharsets.UTF_8)));
+                .thenAnswer(
+                        _ ->
+                                new ByteArrayInputStream(
+                                        "wrong content".getBytes(StandardCharsets.UTF_8)));
         var service = new DownloadService(s3.client(), os, properties());
         var downloadEvent = event();
         when(context.getRemainingTimeInMillis()).thenReturn(900000);
+        var appender = captureStructuredLogs();
 
-        var failure =
-                assertThrows(
-                        TransientFailureException.class,
-                        () -> service.download(downloadEvent, context));
-        String failureMessage = failure.getMessage();
-        assertTrue(
-                failureMessage.contains("expected=") && failureMessage.contains("actual="),
-                "mismatch must include both MD5 values");
-        assertTrue(
-                failureMessage.contains(
-                        "s3Key=initial_full/12345/159159/downloads/" + DATASET + ".zip"),
-                "mismatch must include the S3 key");
-        assertEquals("CHECKSUM_MISMATCH", failure.reasonCode());
-        assertEquals(RELEASE_ID, failure.releaseId());
-        assertEquals(Dataset.named(DATASET), failure.dataset());
-        assertTrue(s3.abortedUploads > 0, "multipart upload should be aborted");
-        assertTrue(s3.objects.keySet().stream().noneMatch(k -> k.endsWith(".receipt.json")));
+        DownloadResponse response;
+        try {
+            response = service.download(downloadEvent, context);
+        } finally {
+            stopCapturingStructuredLogs(appender);
+        }
+
+        assertEquals(needsAttentionResponse(), response);
+        verify(os, times(2)).download(anyString());
+        assertEquals(2, s3.abortedUploads, "each mismatched upload should be aborted");
         assertTrue(s3.completedKeys.isEmpty(), "checksum mismatch must not complete a ZIP object");
-        assertTrue(
-                s3.objects.keySet().stream().noneMatch(k -> k.endsWith(".download-attempt.json")));
+        assertTrue(s3.objects.keySet().stream().noneMatch(k -> k.endsWith(".receipt.json")));
+        ILoggingEvent needsAttentionLog = needsAttentionLog(appender);
+        assertEquals(Level.ERROR, needsAttentionLog.getLevel());
+        assertEquals("CHECKSUM_MISMATCH", structuredField(needsAttentionLog, "reason_code"));
+        assertEquals(DATASET + ".zip", structuredField(needsAttentionLog, "file_name"));
+        assertEquals(RELEASE_ID, structuredField(needsAttentionLog, "release_id"));
+    }
+
+    @Test
+    void checksumMismatchThenMatchCompletesOnTheInRunRetry() throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        var s3 = new FakeS3();
+        when(os.download(anyString()))
+                .thenReturn(
+                        new ByteArrayInputStream("wrong content".getBytes(StandardCharsets.UTF_8)))
+                .thenReturn(new ByteArrayInputStream(zip));
+        when(context.getRemainingTimeInMillis()).thenReturn(900000);
+        var service = new DownloadService(s3.client(), os, properties());
+
+        assertEquals(
+                new DownloadResponse(
+                        DownloadResponse.Status.COMPLETE, SupplyType.FULL, "159159", 1, 0, List.of()),
+                service.download(event(), context));
+        verify(os, times(2)).download(anyString());
+        assertEquals(1, s3.completedKeys.size());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"3, ''", "3, ab", "3, abcd", "2147483648, abc"})
+    void sizeMismatchIsRetriedOnceThenNeedsAttention(long expectedSizeBytes, String content)
+            throws Exception {
+        byte[] zip = content.getBytes(StandardCharsets.UTF_8);
+        var manifest = manifestWithSelectedMd5(md5(zip));
+        ((ObjectNode) manifest.path(DATASET).path("zip")).put("size", expectedSizeBytes);
+        var s3 = new FakeS3();
+        when(os.download(anyString())).thenAnswer(_ -> new ByteArrayInputStream(zip));
+        var service = new DownloadService(s3.client(), os, properties());
+
+        ILoggingEvent failureLog =
+                downloadAndCaptureFailureLog(service, event(manifest), needsAttentionResponse());
+
+        assertEquals(Level.ERROR, failureLog.getLevel());
+        assertEquals("SIZE_MISMATCH", structuredField(failureLog, "reason_code"));
+        verify(os, times(2)).download(anyString());
+        assertEquals(2, s3.abortedUploads);
+        assertTrue(s3.completedKeys.isEmpty());
+        assertTrue(s3.objects.isEmpty());
+    }
+
+    @Test
+    void sizeMismatchThenMatchCompletesOnTheInRunRetry() throws Exception {
+        byte[] zip = "abc".getBytes(StandardCharsets.UTF_8);
+        var manifest = manifestWithSelectedMd5(md5(zip));
+        ((ObjectNode) manifest.path(DATASET).path("zip")).put("size", zip.length);
+        var s3 = new FakeS3();
+        when(os.download(anyString()))
+                .thenReturn(new ByteArrayInputStream(new byte[] {1}))
+                .thenReturn(new ByteArrayInputStream(zip));
+        var service = new DownloadService(s3.client(), os, properties());
+
+        var response = service.download(event(manifest), context());
+
+        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
+                "159159", 1, 0, List.of()), response);
+        verify(os, times(2)).download(anyString());
+        assertEquals(1, s3.abortedUploads);
+        assertEquals(1, s3.completedKeys.size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void integrityMismatchIsRetriedOnEveryRunUntilFixed(boolean checkSize) throws Exception {
+        byte[] zip = "abc".getBytes(StandardCharsets.UTF_8);
+        var manifest = manifestWithSelectedMd5(md5(zip));
+        if (checkSize) {
+            ((ObjectNode) manifest.path(DATASET).path("zip")).put("size", zip.length);
+        }
+        var supplierFixed = new AtomicBoolean();
+        var s3 = new FakeS3();
+        when(os.download(anyString())).thenAnswer(_ ->
+                new ByteArrayInputStream(supplierFixed.get() ? zip : new byte[] {1}));
+        var service = new DownloadService(s3.client(), os, properties());
+        var downloadEvent = event(manifest);
+
+        for (int run = 1; run <= 2; run++) {
+            ILoggingEvent failureLog = downloadAndCaptureFailureLog(
+                    service, downloadEvent, needsAttentionResponse());
+            assertEquals(checkSize ? "SIZE_MISMATCH" : "CHECKSUM_MISMATCH",
+                    structuredField(failureLog, "reason_code"));
+            assertEquals(run * 2, s3.abortedUploads);
+            assertTrue(s3.completedKeys.isEmpty());
+            assertTrue(s3.objects.isEmpty());
+        }
+
+        supplierFixed.set(true);
+        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
+                "159159", 1, 0, List.of()), service.download(downloadEvent, context()));
+        assertEquals(new DownloadResponse(DownloadResponse.Status.NOTHING_NEW, SupplyType.FULL,
+                "159159", 1, 0, List.of()), service.download(downloadEvent, context()));
+        verify(os, times(5)).download(anyString());
+        assertEquals(1, s3.completedKeys.size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "null", "\"3\"", "1.5", "9223372036854775808"})
+    void invalidSuppliedSizeNeedsAttentionWithoutDownloading(String sizeJson) throws Exception {
+        var manifest = manifestWithSelectedMd5("0".repeat(32));
+        ((ObjectNode) manifest.path(DATASET).path("zip")).set("size", JSON.readTree(sizeJson));
+        var s3 = new FakeS3();
+        var service = new DownloadService(s3.client(), os, properties());
+
+        assertEquals(needsAttentionResponse(), service.download(event(manifest), context));
+
+        verifyNoInteractions(os);
+        assertTrue(s3.objects.isEmpty());
+        assertTrue(s3.uploads.isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"401, OS_ACCESS_DENIED", "403, OS_ACCESS_DENIED", "404, OS_FILE_NOT_FOUND"})
+    void osStatusOnListedZipNeedsAttentionAndNextRunCompletes(
+            int statusCode, String expectedReasonCode) throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        var s3 = new FakeS3();
+        when(os.download(anyString()))
+                .thenThrow(new OsHttpStatusException(statusCode))
+                .thenReturn(new ByteArrayInputStream(zip));
+        when(context.getRemainingTimeInMillis()).thenReturn(900000);
+        var service = new DownloadService(s3.client(), os, properties());
+        var downloadEvent = event();
+        var appender = captureStructuredLogs();
+
+        DownloadResponse firstResponse;
+        try {
+            firstResponse = service.download(downloadEvent, context);
+        } finally {
+            stopCapturingStructuredLogs(appender);
+        }
+
+        assertEquals(needsAttentionResponse(), firstResponse);
+        assertEquals(
+                expectedReasonCode,
+                structuredField(needsAttentionLog(appender), "reason_code"));
+        assertTrue(s3.completedKeys.isEmpty());
+
+        // The cause is fixed, so the next run downloads the file again and completes.
+        assertEquals(
+                new DownloadResponse(
+                        DownloadResponse.Status.COMPLETE, SupplyType.FULL, "159159", 1, 0, List.of()),
+                service.download(downloadEvent, context));
+        assertEquals(1, s3.completedKeys.size());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "429, IN_PROGRESS, TRANSIENT_FAILURE",
+        "500, IN_PROGRESS, TRANSIENT_FAILURE",
+        "400, NEEDS_ATTENTION, PERMANENT_FAILURE"
+    })
+    void otherOsStatusReturnsJsonInsteadOfFailing(
+            int statusCode, DownloadResponse.Status expectedStatus, String expectedReasonCode)
+            throws Exception {
+        var s3 = new FakeS3();
+        when(os.download(anyString())).thenThrow(new OsHttpStatusException(statusCode));
+        var service = new DownloadService(s3.client(), os, properties());
+
+        ILoggingEvent failureLog =
+                downloadAndCaptureFailureLog(service, event(), failedResponse(expectedStatus));
+
+        assertEquals(expectedReasonCode, structuredField(failureLog, "reason_code"));
+    }
+
+    private static DownloadResponse needsAttentionResponse() {
+        return failedResponse(DownloadResponse.Status.NEEDS_ATTENTION);
+    }
+
+    private static DownloadResponse failedResponse(DownloadResponse.Status status) {
+        return new DownloadResponse(
+                status, SupplyType.FULL, "159159", 0, 1, List.of(DATASET + ".zip"));
+    }
+
+    private static ILoggingEvent downloadAndCaptureFailureLog(
+            DownloadService service, Map<String, Object> event, DownloadResponse expected) {
+        var appender = captureStructuredLogs();
+        DownloadResponse response;
+        try {
+            response = service.download(event, context());
+        } finally {
+            stopCapturingStructuredLogs(appender);
+        }
+        assertEquals(expected, response);
+        ILoggingEvent failureLog = needsAttentionLog(appender);
+        assertEquals(expected.status().name(), structuredField(failureLog, "status"));
+        return failureLog;
+    }
+
+    private static Context context() {
+        Context lambdaContext = mock(Context.class);
+        lenient().when(lambdaContext.getRemainingTimeInMillis()).thenReturn(900000);
+        return lambdaContext;
+    }
+
+    private static ILoggingEvent needsAttentionLog(ListAppender<ILoggingEvent> appender) {
+        return appender.list.stream()
+                .filter(log -> DownloadService.DOWNLOAD_FILE_FAILED_MESSAGE.equals(log.getMessage()))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static ListAppender<ILoggingEvent> captureStructuredLogs() {
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.setContext((LoggerContext) LoggerFactory.getILoggerFactory());
+        appender.start();
+        STRUCTURED_LOGGER.addAppender(appender);
+        return appender;
+    }
+
+    private static void stopCapturingStructuredLogs(ListAppender<ILoggingEvent> appender) {
+        STRUCTURED_LOGGER.detachAppender(appender);
+        appender.stop();
+    }
+
+    private static String structuredField(ILoggingEvent event, String field) {
+        for (Object argument : event.getArgumentArray()) {
+            if (argument instanceof Map<?, ?> logData
+                    && logData.get("data") instanceof Map<?, ?> data
+                    && data.get(field) != null) {
+                return data.get(field).toString();
+            }
+        }
+        return null;
     }
 
     @ParameterizedTest
     @ValueSource(classes = {IOException.class, InterruptedException.class})
-    void shouldHandleExceptionsFromOsClientWithTransientFailureException(
-            Class<? extends Exception> exceptionClass) throws Exception {
-
-        final String EXCEPTION_MESSAGE = "exception message";
-        Exception thrownException = mock(exceptionClass);
-        when(thrownException.getMessage()).thenReturn(EXCEPTION_MESSAGE);
+    void osClientIoOrInterruptFailureReturnsInProgress(Class<? extends Exception> exceptionClass)
+            throws Exception {
+        Exception thrownException =
+                exceptionClass.getConstructor(String.class).newInstance("exception message");
         var s3 = new FakeS3();
-
-        s3.objects.put(PLAN_KEY, fixtureBytes());
-
         when(os.download(anyString())).thenThrow(thrownException);
         var service = new DownloadService(s3.client(), os, properties());
 
         try {
-            Exception exception =
-                    assertThrows(
-                            TransientFailureException.class,
-                            () -> service.download(event(), context));
-            assertTrue(exception.getMessage().startsWith("Description [exception message]"));
-            assertInstanceOf(exceptionClass, exception.getCause());
+            ILoggingEvent failureLog =
+                    downloadAndCaptureFailureLog(
+                            service, event(), failedResponse(DownloadResponse.Status.IN_PROGRESS));
+            assertEquals("ZIP_FILE_UPLOAD_FAILURE", structuredField(failureLog, "reason_code"));
             assertEquals(
                     exceptionClass == InterruptedException.class,
                     Thread.currentThread().isInterrupted());
@@ -253,96 +471,11 @@ final class DownloadServiceTest {
     }
 
     @ParameterizedTest
-    @MethodSource("getTestExceptionClassAndExpectedDescription")
-    void shouldHandleExceptionsFromStreamingS3Put(ClassAndDescription classAndDescription)
-            throws Exception {
-        final String EXCEPTION_MESSAGE = "exception message";
-
-        String dataset = "add_gb_royalmailaddress";
-
+    @MethodSource("existingObjectVerificationCausesAndExpectedStatus")
+    void existingObjectVerificationFailureReturnsJsonByCause(
+            Throwable cause, DownloadResponse.Status expectedStatus) throws Exception {
         byte[] zip = ("zip for add_gb_royalmailaddress").getBytes(StandardCharsets.UTF_8);
-
-        var manifest = manifestWithMd5(dataset, md5(zip));
-
-        var s3 = new FakeS3();
-        s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifest));
-
-        Map<String, Object> event = event();
-
-        when(os.download(anyString())).thenReturn(new ByteArrayInputStream(zip))
-                .thenReturn(new ByteArrayInputStream(zip));
-
-        class TheCauseException extends Exception {
-            TheCauseException(String message) {
-                super(message);
-            }
-        }
-        TheCauseException causeException = new TheCauseException(EXCEPTION_MESSAGE);
-
-        Exception exceptionToThrow = mock(classAndDescription.exceptionClass());
-        if (exceptionToThrow instanceof StreamingS3.ExistingObjectVerificationException) {
-            when(exceptionToThrow.getCause()).thenReturn(causeException);
-        }
-
-        try (var _ =
-                mockConstruction(
-                        StreamingS3.class,
-                        (mock, ignore) ->
-                                when(mock.putOverwrite(
-                                                any(InputStream.class),
-                                                anyString(),
-                                                anyString(),
-                                                anyString(),
-                                                anyLong()))
-                                        .thenThrow(exceptionToThrow))) {
-            var service = new DownloadService(s3.client(), os, properties());
-
-            Class<? extends AbstractLambdaFailureException> expected =
-                    exceptionToThrow instanceof StreamingS3.ChecksumMismatchException
-                            ? TransientFailureException.class
-                            : PermanentFailureException.class;
-            Exception exception = assertThrows(expected, () -> service.download(event, context));
-
-            if (exceptionToThrow instanceof StreamingS3.ChecksumMismatchException) {
-                assertEquals(exceptionToThrow, exception.getCause());
-            } else {
-                assertInstanceOf(TheCauseException.class, exception.getCause());
-            }
-            assertTrue(
-                    exception.getMessage().startsWith(classAndDescription.expectedDescription()));
-        }
-    }
-
-    private record ClassAndDescription(
-            Class<? extends Exception> exceptionClass, String expectedDescription) {}
-
-    private static List<ClassAndDescription> getTestExceptionClassAndExpectedDescription() {
-        return List.of(
-                new ClassAndDescription(
-                        StreamingS3.ChecksumMismatchException.class,
-                        "Description [Download failure, checksum mismatch:"),
-                new ClassAndDescription(
-                        StreamingS3.ExistingObjectVerificationException.class,
-                        "Description [Error occurred whilst attempting to verify if the ZIP file"
-                            + " has previously been stored in the S3 bucket.]"));
-    }
-
-    @ParameterizedTest
-    @MethodSource("getCauseExceptionClassAndFinalThrownException")
-    void shouldHandleExistingObjectVerificationExceptionWithDifferentCauses(
-            ExceptionAndExceptionClass testData) throws Exception {
-
-        String dataset = "add_gb_royalmailaddress";
-
-        byte[] zip = ("zip for add_gb_royalmailaddress").getBytes(StandardCharsets.UTF_8);
-
-        var manifest = manifestWithMd5(dataset, md5(zip));
-
-        var s3 = new FakeS3();
-        s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifest));
-
-        Map<String, Object> event = event();
-
+        var manifest = manifestWithMd5(DATASET, md5(zip));
         when(os.download(anyString())).thenReturn(new ByteArrayInputStream(zip));
 
         try (var _ =
@@ -354,75 +487,73 @@ final class DownloadServiceTest {
                                                 anyString(),
                                                 anyString(),
                                                 anyString(),
-                                                anyLong()))
+                                                isNull(),
+                                                anyLong(),
+                                                anyString()))
                                         .thenThrow(
                                                 new StreamingS3.ExistingObjectVerificationException(
-                                                        testData.exception())))) {
-            var service = new DownloadService(s3.client(), os, properties());
+                                                        cause)))) {
+            var service = new DownloadService(new FakeS3().client(), os, properties());
 
-            Exception exception =
-                    assertThrows(
-                            testData.finalThrownExceptionClass(),
-                            () -> service.download(event, context));
+            ILoggingEvent failureLog =
+                    downloadAndCaptureFailureLog(
+                            service, event(manifest), failedResponse(expectedStatus));
 
-            assertInstanceOf(testData.exception().getClass(), exception.getCause());
-
-            assertTrue(
-                    exception
-                            .getMessage()
-                            .startsWith(
-                                    "Description [Error occurred whilst attempting to verify if the"
-                                        + " ZIP file has previously been stored in the S3"
-                                        + " bucket.]"));
+            assertEquals("ZIP_FILE_UPLOAD_FAILURE", structuredField(failureLog, "reason_code"));
+            assertEquals(RELEASE_ID, structuredField(failureLog, "release_id"));
         }
     }
 
-    private record ExceptionAndExceptionClass(
-            Exception exception,
-            Class<? extends AbstractLambdaFailureException> finalThrownExceptionClass) {}
-
-    private static List<ExceptionAndExceptionClass>
-            getCauseExceptionClassAndFinalThrownException() {
-        List<ExceptionAndExceptionClass> exceptions = new ArrayList<>();
-        exceptions.add(
-                new ExceptionAndExceptionClass(new IOException(), TransientFailureException.class));
-
-        S3Exception s3Exception = (S3Exception) (S3Exception.builder().statusCode(404).build());
-        exceptions.add(
-                new ExceptionAndExceptionClass(s3Exception, PermanentFailureException.class));
-
-        s3Exception = (S3Exception) (S3Exception.builder().statusCode(501).build());
-        exceptions.add(
-                new ExceptionAndExceptionClass(s3Exception, TransientFailureException.class));
-
-        return exceptions;
+    private static Stream<Arguments> existingObjectVerificationCausesAndExpectedStatus() {
+        return Stream.of(
+                Arguments.of(new IOException(), DownloadResponse.Status.IN_PROGRESS),
+                Arguments.of(
+                        S3Exception.builder().statusCode(404).build(),
+                        DownloadResponse.Status.NEEDS_ATTENTION),
+                Arguments.of(
+                        S3Exception.builder().statusCode(501).build(),
+                        DownloadResponse.Status.IN_PROGRESS),
+                Arguments.of(
+                        new IllegalStateException("exception message"),
+                        DownloadResponse.Status.NEEDS_ATTENTION));
     }
 
     @Test
-    void unreadableChecksumEvidenceFailsAsTransient() throws Exception {
+    void unreadableManifestFailsAsIllegalArgumentException() {
         var s3 = new FakeS3();
-        s3.objects.put(PLAN_KEY, fixtureBytes());
-        s3.objects.put(
-                KeyLayout.checksumKey("initial_full/12345/159159/downloads/" + DATASET + ".zip"),
-                "{not json".getBytes(StandardCharsets.UTF_8));
+        s3.objects.put(PLAN_KEY, "{not json".getBytes(StandardCharsets.UTF_8));
         var service = new DownloadService(s3.client(), os, properties());
-        var downloadEvent = event();
+        Map<String, Object> downloadEvent = Map.of("manifest", "sausage");
 
-        var failure =
+        Exception exception =
                 assertThrows(
-                        TransientFailureException.class,
+                        IllegalArgumentException.class,
                         () -> service.download(downloadEvent, context));
 
-        assertEquals("FAILED_TO_READ_CHECKSUM_EVIDENCE", failure.reasonCode());
-        assertEquals(Dataset.named(DATASET), failure.dataset());
-        assertInstanceOf(IOException.class, failure.getCause());
+        assertEquals("Missing manifest entry", exception.getMessage());
         verifyNoInteractions(os);
     }
 
     @Test
-    void missingDigestAlgorithmFailsAsPermanentUnrecognisedDigestScheme() throws Exception {
+    void unreadableChecksumEvidenceReturnsInProgress() throws Exception {
         var s3 = new FakeS3();
-        s3.objects.put(PLAN_KEY, fixtureBytes());
+        s3.objects.put(
+                KeyLayout.checksumKey("initial_full/12345/159159/downloads/" + DATASET + ".zip"),
+                "{not json".getBytes(StandardCharsets.UTF_8));
+        var service = new DownloadService(s3.client(), os, properties());
+
+        ILoggingEvent failureLog =
+                downloadAndCaptureFailureLog(
+                        service, event(), failedResponse(DownloadResponse.Status.IN_PROGRESS));
+
+        assertEquals(
+                "FAILED_TO_READ_CHECKSUM_EVIDENCE", structuredField(failureLog, "reason_code"));
+        verifyNoInteractions(os);
+    }
+
+    @Test
+    void missingDigestAlgorithmReturnsNeedsAttention() throws Exception {
+        var s3 = new FakeS3();
         when(os.download(anyString()))
                 .thenReturn(new ByteArrayInputStream("zip bytes".getBytes(StandardCharsets.UTF_8)));
         var downloadEvent = event();
@@ -437,19 +568,16 @@ final class DownloadServiceTest {
                                                 anyString(),
                                                 anyString(),
                                                 anyString(),
-                                                anyLong()))
+                                                isNull(),
+                                                anyLong(), anyString()))
                                         .thenThrow(digestFailure))) {
             var service = new DownloadService(s3.client(), os, properties());
 
-            var failure =
-                    assertThrows(
-                            PermanentFailureException.class,
-                            () -> service.download(downloadEvent, context));
+            ILoggingEvent failureLog =
+                    downloadAndCaptureFailureLog(service, downloadEvent, needsAttentionResponse());
 
-            assertEquals("UNRECOGNISED_DIGEST_SCHEME", failure.reasonCode());
-            assertEquals(RELEASE_ID, failure.releaseId());
-            assertEquals(Dataset.named(DATASET), failure.dataset());
-            assertSame(digestFailure, failure.getCause());
+            assertEquals("UNRECOGNISED_DIGEST_SCHEME", structuredField(failureLog, "reason_code"));
+            assertEquals(RELEASE_ID, structuredField(failureLog, "release_id"));
         }
         assertTrue(s3.objects.keySet().stream().noneMatch(key -> key.endsWith(".receipt.json")));
     }
@@ -458,56 +586,62 @@ final class DownloadServiceTest {
     void repeatedDownloadSkipsCurrentVersionWithMatchingEvidence() throws Exception {
         var s3 = new FakeS3();
         byte[] zip = "repeat download".getBytes(StandardCharsets.UTF_8);
-        JsonNode manifest = manifestWithMd5ForAllDatasets(md5(zip));
-        Map<String, Object> event =  Map.of("manifest", JSON.writeValueAsString(manifest));
-        List<String> expectedZipKeys = List.of("initial_full/12345/159159/downloads/" + DATASETS.get(0) + ".zip",
-                "initial_full/12345/159159/downloads/" + DATASETS.get(1) + ".zip");s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifestWithSelectedMd5(md5(zip))));
-
-        when(os.download(anyString())).thenReturn(new ByteArrayInputStream(zip))
-                .thenReturn(new ByteArrayInputStream(zip));
+        String zipKey = "initial_full/12345/159159/downloads/" + DATASET + ".zip";
+        JsonNode manifest = manifestWithSelectedMd5(md5(zip));
+        s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifest));
+        s3.objects.put(zipKey, "old content".getBytes(StandardCharsets.UTF_8));
+        when(os.download(anyString())).thenReturn(new ByteArrayInputStream(zip));
         var service = new DownloadService(s3.client(), os, properties());
 
         when(context.getRemainingTimeInMillis()).thenReturn(900000);
-        assertEquals("ZIP_SCAN,ZIP_SCAN", service.download(event, context));
-        assertEquals("SKIPPED,SKIPPED", service.download(event, context));
-        assertEquals(expectedZipKeys, s3.completedKeys);
-        verify(os, times(2)).download(anyString());
+        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
+                "159159", 1, 0, List.of()), service.download(event(manifest), context));
+        assertEquals(new DownloadResponse(DownloadResponse.Status.NOTHING_NEW, SupplyType.FULL,
+                "159159", 1, 0, List.of()), service.download(event(manifest), context));
+        assertEquals(List.of(zipKey), s3.completedKeys);
+        verify(os).download(anyString());
+        assertArrayEquals(zip, s3.objects.get(zipKey));
         assertTrue(s3.objects.keySet().stream().noneMatch(k -> k.endsWith(".receipt.json")));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"missing", "replaced", "md5"})
+    @ValueSource(strings = {"missing", "replaced", "md5", "size", "missingSize"})
     void downloadsAgainWhenExistingZipEvidenceIsStale(String reason) throws Exception {
         var s3 = new FakeS3();
-        byte[] zip = TEST_ZIP_BYTES_STRING.getBytes(StandardCharsets.UTF_8);
-        List<String> expectedZipKeys = List.of("initial_full/12345/159159/downloads/" + DATASETS.get(0) + ".zip",
-                "initial_full/12345/159159/downloads/" + DATASETS.get(1) + ".zip");
-        s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifestWithSelectedMd5(md5(zip))));
-        when(os.download(anyString())).thenAnswer(call -> new ByteArrayInputStream(zip))
-                .thenAnswer(call -> new ByteArrayInputStream(zip));
+        byte[] zip = "repeat download".getBytes(StandardCharsets.UTF_8);
+        String zipKey = "initial_full/12345/159159/downloads/" + DATASET + ".zip";
+        JsonNode manifest = manifestWithSelectedMd5(md5(zip));
+        ((ObjectNode) manifest.path(DATASET).path("zip")).put("size", zip.length);
+        s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifest));
+        when(os.download(anyString())).thenAnswer(_ -> new ByteArrayInputStream(zip));
         when(context.getRemainingTimeInMillis()).thenReturn(900000);
         var service = new DownloadService(s3.client(), os, properties());
-        assertEquals("ZIP_SCAN,ZIP_SCAN", service.download(event(), context));
-        assertEquals(expectedZipKeys, s3.completedKeys);
-
+        Map<String, Object> event = event(manifest);
+        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
+                "159159", 1, 0, List.of()),
+                service.download(event, context));
         switch (reason) {
-            case "missing" -> s3.objects.remove(expectedZipKeys.get(1));
-            case "replaced" -> s3.versions.put(expectedZipKeys.get(1), "replacement-version");
-            case "md5" -> {
-                String evidenceKey = KeyLayout.checksumKey(expectedZipKeys.get(1));
+            case "missing" -> s3.objects.remove(zipKey);
+            case "replaced" -> s3.versions.put(zipKey, "replacement-version");
+            case "md5", "size", "missingSize" -> {
+                String evidenceKey = KeyLayout.checksumKey(zipKey);
                 var evidence = (ObjectNode) JSON.readTree(s3.objects.get(evidenceKey));
-                evidence.put("md5", "0".repeat(32));
+                if ("md5".equals(reason)) {
+                    evidence.put("md5", "0".repeat(32));
+                } else if ("size".equals(reason)) {
+                    evidence.put("bytes", zip.length + 1);
+                } else {
+                    evidence.remove("bytes");
+                }
                 s3.objects.put(evidenceKey, JSON.writeValueAsBytes(evidence));
             }
             default -> throw new IllegalArgumentException(reason);
         }
 
-        assertEquals("SKIPPED,ZIP_SCAN", service.download(event(), context));
-        // The second dataset will have been downloaded again due to the change made above.
-        List<String> newExpectedZipKeys = List.of(expectedZipKeys.get(0),
-                expectedZipKeys.get(1),  expectedZipKeys.get(1));
-        assertEquals(newExpectedZipKeys, s3.completedKeys);
-        assertArrayEquals(zip, s3.objects.get(expectedZipKeys.get(0)));
+        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
+                "159159", 1, 0, List.of()), service.download(event, context));
+        assertEquals(List.of(zipKey, zipKey), s3.completedKeys);
+        assertArrayEquals(zip, s3.objects.get(zipKey));
     }
 
     private static AcquisitionProperties properties() {
@@ -518,8 +652,7 @@ final class DownloadServiceTest {
                 "redacted",
                 "{}",
                 512L * 1024L * 1024L,
-                List.of(new DatasetDefault("add_gb_royalmailaddress", "2.0"),
-                        new DatasetDefault("add_isl_royalmailaddress", "2.0")),
+                List.of(new DatasetDefault("add_gb_royalmailaddress","1.0")),
                 null,
                 1024L * 1024L * 1024L,
                 20,
@@ -528,9 +661,12 @@ final class DownloadServiceTest {
     }
 
     private static Map<String, Object> event() throws Exception {
-        byte[] zip = TEST_ZIP_BYTES_STRING.getBytes(StandardCharsets.UTF_8);
-        JsonNode manifest = manifestWithSelectedMd5(md5(zip));
-        return Map.of("manifest", JSON.writeValueAsString(manifest));
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        return event(manifestWithSelectedMd5(md5(zip)));
+    }
+
+    private static Map<String, Object> event(JsonNode manifest) {
+        return Map.of("manifest", ReleaseManifest.read(manifest));
     }
 
     private static JsonNode manifestWithSelectedMd5(String md5) throws Exception {
@@ -540,24 +676,15 @@ final class DownloadServiceTest {
     private static JsonNode manifestWithMd5(String dataset, String md5) throws Exception {
         ObjectNode manifest =
                 (ObjectNode)
-                        JSON.readTree(fixtureBytes());
+                        JSON.readTree(fixtureBytes("4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56.json"));
         ((ObjectNode) manifest.path(dataset).path("zip")).put("md5", md5);
         return manifest;
     }
 
-    private static JsonNode manifestWithMd5ForAllDatasets(String md5) throws Exception {
-        ObjectNode manifest =
-                (ObjectNode)
-                        JSON.readTree(fixtureBytes());
-        for (String dataset: DATASETS)
-            ((ObjectNode) manifest.path(dataset).path("zip")).put("md5", md5);
-        return manifest;
-    }
-
-    private static byte[] fixtureBytes() throws Exception {
+    private static byte[] fixtureBytes(String name) throws Exception {
         try (var in =
-                DownloadServiceTest.class.getResourceAsStream("/example-download-lambda/" + DownloadServiceTest.TEST_MANIFEST_FILE_NAME)) {
-            assertNotNull(in, "Missing fixture " + DownloadServiceTest.TEST_MANIFEST_FILE_NAME);
+                DownloadServiceTest.class.getResourceAsStream("/example-download-lambda/" + name)) {
+            assertNotNull(in, "Missing fixture " + name);
             return in.readAllBytes();
         }
     }

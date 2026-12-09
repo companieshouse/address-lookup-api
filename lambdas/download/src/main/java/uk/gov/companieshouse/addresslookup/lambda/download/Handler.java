@@ -1,88 +1,127 @@
 package uk.gov.companieshouse.addresslookup.lambda.download;
 
+import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
+import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.detail;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.getExceptionText;
 
 import com.amazonaws.services.lambda.runtime.Context;
-
-import software.amazon.awssdk.services.s3.model.S3Exception;
-
+import com.amazonaws.services.lambda.runtime.RequestHandler;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadResponse;
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DiscoveryService;
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DownloadService;
-import uk.gov.companieshouse.addresslookup.lambda.shared.AbstractRequestHandlerImpl;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.AbstractLambdaFailureException;
-import uk.gov.companieshouse.addresslookup.lambda.shared.exception.LambdaFailureRuntimeException;
-import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
-import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AcquisitionApplication;
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
 import uk.gov.companieshouse.release.model.Dataset;
+import uk.gov.companieshouse.release.model.ReleaseManifest;
+import uk.gov.companieshouse.release.model.SupplyType;
 
-import java.util.HashMap;
-import java.util.Map;
-
-public final class Handler extends AbstractRequestHandlerImpl<Map<String, Object>, String> {
-    private final DiscoveryService discoveryService = AcquisitionApplication.start(DiscoveryService.class);
-    private final DownloadService service = AcquisitionApplication.start(DownloadService.class);
+/**
+ * Every run returns a JSON result (ALS-147). A failure does not fail the Lambda. It gives the
+ * status IN_PROGRESS or NEEDS_ATTENTION and an ERROR log with a reason code.
+ */
+public final class Handler implements RequestHandler<Map<String, Object>, DownloadResponse> {
+    static final String RUN_FAILED_MESSAGE = "Download run failed";
 
     private static final Logger LOG = LoggerFactory.getLogger(Handler.class.getName());
 
-    @Override
-    protected boolean isPermanent(Exception exception) {
-        return switch (exception) {
-            case S3Exception s3e when s3e.statusCode() >= 500 -> false;
-            default -> super.isPermanent(exception);
-        };
-    }
+    private final DiscoveryService discoveryService = AcquisitionApplication.start(DiscoveryService.class);
+    private final DownloadService service = AcquisitionApplication.start(DownloadService.class);
 
     @Override
-    protected String requestOperation(Map<String, Object> request, Context context)
-            throws PermanentFailureException, TransientFailureException {
-        String downloadManifestJson = discoveryService.discover(request);
-        return service.download(Map.of("manifest", downloadManifestJson), context);
+    public DownloadResponse handleRequest(Map<String, Object> request, Context context) {
+        ReleaseManifest releaseManifest = null;
+        try {
+            releaseManifest = discoveryService.discover(request);
+            return service.download(Map.of("manifest", releaseManifest), context);
+        } catch (Exception failure) {
+            return failureResponse(request, releaseManifest, failure);
+        }
     }
 
-    @Override
-    protected String failureResponse() {
-        return "FAILURE";
-    }
+    // Mode and version come from the manifest when discovery has finished. Otherwise they come
+    // from the request. The version is only in the request for FULL mode.
+    private DownloadResponse failureResponse(
+            Map<String, Object> request, ReleaseManifest releaseManifest, Exception failure) {
+        SupplyType mode;
+        String versionId;
+        if (releaseManifest != null) {
+            mode = releaseManifest.type();
+            versionId = releaseManifest.versionId();
+        } else {
+            JsonNode requestDetail = requestDetailOrEmpty(request);
+            mode = modeOrNull(requestDetail.path("mode").asText());
+            JsonNode versionIdNode = requestDetail.path("versions").path("version_id");
+            versionId = versionIdNode.isTextual() ? versionIdNode.asText() : null;
+        }
+        RunFailure runFailure = RunFailure.from(failure);
+        String failedFileName =
+                failure instanceof NeedsAttentionException needsAttention
+                        ? needsAttention.fileName()
+                        : null;
 
-    @Override
-    protected void handlePermanentException(Exception permanentException) {
         LOG.error(
-                "An unrecoverable error occurred which attempting the download",
-                permanentException,
-                failureLogFields(permanentException, "PERMANENT_FAILURE"));
+                RUN_FAILED_MESSAGE,
+                failure,
+                failureLogFields(failure, runFailure, mode, versionId, failedFileName));
 
-        throw new LambdaFailureRuntimeException(
-                "Download failed and a retry will not succeed", permanentException);
+        return new DownloadResponse(
+                runFailure.status(),
+                mode,
+                versionId,
+                0,
+                discoveryService.datasetCount(),
+                failedFileName == null ? List.of() : List.of(failedFileName));
     }
 
-    @Override
-    protected void handleTransientException(Exception transientException) {
-        LOG.error(
-                "download failed; durable state allows retry",
-                transientException,
-                failureLogFields(transientException, "TRANSIENT_FAILURE"));
-
-        throw new LambdaFailureRuntimeException(
-                "download failed; durable state allows retry", transientException);
+    private static JsonNode requestDetailOrEmpty(Map<String, Object> request) {
+        if (request == null) {
+            return JSON.createObjectNode();
+        }
+        try {
+            return detail(request);
+        } catch (IllegalArgumentException invalidDetail) {
+            return JSON.createObjectNode();
+        }
     }
 
-    // Failure exceptions add the reason code, release ID and dataset as separate log fields.
-    // A field is left out when its value is absent. Other exceptions only have the outcome and the
-    // error text.
-    private static Map<String, Object> failureLogFields(Exception exception, String outcome) {
-        Map<String, Object> logFields = new HashMap<>();
-        logFields.put("outcome", outcome);
-        logFields.put("Error", getExceptionText(exception));
-        if (exception instanceof AbstractLambdaFailureException failure) {
-            String failureReasonCode = failure.reasonCode();
-            String failureReleaseId = failure.releaseId();
-            Dataset failureDataset = failure.dataset();
-            if (failureReasonCode != null) {
-                logFields.put("reason_code", failureReasonCode);
+    private static SupplyType modeOrNull(String modeText) {
+        for (SupplyType supplyType : SupplyType.values()) {
+            if (supplyType.name().equals(modeText)) {
+                return supplyType;
             }
+        }
+        return null;
+    }
+
+    // Absent values are left out of the log fields.
+    private static Map<String, Object> failureLogFields(
+            Exception failure,
+            RunFailure runFailure,
+            SupplyType mode,
+            String versionId,
+            String failedFileName) {
+        Map<String, Object> logFields = new HashMap<>();
+        logFields.put("status", runFailure.status().name());
+        logFields.put("reason_code", runFailure.reasonCode());
+        logFields.put("Error", getExceptionText(failure));
+        if (mode != null) {
+            logFields.put("mode", mode.name());
+        }
+        if (versionId != null) {
+            logFields.put("version_id", versionId);
+        }
+        if (failedFileName != null) {
+            logFields.put("file_name", failedFileName);
+        }
+        if (failure instanceof AbstractLambdaFailureException lambdaFailure) {
+            String failureReleaseId = lambdaFailure.releaseId();
+            Dataset failureDataset = lambdaFailure.dataset();
             if (failureReleaseId != null) {
                 logFields.put("release_id", failureReleaseId);
             }

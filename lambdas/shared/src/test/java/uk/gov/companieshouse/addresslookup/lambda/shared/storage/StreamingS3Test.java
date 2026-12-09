@@ -2,6 +2,7 @@ package uk.gov.companieshouse.addresslookup.lambda.shared.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -13,6 +14,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import software.amazon.awssdk.core.ResponseInputStream;
@@ -89,6 +92,76 @@ final class StreamingS3Test {
         assertTrue(failure.getMessage().contains("OS MD5 checksum mismatch"));
         verify(s3).abortMultipartUpload(any(Consumer.class));
         verify(s3, org.mockito.Mockito.never()).completeMultipartUpload(any(Consumer.class));
+    }
+
+    @Test
+    void completesOverwriteWhenSizeAndMd5Match() throws Exception {
+        var s3 = mock(S3Client.class);
+        stubMultipartUpload(s3, "new-version");
+        byte[] zip = "abc".getBytes(StandardCharsets.UTF_8);
+        String md5 = HexFormat.of().formatHex(MessageDigest.getInstance("MD5").digest(zip));
+        var source = new ByteArrayInputStream(zip);
+        var upload = new StreamingS3(s3, () -> 900_000, new ReleaseStore(s3), 2);
+
+        var uploaded = upload.putOverwrite(source, BUCKET, KEY, md5, (long) zip.length,
+                100, "retention=download");
+
+        assertEquals(zip.length, uploaded.bytes());
+        assertEquals(md5, uploaded.md5());
+        verify(s3).completeMultipartUpload(any(Consumer.class));
+        verify(s3).putObject(any(Consumer.class), any(RequestBody.class));
+        verify(s3, never()).abortMultipartUpload(any(Consumer.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "ab", "abcd"})
+    void sizeMismatchAbortsBeforeCompletionEvenWhenMd5Matches(String content) throws Exception {
+        var s3 = mock(S3Client.class);
+        stubMultipartUpload(s3, "unused");
+        byte[] zip = content.getBytes(StandardCharsets.UTF_8);
+        String md5 = HexFormat.of().formatHex(MessageDigest.getInstance("MD5").digest(zip));
+        var source = new ByteArrayInputStream(zip);
+        var upload = new StreamingS3(s3, () -> 900_000, new ReleaseStore(s3), 2);
+
+        var failure = assertThrows(StreamingS3.SizeMismatchException.class,
+                () -> upload.putOverwrite(source, BUCKET, KEY, md5, 3L,
+                        100, "retention=download"));
+
+        assertEquals("SIZE_MISMATCH: expectedBytes=3 actualBytes=" + zip.length,
+                failure.getMessage());
+        verify(s3).abortMultipartUpload(any(Consumer.class));
+        verify(s3, never()).completeMultipartUpload(any(Consumer.class));
+        verify(s3, never()).putObject(any(Consumer.class), any(RequestBody.class));
+    }
+
+    @Test
+    void matchingSizeDoesNotBypassMd5Verification() {
+        var s3 = mock(S3Client.class);
+        stubMultipartUpload(s3, "unused");
+        var source = new ByteArrayInputStream("abc".getBytes(StandardCharsets.UTF_8));
+        var upload = new StreamingS3(s3, () -> 900_000, new ReleaseStore(s3), 2);
+
+        assertThrows(StreamingS3.ChecksumMismatchException.class,
+                () -> upload.putOverwrite(source, BUCKET, KEY, "incorrect", 3L,
+                        100, "retention=download"));
+
+        verify(s3).abortMultipartUpload(any(Consumer.class));
+        verify(s3, never()).completeMultipartUpload(any(Consumer.class));
+        verify(s3, never()).putObject(any(Consumer.class), any(RequestBody.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, -1})
+    void rejectsInvalidExpectedSizeBeforeStartingUpload(long expectedSizeBytes) {
+        var s3 = mock(S3Client.class);
+        var source = new ByteArrayInputStream(new byte[] {1});
+        var upload = new StreamingS3(s3, () -> 900_000);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> upload.putOverwrite(source, BUCKET, KEY, null, expectedSizeBytes,
+                        100, null));
+
+        verify(s3, never()).createMultipartUpload(any(Consumer.class));
     }
 
     @Test
@@ -396,6 +469,7 @@ final class StreamingS3Test {
         evidence.getValue().accept(evidenceRequest);
 
         assertEquals(KEY, createRequest.build().key());
+        assertNull(createRequest.build().tagging());
         assertEquals("upload-id", partRequest.build().uploadId());
         assertEquals(1, partRequest.build().partNumber());
         assertEquals("*", completeRequest.build().ifNoneMatch());

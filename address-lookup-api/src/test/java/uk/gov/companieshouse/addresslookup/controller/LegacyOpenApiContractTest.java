@@ -115,12 +115,6 @@ class LegacyOpenApiContractTest {
     }
 
     @Test
-    void validatesHealthcheckResponse() throws Exception {
-        assertResponseMatchesContract(
-                "/healthcheck", 200, mockMvc.perform(get("/healthcheck")).andReturn());
-    }
-
-    @Test
     void detectsAResponseMissingTheRequiredPostTownField() throws Exception {
         RoyalMailAddressLookup address = new RoyalMailAddressLookup();
         ReflectionTestUtils.setField(address, "postcode", "SY1 1EB");

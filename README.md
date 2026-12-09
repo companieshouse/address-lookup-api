@@ -28,8 +28,22 @@ this API without changes.
 ## API description
 
 [OpenAPI 3.1 specification for the legacy endpoints](docs/openapi.yaml)
-documents the legacy-compatible routes exposed by this service, including
-their response bodies, status codes and error headers.
+documents `/postcode/{postcode}`, `/multiple-addresses/{postcode}`, their
+missing-postcode responses and `/healthcheck`, including response bodies,
+status codes and headers. Its server URL points to the public legacy postcode
+lookup service, where `WF27QD` is available.
+
+The legacy postcode lookup service returns `204 No Content` from
+`/healthcheck`. The new
+address-lookup-api service improves this to `200 OK` with an empty body.
+
+Changes to a legacy endpoint, status code or `LegacyAddress` must also update
+`docs/openapi.yaml`.
+
+Run `make lint-openapi` to check the specification with Redocly. It also runs
+before `make build` and `make test-unit` and requires Node.js 20.19+ and npm 10+.
+The API unit tests check actual legacy-route responses against the specification
+using MockMvc and the OpenAPI 3.1 JSON Schema dialect.
 
 Local development uses the repository's PostGIS container. Royal Mail seed
 data is downloaded from the OS API (`OS_API_KEY` required) by
@@ -67,7 +81,8 @@ installation details.
 Clone this repository and run Make commands from its root. A separate
 `docker-chs-development` checkout, `chs-dev` and Tilt are not required.
 
-Install Java 25+, Maven, Make, Bash, `jq`, `curl`, `lsof` and `ps`, and ensure
+Install Java 25+, Maven, Make, Bash, Node.js 20.19+ with npm 10+, `jq`,
+`curl`, `lsof` and `ps`, and ensure
 Maven can access the project's dependency repositories. Docker must be
 running with Docker Compose v2 available.
 

@@ -3,18 +3,20 @@ info:
   title: Address Lookup API (legacy endpoints)
   version: 1.0.0
   description: >
-    Legacy postcode lookup routes exposed by address-lookup-api. These
-    path-parameter routes and error responses reproduce the legacy contract.
+    Legacy postcode lookup service contract. These path-parameter routes
+    and error responses are mirrored by address-lookup-api.
   license:
     name: MIT
     url: https://opensource.org/license/mit
 servers:
-  - url: http://localhost:8080
-    description: Local
+  - url: https://postcode-lookup.company-information.service.gov.uk
+    description: Public legacy postcode lookup service
 security: []
 tags:
   - name: Legacy lookup
+    description: Legacy postcode lookups.
   - name: Health
+    description: Service health.
 paths:
   /postcode/{postcode}:
     get:
@@ -36,14 +38,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/SingleLegacyAddress'
               examples:
-                island:
-                  summary: Known Channel Island test postcode
+                postcode:
+                  summary: WF27QD, available from the public legacy service
                   value:
-                    postcode: GY8 0EE
-                    addressLine1: LES NOUETTES
-                    addressLine2: FOREST
-                    postTown: GUERNSEY
-                    country: Channel Island
+                    postcode: WF2 7QD
+                    addressLine1: WOODMOOR ROAD
+                    addressLine2: null
+                    postTown: WAKEFIELD
+                    country: GB-ENG
                 border:
                   summary: Border-area postcode
                   value:
@@ -52,6 +54,14 @@ paths:
                     addressLine2: null
                     postTown: GATESHEAD
                     country: null
+                island:
+                  summary: Known Channel Island test postcode
+                  value:
+                    postcode: GY8 0EE
+                    addressLine1: LES NOUETTES
+                    addressLine2: FOREST
+                    postTown: GUERNSEY
+                    country: Channel Island
         '404':
           $ref: '#/components/responses/EmptyNotFound'
   /multiple-addresses/{postcode}:
@@ -80,20 +90,20 @@ paths:
                   $ref: '#/components/schemas/MultipleLegacyAddress'
               examples:
                 matches:
-                  summary: Illustrative addresses for a known test postcode
+                  summary: Illustrative addresses for WF27QD
                   value:
-                    - postcode: AB10 1AU
-                      premise: '14'
-                      addressLine1: NETHERKIRKGATE
+                    - postcode: WF2 7QD
+                      premise: '64'
+                      addressLine1: WOODMOOR ROAD
                       addressLine2: null
-                      postTown: ABERDEEN
-                      country: GB-SCT
-                    - postcode: AB10 1AU
-                      premise: FLAT 1
-                      addressLine1: 16 NETHERKIRKGATE
+                      postTown: WAKEFIELD
+                      country: GB-ENG
+                    - postcode: WF2 7QD
+                      premise: '54'
+                      addressLine1: WOODMOOR ROAD
                       addressLine2: null
-                      postTown: ABERDEEN
-                      country: GB-SCT
+                      postTown: WAKEFIELD
+                      country: GB-ENG
                 border:
                   summary: Illustrative border-area address
                   value:
@@ -188,6 +198,8 @@ components:
         - $ref: '#/components/schemas/LegacyAddress'
         - not:
             required: [premise]
+            properties:
+              premise: {}
       description: A legacy address without the premise property.
     MultipleLegacyAddress:
       allOf:

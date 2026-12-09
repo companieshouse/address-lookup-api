@@ -64,7 +64,7 @@ clean:
 	rm -f ./build.log
 
 .PHONY: build
-build:
+build: lint-openapi
 	$(MVN) versions:set -DnewVersion=$(version) -DgenerateBackupPoms=false
 	$(MVN) -pl $(api_module) -am package -DskipTests=true
 	cp ./$(api_module)/target/$(artifact_name)-$(version).jar ./$(artifact_name).jar
@@ -74,9 +74,14 @@ test: test-integration test-unit
 	@# Help: Run all test-* targets (convenience method for developers)
 
 .PHONY: test-unit
-test-unit:
+test-unit: lint-openapi
 	@# Help: Run unit tests
 	$(MVN) test -Dskip.integration.tests=true
+
+.PHONY: lint-openapi
+lint-openapi:
+	npm ci --ignore-scripts --no-audit --no-fund
+	npm run lint:openapi
 
 .PHONY: tidy spotless-check
 tidy:

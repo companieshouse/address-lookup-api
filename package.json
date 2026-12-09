@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "scripts": {
+    "lint:openapi": "redocly lint docs/openapi.yaml"
+  },
+  "engines": {
+    "node": ">=20.19.0 <21 || >=22.12.0"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.87.0"
+  }
+}

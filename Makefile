@@ -78,6 +78,10 @@ test-unit:
 	@# Help: Run unit tests
 	$(MVN) test -Dskip.integration.tests=true
 
+.PHONY: lint-openapi
+lint-openapi:
+	npx --yes @redocly/cli@2.87.0 lint docs/openapi.yaml
+
 .PHONY: tidy spotless-check
 tidy:
 	@bash scripts/spotless.sh tidy
@@ -230,7 +234,7 @@ deps:
 	brew install kafka
 
 .PHONY: dependency-check
-dependency-check: build package
+dependency-check: lint-openapi build package
 	$(MVN) install -DskipTests -Dskip.integration.tests=true
 	dependency-check-runner --repo-name=address-lookup-api
 

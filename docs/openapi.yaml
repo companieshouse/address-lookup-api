@@ -1,0 +1,241 @@
+openapi: 3.1.0
+info:
+  title: Address Lookup API (legacy endpoints)
+  version: 1.0.0
+  description: >
+    Legacy postcode lookup service contract. These path-parameter routes
+    and error responses are mirrored by address-lookup-api.
+  license:
+    name: MIT
+    url: https://opensource.org/license/mit
+servers:
+  - url: https://postcode-lookup.company-information.service.gov.uk
+    description: Public legacy postcode lookup service
+  - url: http://localhost:8080
+    description: address-lookup-api running locally (make start)
+security: []
+tags:
+  - name: Legacy lookup
+    description: Legacy postcode lookups.
+  - name: Health
+    description: Service health.
+paths:
+  /postcode/{postcode}:
+    get:
+      tags: [Legacy lookup]
+      operationId: lookupPostcode
+      summary: Return the first matching address without a premise
+      description: >
+        Matches compact postcodes case insensitively. A postcode containing a
+        space never matches. The first result follows the ordering described
+        by the multiple-addresses operation. Border-area country values are
+        null on this route, rather than an empty string.
+      parameters:
+        - $ref: '#/components/parameters/Postcode'
+      responses:
+        '200':
+          description: The first matching address, without a premise property.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SingleLegacyAddress'
+              examples:
+                postcode:
+                  summary: WF27QD, available from the public legacy service
+                  value:
+                    postcode: WF2 7QD
+                    addressLine1: WOODMOOR ROAD
+                    addressLine2: null
+                    postTown: WAKEFIELD
+                    country: GB-ENG
+                border:
+                  summary: Border-area postcode
+                  value:
+                    postcode: NE11 9NU
+                    addressLine1: GUNN STREET
+                    addressLine2: null
+                    postTown: GATESHEAD
+                    country: null
+                island:
+                  summary: Known Channel Island test postcode
+                  value:
+                    postcode: GY8 0EE
+                    addressLine1: LES NOUETTES
+                    addressLine2: FOREST
+                    postTown: GUERNSEY
+                    country: Channel Island
+        '404':
+          $ref: '#/components/responses/EmptyNotFound'
+  /multiple-addresses/{postcode}:
+    get:
+      tags: [Legacy lookup]
+      operationId: lookupMultipleAddresses
+      summary: Return all matching addresses with a premise
+      description: >
+        Matches compact postcodes case insensitively. Invalid postcodes,
+        postcodes containing a space and postcodes with no matches return
+        an empty array. Results are ordered by building number, building
+        name, organisation name and UDPRN, then GB before the islands.
+        Border-area country values are empty strings on this route.
+      parameters:
+        - $ref: '#/components/parameters/Postcode'
+      responses:
+        '200':
+          description: >
+            All matching addresses with a premise, or [] if the postcode is
+            invalid, contains a space or has no matches.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MultipleLegacyAddress'
+              examples:
+                matches:
+                  summary: Illustrative addresses for WF27QD
+                  value:
+                    - postcode: WF2 7QD
+                      premise: '64'
+                      addressLine1: WOODMOOR ROAD
+                      addressLine2: null
+                      postTown: WAKEFIELD
+                      country: GB-ENG
+                    - postcode: WF2 7QD
+                      premise: '54'
+                      addressLine1: WOODMOOR ROAD
+                      addressLine2: null
+                      postTown: WAKEFIELD
+                      country: GB-ENG
+                border:
+                  summary: Illustrative border-area address
+                  value:
+                    - postcode: NE11 9NU
+                      premise: '13'
+                      addressLine1: GUNN STREET
+                      addressLine2: null
+                      postTown: GATESHEAD
+                      country: ''
+                noMatches:
+                  summary: No matching addresses
+                  value: []
+        '404':
+          $ref: '#/components/responses/EmptyNotFound'
+  /postcode/:
+    get:
+      tags: [Legacy lookup]
+      operationId: lookupPostcodeWithoutPostcode
+      summary: Report a missing postcode
+      responses:
+        '404':
+          $ref: '#/components/responses/MissingPostcode'
+  /multiple-addresses/:
+    get:
+      tags: [Legacy lookup]
+      operationId: lookupMultipleAddressesWithoutPostcode
+      summary: Report a missing postcode
+      responses:
+        '404':
+          $ref: '#/components/responses/MissingPostcode'
+  /healthcheck:
+    get:
+      tags: [Health]
+      operationId: healthcheck
+      summary: Return a successful health response
+      description: >
+        The public legacy service returns 204 with no body. This describes the
+        legacy service, not the new address-lookup-api healthcheck (which returns 200).
+      responses:
+        '204':
+          description: No Content. Empty body; no Content-Type.
+components:
+  parameters:
+    Postcode:
+      name: postcode
+      in: path
+      required: true
+      description: >
+        UK postcode in compact form, for example WF27QD (returned as
+        WF2 7QD). Case insensitive; a space is never accepted for matching.
+        The first two characters determine the country; border-area prefixes
+        can give null or an empty string depending on the operation.
+      schema:
+        type: string
+      example: WF27QD
+  schemas:
+    LegacyAddress:
+      type: object
+      description: >
+        Legacy address. The returned postcode is the stored Royal Mail
+        postcode, including its space. Properties other than premise are
+        always present and are null when empty. Premise is omitted when empty
+        and is never returned by /postcode/{postcode}.
+      required: [postcode, addressLine1, addressLine2, postTown, country]
+      properties:
+        postcode:
+          type: [string, 'null']
+          description: Stored Royal Mail postcode, including its space.
+          example: WF2 7QD
+        premise:
+          type: string
+          minLength: 1
+          description: Omitted when empty; never returned by /postcode/{postcode}.
+          example: FLAT 1
+        addressLine1:
+          type: [string, 'null']
+          example: WOODMOOR ROAD
+        addressLine2:
+          type: [string, 'null']
+        postTown:
+          type: [string, 'null']
+          example: WAKEFIELD
+        country:
+          type: [string, 'null']
+          enum: [GB-ENG, GB-SCT, GB-WLS, GB-NIR, Channel Island, Isle of Man, '', null]
+          description: >
+            Country determined from the first two characters of the request
+            postcode. GB-ENG, GB-SCT, GB-WLS and GB-NIR denote the UK nations;
+            GY and JE map to Channel Island, and IM to Isle of Man.
+            Border-area postcodes return null on /postcode/{postcode} and
+            an empty string on /multiple-addresses/{postcode}.
+    SingleLegacyAddress:
+      allOf:
+        - $ref: '#/components/schemas/LegacyAddress'
+        - not:
+            required: [premise]
+            properties:
+              premise: {}
+      description: A legacy address without the premise property.
+    MultipleLegacyAddress:
+      allOf:
+        - $ref: '#/components/schemas/LegacyAddress'
+        - required: [premise]
+          properties:
+            premise:
+              type: string
+              minLength: 1
+      description: A legacy address with a non-empty premise.
+  responses:
+    EmptyNotFound:
+      description: >
+        Empty body with no Content-Type. Returned for invalid, spaced or
+        unmatched postcodes on /postcode/{postcode}, or a database error
+        on either lookup route.
+    MissingPostcode:
+      description: Missing postcode in the path.
+      headers:
+        Content-Type:
+          description: Plain-text response with UTF-8 encoding.
+          schema:
+            type: string
+            const: text/plain;charset=UTF-8
+        X-Content-Type-Options:
+          description: Prevent MIME-type sniffing.
+          schema:
+            type: string
+            const: nosniff
+      content:
+        text/plain:
+          schema:
+            type: string
+            const: "404 page not found\n"
+          example: "404 page not found\n"

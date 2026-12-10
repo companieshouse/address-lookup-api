@@ -3,6 +3,7 @@
 
 # Build Releated
 target/
+node_modules/
 *.jar
 *.zip
 dependency-reduced-pom.xml

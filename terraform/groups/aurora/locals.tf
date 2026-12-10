@@ -11,6 +11,11 @@ locals {
   schema_owner_username = data.vault_generic_secret.aurora.data["schema_owner_username"]
   schema_owner_password = data.vault_generic_secret.aurora.data["schema_owner_password"]
 
+  # The role the acquisition Upload Lambda (terraform/groups/acquisition) connects as. Read only
+  # when upload_enabled, so Vault needs the keys only from then on.
+  upload_username = var.upload_enabled ? data.vault_generic_secret.aurora.data["upload_username"] : null
+  upload_password = var.upload_enabled ? data.vault_generic_secret.aurora.data["upload_password"] : null
+
   vpc_name = data.vault_generic_secret.stack_secrets.data["vpc_name"]
 
   # TLS: every connection encrypted, TLS 1.3 only (the agreed post-quantum readiness step).
@@ -36,7 +41,11 @@ locals {
   # <function_name>-<environment>-lambda-role.
   db_bootstrap_function_name = "address-lookup-db-bootstrap"
   db_bootstrap_lambda_name   = "${local.db_bootstrap_function_name}-${var.environment}"
-  db_migrate_role_arn        = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.db_migrate_function_name}-${var.environment}-lambda-role"
+  db_operation_role_arns = [
+    for name in compact([var.db_operation_function_name, var.db_migrate_function_name]) :
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${name}-${var.environment}-lambda-role"
+  ]
+  upload_role_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.upload_function_name}-${var.environment}-lambda-role"
 
   database_port = 5432
 
@@ -45,13 +54,15 @@ locals {
   acquisition_landing_prefix = "landing/"
 
   # aws/parameter-store names each parameter /<name_prefix>/<key>:
-  # /address-lookup/<environment>/db/master and /address-lookup/<environment>/db/schema-owner.
+  # /address-lookup/<environment>/db/master, .../db/schema-owner and .../db/upload.
   parameter_prefix            = "address-lookup/${var.environment}/db"
   master_parameter_name       = "/${local.parameter_prefix}/master"
   schema_owner_parameter_name = "/${local.parameter_prefix}/schema-owner"
   parameter_arn_prefix        = "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter"
   master_parameter_arn        = "${local.parameter_arn_prefix}${local.master_parameter_name}"
   schema_owner_parameter_arn  = "${local.parameter_arn_prefix}${local.schema_owner_parameter_name}"
+  upload_parameter_name       = "/${local.parameter_prefix}/upload"
+  upload_parameter_arn        = "${local.parameter_arn_prefix}${local.upload_parameter_name}"
   parameters_kms_alias        = "alias/${var.aws_profile}/environment-services-kms"
 
   # The writer (cluster) endpoint, never the reader. sslmode=require encrypts every connection without a
@@ -61,7 +72,7 @@ locals {
   # Same as jdbc_url: encrypted with sslmode=require and no CA file (no RDS CA bundle in the Lambda zip).
   master_jdbc_url = "jdbc:postgresql://${module.aurora_postgres.cluster_endpoint}:${local.database_port}/${local.database_name}?sslmode=require"
 
-  credentials = {
+  credentials = merge({
     "master" = jsonencode({
       username = local.master_username
       password = local.master_password
@@ -72,7 +83,13 @@ locals {
       password = local.schema_owner_password
       jdbcUrl  = local.jdbc_url
     })
-  }
+    }, var.upload_enabled ? {
+    "upload" = jsonencode({
+      username = local.upload_username
+      password = local.upload_password
+      jdbcUrl  = local.jdbc_url
+    })
+  } : {})
 
   ssm_endpoint_name = "address-lookup-${var.environment}-ssm"
   ssm_endpoint_url  = "https://${aws_vpc_endpoint.ssm.dns_entry[0].dns_name}"

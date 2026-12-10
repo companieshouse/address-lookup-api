@@ -1,5 +1,10 @@
 # db-migrate
 
+> **Superseded by [`terraform/groups/db-operation`](../db-operation/README.md)**
+> (`address-lookup-db-operation-<env>`). No pipeline applies this group any
+> more. Once db-operation is applied and the migrate jobs use it, destroy this
+> group's resources in each environment, then remove this folder.
+
 Deploys the Flyway migration Lambda `address-lookup-db-migrate-<env>` for the
 address-lookup Aurora cluster (`<env>-address-rds`) in cidev, staging and live.
 

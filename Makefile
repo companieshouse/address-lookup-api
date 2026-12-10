@@ -9,11 +9,23 @@ space               := $(empty) $(empty)
 db_bootstrap_lambda_module   := lambdas/db-bootstrap
 db_bootstrap_lambda_artifact := address-lookup-db-bootstrap
 
-# Released independently on the db-migrate-lambda-X.Y.Z tag stream and invoked by the DB pipeline
-# to apply a pinned Flyway snapshot. The module's artifactId follows the address-lookup-lambda-* naming.
-db_migrate_lambda_module   := lambdas/db-migrate
-db_migrate_lambda_jar      := address-lookup-lambda-db-migrate
-db_migrate_lambda_artifact := address-lookup-db-migrate
+# The DB Operation Lambda, released independently on the db-operation-lambda-X.Y.Z tag stream
+# (lambdas/db-migrate/version) and deployed by terraform/groups/db-operation. The pipelines invoke
+# it to apply a pinned Flyway snapshot. The Java module is still lambdas/db-migrate.
+db_operation_lambda_module   := lambdas/db-migrate
+db_operation_lambda_jar      := address-lookup-lambda-db-migrate
+db_operation_lambda_artifact := address-lookup-db-operation
+
+# Acquisition Lambdas, each released independently on its own <name>-lambda-X.Y.Z tag stream
+# (lambdas/<name>/version) and deployed by terraform/groups/acquisition. Upload gets its own
+# stream when its code is ready.
+download_lambda_module     := lambdas/download
+download_lambda_jar        := address-lookup-lambda-download-latest
+download_lambda_artifact   := address-lookup-download
+
+extraction_lambda_module   := lambdas/extraction
+extraction_lambda_jar      := address-lookup-lambda-extraction-latest
+extraction_lambda_artifact := address-lookup-extraction
 
 # Flyway migrations in database/migrations, released on the db-schema-X.Y.Z tag
 # stream. Local repeatable seeds in database/local are never packaged.
@@ -57,8 +69,10 @@ clean:
 	$(MVN) clean
 	rm -f $(artifact_name)-*.zip
 	rm -f $(db_bootstrap_lambda_artifact)-*.zip
-	rm -f $(db_migrate_lambda_artifact)-*.zip
+	rm -f $(db_operation_lambda_artifact)-*.zip
+	rm -f $(download_lambda_artifact)-*.zip
 	rm -f $(db_schema_artifact)-*.zip
+	rm -f $(extraction_lambda_artifact)-*.zip
 	rm -f $(artifact_name).jar
 	rm -rf ./build-*
 	rm -f ./build.log
@@ -207,16 +221,38 @@ endif
 	$(MVN) -pl $(db_bootstrap_lambda_module) -am package -DskipTests=true
 	cp ./$(db_bootstrap_lambda_module)/target/$(db_bootstrap_lambda_artifact)-$(version)-lambda.jar ./$(db_bootstrap_lambda_artifact)-$(version).zip
 
-.PHONY: package-db-migrate-lambda
-package-db-migrate-lambda:
-	@# Help: Build the DB migrate Lambda release as $(db_migrate_lambda_artifact)-<version>.zip
+.PHONY: package-db-operation-lambda
+package-db-operation-lambda:
+	@# Help: Build the DB Operation Lambda release as $(db_operation_lambda_artifact)-<version>.zip
 ifndef version
 	$(error No version given. Aborting)
 endif
-	$(info Packaging DB migrate Lambda version: $(version))
+	$(info Packaging DB Operation Lambda version: $(version))
 	$(MVN) versions:set -DnewVersion=$(version) -DgenerateBackupPoms=false
-	$(MVN) -pl $(db_migrate_lambda_module) -am package -DskipTests=true
-	cp ./$(db_migrate_lambda_module)/target/$(db_migrate_lambda_jar)-$(version)-lambda.jar ./$(db_migrate_lambda_artifact)-$(version).zip
+	$(MVN) -pl $(db_operation_lambda_module) -am package -DskipTests=true
+	cp ./$(db_operation_lambda_module)/target/$(db_operation_lambda_jar)-$(version)-lambda.jar ./$(db_operation_lambda_artifact)-$(version).zip
+
+.PHONY: package-download-lambda
+package-download-lambda:
+	@# Help: Build the acquisition Download Lambda release as $(download_lambda_artifact)-<version>.zip
+ifndef version
+	$(error No version given. Aborting)
+endif
+	$(info Packaging Download Lambda version: $(version))
+	$(MVN) versions:set -DnewVersion=$(version) -DgenerateBackupPoms=false
+	$(MVN) -pl $(download_lambda_module) -am package -Dskip.unit.tests=true -Dskip.integration.tests=true
+	cp ./$(download_lambda_module)/target/$(download_lambda_jar).jar ./$(download_lambda_artifact)-$(version).zip
+
+.PHONY: package-extraction-lambda
+package-extraction-lambda:
+	@# Help: Build the acquisition Extraction Lambda release as $(extraction_lambda_artifact)-<version>.zip
+ifndef version
+	$(error No version given. Aborting)
+endif
+	$(info Packaging Extraction Lambda version: $(version))
+	$(MVN) versions:set -DnewVersion=$(version) -DgenerateBackupPoms=false
+	$(MVN) -pl $(extraction_lambda_module) -am package -Dskip.unit.tests=true -Dskip.integration.tests=true
+	cp ./$(extraction_lambda_module)/target/$(extraction_lambda_jar).jar ./$(extraction_lambda_artifact)-$(version).zip
 
 .PHONY: package-db-schema
 package-db-schema:

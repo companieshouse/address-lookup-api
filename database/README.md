@@ -67,7 +67,7 @@ CALL os_ingest.build_indexes('<release id>');
 Environments that ran the earlier 18-migration history cannot validate against this baseline. Drop and
 recreate the database, run `db-bootstrap`, then `db-migrate`. Locally run
 `make db-reset CONFIRM=address_lookup`. Branches that add migrations (for example ALS-179) must rebase
-onto the baseline and renumber their versions after `V2026.007`.
+onto the baseline and renumber their versions after `V2026.008`.
 
 ## Active table keys and indexes
 

@@ -32,6 +32,7 @@ shape, with no create-then-alter, and each file carries a `Jira:`/`Purpose:` hea
 | `V2026.006` | `als_upload` role grants |
 | `V2026.007` | The `address_lookup.address_lookup` view |
 | `V2026.008` | `os_ingest.import_version` and `os_ingest.build_indexes`, the manual FULL load procedures (ALS-189) |
+| `V2026.009` | Adds `description` to `address_lookup.address_lookup` for response filtering (ALS-179) |
 
 There are no `os_prev` or `os_stage_full` schemas, no per-dataset staging tables and no `promote`
 procedure: a FULL is a manual load that only runs when nothing is live, so it loads straight into the
@@ -66,8 +67,8 @@ CALL os_ingest.build_indexes('<release id>');
 
 Environments that ran the earlier 18-migration history cannot validate against this baseline. Drop and
 recreate the database, run `db-bootstrap`, then `db-migrate`. Locally run
-`make db-reset CONFIRM=address_lookup`. Branches that add migrations (for example ALS-179) must rebase
-onto the baseline and renumber their versions after `V2026.007`.
+`make db-reset CONFIRM=address_lookup`. Branches that add migrations must rebase onto the latest main branch
+and use the next sequential migration version.
 
 ## Active table keys and indexes
 

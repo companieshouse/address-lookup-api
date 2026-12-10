@@ -269,6 +269,7 @@ and `application-local.properties`.
 | Variable | Purpose | Default or requirement |
 | --- | --- | --- |
 | `SERVER_PORT` | Spring Boot HTTP port. | `8080`; Make-managed startup uses `LOCAL_API_PORT` instead. |
+| `EXCLUDE_NOT_YET_BUILT` | Excludes rows whose Royal Mail description is `Not Yet Built` from API responses when `true`. | `true` |
 | `API_LOCAL_URL` | Configures `api.api-local-url`. | `localhost` |
 | `SPRING_DATASOURCE_URL` | PostgreSQL JDBC URL. | Local profile: `jdbc:postgresql://localhost:5433/address_lookup`; otherwise provide datasource configuration. |
 | `SPRING_DATASOURCE_USERNAME` | PostgreSQL username. | Local profile: `postgres`; otherwise provide datasource configuration. |

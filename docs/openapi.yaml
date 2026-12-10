@@ -11,6 +11,8 @@ info:
 servers:
   - url: https://postcode-lookup.company-information.service.gov.uk
     description: Public legacy postcode lookup service
+  - url: http://localhost:8080
+    description: address-lookup-api running locally (make start)
 security: []
 tags:
   - name: Legacy lookup
@@ -207,6 +209,10 @@ components:
       allOf:
         - $ref: '#/components/schemas/LegacyAddress'
         - required: [premise]
+          properties:
+            premise:
+              type: string
+              minLength: 1
       description: A legacy address with a non-empty premise.
   responses:
     EmptyNotFound:

@@ -133,6 +133,17 @@ class LegacyOpenApiContractTest {
         assertFalse(responseSchema(SINGLE_PATH, 200).validate(changed).isEmpty());
     }
 
+    @Test
+    void validatesHealthcheckAgainstTheDocumentedLegacyOperation() throws Exception {
+        MvcResult result = mockMvc.perform(get("/healthcheck")).andReturn();
+        assertEquals(200, result.getResponse().getStatus());
+        assertEquals("", result.getResponse().getContentAsString());
+        assertNull(result.getResponse().getContentType());
+        JsonNode documented = CONTRACT.path("paths").path("/healthcheck").path("get")
+                .path("responses").path("204");
+        assertFalse(documented.isMissingNode(), "/healthcheck 204 is no longer documented");
+    }
+
     private static void assertResponseMatchesContract(
             String operationPath, int expectedStatus, MvcResult result)
             throws Exception {

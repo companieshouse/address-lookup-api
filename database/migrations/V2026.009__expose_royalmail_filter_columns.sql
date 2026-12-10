@@ -1,7 +1,7 @@
 -- Jira: ALS-179
 -- Purpose: Expose the Royal Mail description used for API response filtering.
 -- Author/team: Address Lookup Service
--- Date: 2026-11-30
+-- Date: 2026-12-10
 CREATE OR REPLACE VIEW address_lookup.address_lookup AS
 SELECT
     'GB-' || gb.udprn::text AS id,

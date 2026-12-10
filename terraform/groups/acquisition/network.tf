@@ -1,6 +1,6 @@
-# Network for address-lookup-ngd-upload-<env>, created only with the function.
+# Network for address-lookup-upload-<env>, created only with the function.
 #
-# The function runs in the Aurora cluster's data subnets, as db-migrate does.
+# The function runs in the Aurora cluster's data subnets, as db-operation does.
 # Its security group has no CIDR egress, only
 #   * the database port to the Aurora security group,
 #   * 443 to the S3 gateway endpoint's prefix list (acquisition bucket),
@@ -64,7 +64,7 @@ resource "aws_vpc_security_group_ingress_rule" "ssm_endpoint_from_lambda" {
   count = local.upload_enabled ? 1 : 0
 
   security_group_id = data.aws_security_group.ssm_endpoint.id
-  description       = "HTTPS from ${local.function_names.upload}-${var.environment}"
+  description       = "HTTPS from ${local.lambda_names.upload}"
 
   referenced_security_group_id = module.upload[0].security_group_id
   ip_protocol                  = "tcp"

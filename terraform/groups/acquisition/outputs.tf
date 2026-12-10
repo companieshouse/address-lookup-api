@@ -1,10 +1,10 @@
 output "lambda_function_names" {
-  description = "The deployed acquisition functions; schedules and the Supply pipeline invoke these"
+  description = "The deployed acquisition functions; the schedules and the Supply pipeline invoke these"
   value       = local.lambda_names
 }
 
 output "lambda_function_arns" {
-  description = "The deployed functions' ARNs, for the schedule tickets' targets"
+  description = "The deployed functions' ARNs"
   value = merge(
     { for key, function in aws_lambda_function.unattached : key => function.arn },
     { for upload in module.upload : "upload" => upload.lambda_function_arn },
@@ -24,7 +24,17 @@ output "upload_security_group_id" {
   value       = one(module.upload[*].security_group_id)
 }
 
-output "cursor_prefix" {
-  description = "The cursors' prefix in Control; each function may write only its own cursor objects under it"
-  value       = local.cursor_prefix
+output "cursor_keys" {
+  description = "Each function's package cursor in Control (control/cursors/<package>.json). Download writes it; the others only read it"
+  value       = local.cursor_keys
+}
+
+output "schedule_group_name" {
+  description = "The schedules' group; the daily-updates and monthly-updates pipelines turn its schedules on and off"
+  value       = aws_scheduler_schedule_group.acquisition.name
+}
+
+output "schedule_names" {
+  description = "Each function's schedule, created DISABLED"
+  value       = { for key, schedule in aws_scheduler_schedule.acquisition : key => schedule.name }
 }

@@ -8,11 +8,20 @@ data "vault_generic_secret" "database_secrets" {
   path = local.database_secrets_path
 }
 
-# Holds os_api_key, which only Download needs.
-data "vault_generic_secret" "acquisition_secrets" {
+# The OS Data Hub API key, read by the Download functions at run time (ALS-142).
+# It is created outside Terraform, so the key never reaches the state.
+data "aws_secretsmanager_secret" "os_api_key" {
   count = local.download_enabled ? 1 : 0
 
-  path = local.acquisition_secrets_path
+  name = local.os_api_key_secret_name
+}
+
+# The secret's customer managed key, if it has one. With the AWS managed key
+# (aws/secretsmanager) no KMS grant is needed.
+data "aws_kms_key" "os_api_key" {
+  count = local.download_enabled && try(length(data.aws_secretsmanager_secret.os_api_key[0].kms_key_id), 0) > 0 ? 1 : 0
+
+  key_id = data.aws_secretsmanager_secret.os_api_key[0].kms_key_id
 }
 
 # Created by terraform/groups/s3 (ALS-139), which must be applied first: the
@@ -45,7 +54,7 @@ data "aws_vpc_dhcp_options" "vpc" {
   dhcp_options_id = data.aws_vpc.vpc.dhcp_options_id
 }
 
-# The Aurora cluster's data subnets, as db-migrate uses: they reach Aurora and
+# The Aurora cluster's data subnets, as db-operation uses: they reach Aurora and
 # the S3 gateway endpoint.
 data "aws_subnets" "data" {
   filter {

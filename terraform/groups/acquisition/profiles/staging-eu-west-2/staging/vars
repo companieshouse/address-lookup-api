@@ -1,5 +1,2 @@
 aws_profile             = "staging-eu-west-2"
 environment             = "staging"
-
-# OS Data Hub package ID of the NGD FULL package for this environment. Required: set before the first apply.
-# full_package_id = ""

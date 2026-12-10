@@ -6,12 +6,10 @@ locals {
 
   tags = merge(module.iac_tags.tags, module.owner_tags.tags)
 
-  stack_secrets_path       = "applications/${var.aws_profile}/${var.environment}/${local.stack_name}-stack"
-  database_secrets_path    = "${local.stack_secrets_path}/${local.database_service_name}"
-  acquisition_secrets_path = "${local.stack_secrets_path}/address-lookup-acquisition"
-  stack_secrets            = data.vault_generic_secret.stack_secrets.data
-  database_secrets         = data.vault_generic_secret.database_secrets.data
-  acquisition_secrets      = one(data.vault_generic_secret.acquisition_secrets[*].data)
+  stack_secrets_path    = "applications/${var.aws_profile}/${var.environment}/${local.stack_name}-stack"
+  database_secrets_path = "${local.stack_secrets_path}/${local.database_service_name}"
+  stack_secrets         = data.vault_generic_secret.stack_secrets.data
+  database_secrets      = data.vault_generic_secret.database_secrets.data
 
   vpc_name            = local.stack_secrets["vpc_name"]
   data_subnet_pattern = local.database_secrets["data_subnet_pattern"]
@@ -25,84 +23,106 @@ locals {
   control_prefix = "control/"
   landing_prefix = "landing/"
 
+  # ---------------- Feeds ----------------
+  # Download and Extraction each run as two functions, one per feed, from one
+  # artefact (ALS-140). The feed is the first key segment under landing/.
+  feeds = {
+    cou = {
+      feed       = "COU"
+      prefix     = "daily_cou"
+      package_id = var.os_package_ids.cou
+    }
+    monthly = {
+      feed       = "MONTHLY"
+      prefix     = "monthly_full"
+      package_id = var.os_package_ids.monthly
+    }
+  }
+
   # ---------------- Functions ----------------
-  # Names are <function_name>-<environment>, as terraform-modules aws/lambda
-  # forces for Upload.
-  function_names = {
-    download   = "address-lookup-ngd-download"
-    extraction = "address-lookup-ngd-extraction"
-    upload     = "address-lookup-ngd-upload"
-  }
-  artifact_keys = {
-    download   = var.download_artifact_key
-    extraction = var.extraction_artifact_key
-    upload     = var.upload_artifact_key
-  }
-  # Only the functions whose code has been released.
-  lambda_names = {
-    for key, name in local.function_names : key => "${name}-${var.environment}"
-    if local.artifact_keys[key] != null
-  }
+  # Keys are the function_name without the address-lookup- prefix. Deployed
+  # names are address-lookup-<key>-<environment>, as terraform-modules
+  # aws/lambda forces for Upload. A function is created only when its release
+  # artefact key is set.
   download_enabled = var.download_artifact_key != null
   upload_enabled   = var.upload_artifact_key != null
 
-  # Cursors follow the Lambda code's KeyLayout (feature/als-137-folder-layout):
-  # control/cursors/<package>.json is Download's, <package>.extraction.json is
-  # Extraction's and <package>.upload.json is Upload's. IAM lets each function
-  # write only its own (iam.tf).
+  functions = merge(
+    local.download_enabled ? {
+      for name, feed in local.feeds : "download-${name}" => {
+        kind         = "download"
+        feed         = name
+        artifact_key = var.download_artifact_key
+      }
+    } : {},
+    {
+      for name, feed in local.feeds : "extraction-${name}" => {
+        kind         = "extraction"
+        feed         = name
+        artifact_key = var.extraction_artifact_key
+      }
+    },
+    local.upload_enabled ? {
+      upload = {
+        kind         = "upload"
+        feed         = "cou"
+        artifact_key = var.upload_artifact_key
+      }
+    } : {},
+  )
+  lambda_names         = { for key, function in local.functions : key => "address-lookup-${key}-${var.environment}" }
+  upload_function_name = "address-lookup-upload"
+
+  # The one cursor per package is Download's (KeyLayout.downloadCursorKey):
+  # control/cursors/<package>.json. Download writes it; Extraction and Upload
+  # may only read it.
   cursor_prefix = "${local.control_prefix}cursors/"
-  cursor_patterns = {
-    download   = "*.json"
-    extraction = "*.extraction.json"
-    upload     = "*.upload.json"
-  }
-  # *.json also matches the other functions' cursors, so Download is denied them.
-  cursor_denied_patterns = {
-    download   = ["*.extraction.json", "*.upload.json"]
-    extraction = []
-    upload     = []
-  }
+  cursor_keys   = { for key, function in local.functions : key => "${local.cursor_prefix}${local.feeds[function.feed].package_id}.json" }
 
+  # Each function's own package under its feed: landing/<feed>/<package>/.
   feed_prefixes = {
-    download   = [for feed in var.download_feeds : "${local.landing_prefix}${feed}/"]
-    extraction = [for feed in var.extraction_feeds : "${local.landing_prefix}${feed}/"]
-    upload     = [for feed in var.upload_feeds : "${local.landing_prefix}${feed}/"]
+    for key, function in local.functions :
+    key => "${local.landing_prefix}${local.feeds[function.feed].prefix}/${local.feeds[function.feed].package_id}/"
   }
 
-  common_env_vars = {
-    for key in keys(local.function_names) : key => {
-      CONTROL_BUCKET = local.bucket_name
-      LANDING_BUCKET = local.bucket_name
-      CONTROL_PREFIX = local.control_prefix
-      LANDING_PREFIX = local.landing_prefix
-      CURSOR_PREFIX  = local.cursor_prefix
-    }
+  os_api_key_secret_name = coalesce(var.os_api_key_secret_name, "address-lookup/${var.environment}/os-api-key")
+
+  env_vars = {
+    for key, function in local.functions : key => merge(
+      {
+        CONTROL_BUCKET = local.bucket_name
+        LANDING_BUCKET = local.bucket_name
+        CONTROL_PREFIX = local.control_prefix
+        LANDING_PREFIX = local.landing_prefix
+        CURSOR_PREFIX  = local.cursor_prefix
+        FEED           = local.feeds[function.feed].feed
+        OS_PACKAGE_ID  = local.feeds[function.feed].package_id
+        # What the code on main reads today, until it reads FEED and OS_PACKAGE_ID.
+        OS_PACKAGES = "${local.feeds[function.feed].package_id}=${local.feeds[function.feed].prefix}"
+      },
+      function.kind == "download" ? {
+        # The secret's name, not the key: the code reads it through
+        # /aws/reference/secretsmanager/<name> (ALS-142).
+        OS_API_KEY = local.os_api_key_secret_name
+      } : {},
+      function.kind == "extraction" && function.feed == "monthly" ? {
+        # The FULL extraction code on main reads these.
+        FULL_PACKAGE_ID     = local.feeds.monthly.package_id
+        FULL_CONTROL_PREFIX = local.control_prefix
+        FULL_LANDING_PREFIX = local.landing_prefix
+      } : {},
+    )
   }
 
   # The functions outside the VPC, built with plain resources (unattached.tf).
-  unattached = { for key, function in {
-    download = {
-      handler           = var.download_handler
-      artifact_key      = var.download_artifact_key
-      memory_size       = var.download_memory_size
-      timeout           = var.download_timeout_seconds
-      ephemeral_storage = 512
-      env_vars          = local.common_env_vars.download
-    }
-    extraction = {
-      handler           = var.extraction_handler
-      artifact_key      = var.extraction_artifact_key
-      memory_size       = var.extraction_memory_size
-      timeout           = var.extraction_timeout_seconds
-      ephemeral_storage = var.extraction_ephemeral_storage_size
-      env_vars = merge(local.common_env_vars.extraction, {
-        FULL_PACKAGE_ID     = var.full_package_id
-        OS_PACKAGES         = "${var.full_package_id}=initial_full"
-        FULL_CONTROL_PREFIX = local.control_prefix
-        FULL_LANDING_PREFIX = local.landing_prefix
-      })
-    }
-  } : key => function if local.artifact_keys[key] != null }
+  unattached = {
+    for key, function in local.functions : key => merge(function, {
+      handler           = function.kind == "download" ? var.download_handler : var.extraction_handler
+      memory_size       = function.kind == "download" ? var.download_memory_size : var.extraction_memory_size
+      timeout           = function.kind == "download" ? var.download_timeout_seconds : var.extraction_timeout_seconds
+      ephemeral_storage = function.kind == "download" ? 512 : var.extraction_ephemeral_storage_size
+    }) if function.kind != "upload"
+  }
 
   # ---------------- Parameters ----------------
   # aws/parameter-store names each parameter /<name_prefix>/<key>.

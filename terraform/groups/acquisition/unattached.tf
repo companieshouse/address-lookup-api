@@ -54,13 +54,11 @@ resource "aws_lambda_function" "unattached" {
     size = each.value.ephemeral_storage
   }
 
-  # One run per function at a time: the cursor in Control is not locked. Both
-  # functions handle the COU and the FULL feeds, chosen by the event.
+  # One run per function at a time: the cursor in Control is not locked.
   reserved_concurrent_executions = 1
 
   environment {
-    # The OS key is added here, not in local.unattached: for_each cannot take Vault's sensitive values.
-    variables = merge(each.value.env_vars, each.key == "download" ? { OS_API_KEY = local.acquisition_secrets["os_api_key"] } : {})
+    variables = local.env_vars[each.key]
   }
 
   logging_config {

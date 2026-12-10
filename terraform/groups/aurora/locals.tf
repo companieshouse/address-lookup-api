@@ -41,8 +41,11 @@ locals {
   # <function_name>-<environment>-lambda-role.
   db_bootstrap_function_name = "address-lookup-db-bootstrap"
   db_bootstrap_lambda_name   = "${local.db_bootstrap_function_name}-${var.environment}"
-  db_migrate_role_arn        = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.db_migrate_function_name}-${var.environment}-lambda-role"
-  upload_role_arn            = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.upload_function_name}-${var.environment}-lambda-role"
+  db_operation_role_arns = [
+    for name in compact([var.db_operation_function_name, var.db_migrate_function_name]) :
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${name}-${var.environment}-lambda-role"
+  ]
+  upload_role_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.upload_function_name}-${var.environment}-lambda-role"
 
   database_port = 5432
 

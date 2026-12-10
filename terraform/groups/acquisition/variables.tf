@@ -17,27 +17,45 @@ variable "release_bucket_name" {
 
 variable "extraction_artifact_key" {
   type        = string
-  description = "Key of the Extraction Lambda code (address-lookup-api/address-lookup-ngd-extraction-<version>.zip) in the release bucket"
-}
-
-variable "full_package_id" {
-  type        = string
-  description = "The OS Data Hub package ID of the initial FULL that the Extraction Lambda unpacks. Set per environment in the profile vars"
+  description = "Key of the Extraction Lambda code (address-lookup-api/address-lookup-extraction-<version>.zip) in the release bucket. Both Extraction functions (cou, monthly) use it"
 }
 
 # ---------------- OPTIONAL VARIABLES ----------------
-# Download and Upload are placeholders: each function is created only once its
-# release pipeline passes its artefact key.
+# Download and Upload are created only once their release is passed in.
 variable "download_artifact_key" {
   type        = string
-  description = "Key of the Download Lambda code (address-lookup-api/address-lookup-ngd-download-<version>.zip) in the release bucket. Null until its code is released; the function is created only when set"
+  description = "Key of the Download Lambda code (address-lookup-api/address-lookup-download-<version>.zip) in the release bucket. Both Download functions (cou, monthly) use it. Null: the Download functions are not created"
   default     = null
 }
 
 variable "upload_artifact_key" {
   type        = string
-  description = "Key of the Upload Lambda code (address-lookup-api/address-lookup-ngd-upload-<version>.zip) in the release bucket. Null until its code is released; the function is created only when set"
+  description = "Key of the Upload Lambda code (address-lookup-api/address-lookup-upload-<version>.zip) in the release bucket. Null until its code is released; the function is created only when set"
   default     = null
+}
+
+variable "os_package_ids" {
+  type = object({
+    cou     = string
+    monthly = string
+  })
+  description = "OS Data Hub package IDs: cou is the daily change-only update (COU) package, monthly the monthly FULL package"
+  default = {
+    cou     = "26088"
+    monthly = "26094"
+  }
+}
+
+variable "os_api_key_secret_name" {
+  type        = string
+  description = "Name of the Secrets Manager secret holding the OS Data Hub API key, read by the Download functions. Defaults to address-lookup/<environment>/os-api-key"
+  default     = null
+}
+
+variable "schedule_expression" {
+  type        = string
+  description = "When the Download, Extraction and Upload schedules fire"
+  default     = "rate(1 hour)"
 }
 
 variable "aws_region" {
@@ -54,7 +72,7 @@ variable "bucket_kms_key_id" {
 
 variable "lambda_runtime" {
   type        = string
-  description = "The Lambda managed runtime of all three functions"
+  description = "The Lambda managed runtime of every function"
   default     = "java25"
 }
 
@@ -62,26 +80,6 @@ variable "lambda_logs_retention_days" {
   type        = number
   description = "The number of days to retain each function's logs in CloudWatch"
   default     = 90
-}
-
-# Feeds are the first key segment under landing/ (initial_full, daily_cou, monthly_full).
-# monthly_full is out of scope here: its archive functions add their own permissions.
-variable "download_feeds" {
-  type        = list(string)
-  description = "Landing feed prefixes the Download Lambda may list, read and write"
-  default     = ["daily_cou", "initial_full"]
-}
-
-variable "extraction_feeds" {
-  type        = list(string)
-  description = "Landing feed prefixes the Extraction Lambda may list, read, tag-check and write. It unpacks only the FULL today"
-  default     = ["initial_full"]
-}
-
-variable "upload_feeds" {
-  type        = list(string)
-  description = "Landing feed prefixes the Upload Lambda may list, read, tag-check and write receipts to. A FULL is loaded by the Supply pipeline, not by this function"
-  default     = ["daily_cou"]
 }
 
 variable "download_handler" {

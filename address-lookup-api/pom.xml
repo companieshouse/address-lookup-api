@@ -151,7 +151,7 @@
                 <directory>src/test/resources</directory>
             </testResource>
             <testResource>
-                <directory>${project.basedir}/../docs</directory>
+                <directory>src/docs</directory>
                 <targetPath>contract</targetPath>
                 <includes>
                     <include>openapi.yaml</include>

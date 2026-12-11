@@ -80,7 +80,7 @@ test-unit:
 
 .PHONY: lint-openapi
 lint-openapi:
-	npx --yes @redocly/cli@2.87.0 lint docs/openapi.yaml
+	npx --yes @redocly/cli@2.87.0 lint address-lookup-api/src/docs/openapi.yaml --config address-lookup-api/src/docs/redocly.yaml
 
 .PHONY: tidy spotless-check
 tidy:

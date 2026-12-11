@@ -220,11 +220,11 @@ class LegacyOpenApiContractTest {
         try (InputStream input =
                 LegacyOpenApiContractTest.class.getResourceAsStream("/contract/openapi.yaml")) {
             if (input == null) {
-                throw new IllegalStateException("docs/openapi.yaml is missing from test resources");
+                throw new IllegalStateException("src/docs/openapi.yaml is missing from test resources");
             }
             return YAML_MAPPER.readTree(input);
         } catch (IOException exception) {
-            throw new UncheckedIOException("Cannot read docs/openapi.yaml", exception);
+            throw new UncheckedIOException("Cannot read src/docs/openapi.yaml", exception);
         }
     }
 }

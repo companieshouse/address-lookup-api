@@ -510,6 +510,10 @@ public final class DiscoveryService {
         TreeNode treeNode;
         try {
             treeNode = osClient.json(url);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOG.error("Interrupted while getting data from OS", e, Map.of("url", sanitizeUrl(url)));
+            throw new DiscoveryLambdaException(e);
         } catch (Exception e) {
             LOG.error("Failed to get data from OS", e, Map.of("url", sanitizeUrl(url)));
             throw new DiscoveryLambdaException(e);

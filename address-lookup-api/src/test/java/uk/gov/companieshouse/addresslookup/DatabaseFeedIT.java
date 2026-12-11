@@ -272,19 +272,15 @@ class DatabaseFeedIT {
         assertFullLoadImportsAndIndexesRepeatably(landing);
     }
 
-    private static final String LANDING_VERSION_PREFIX = "landing/initial_full/p1/v1/";
+    private static final String LANDING_VERSION_PREFIX = "landing/monthly_full/p1/v1/";
     private static final String LANDING_DIRECTORY = "/tmp/" + LANDING_VERSION_PREFIX;
-    private static final String IMPORT_CALL =
-            "CALL os_ingest.import_version('p1', 'v1', 'bucket', 'eu-west-2', '"
-                    + LANDING_VERSION_PREFIX
-                    + "manifest/data_package_manifest.json', '"
-                    + LANDING_VERSION_PREFIX
-                    + "downloads/')";
+    private static final String MANIFEST_KEY =
+            LANDING_VERSION_PREFIX + "manifest/data_package_manifest.json";
 
     /**
-     * Runs import_version and build_indexes against a stand-in for aws_s3 that reads the Landing
-     * files from the container. The local fixtures leave rows and indexes behind, as a previous
-     * FULL would.
+     * Runs the FULL load units one at a time, each in its own transaction as the db-migrate Lambda
+     * does, against a stand-in for aws_s3 that reads the Landing files from the container. The
+     * local fixtures leave rows and indexes behind, as a previous FULL would.
      */
     private static void assertFullLoadImportsAndIndexesRepeatably(Path landing) throws Exception {
         Path fixtures = Path.of("src/test/resources/seed-csv");
@@ -326,12 +322,19 @@ class DatabaseFeedIT {
             assertImportFails(
                     landing, statement, "rel-1", gbRows + 1, islRows, "27700", "2.0",
                     "Completeness check failed", "2026-05-01");
-            assertImportFails(
-                    landing, statement, "rel-1", gbRows, islRows, "4258", "2.0", "crs",
-                    "2026-05-01");
-            assertImportFails(
-                    landing, statement, "rel-1", gbRows, islRows, "27700", "3.0",
-                    "schemaVersion", "2026-05-01");
+            // A rejected manifest carries AL003, so the Lambda reports it instead of failing.
+            assertEquals(
+                    "AL003",
+                    assertImportFails(
+                            landing, statement, "rel-1", gbRows, islRows, "4258", "2.0",
+                            "crs", "2026-05-01")
+                            .getSQLState());
+            assertEquals(
+                    "AL003",
+                    assertImportFails(
+                            landing, statement, "rel-1", gbRows, islRows, "27700", "3.0",
+                            "schemaVersion", "2026-05-01")
+                            .getSQLState());
 
             Path badHeader = landing.resolve("bad-header.csv");
             Files.writeString(
@@ -356,12 +359,13 @@ class DatabaseFeedIT {
             assertImportFails(
                     landing, statement, "rel-1", gbRows, islRows, "27700", "2.0", "easting",
                     "2026-05-01");
-            assertEquals(
-                    0,
+            // The failed unit was rolled back, so the release is left incomplete.
+            assertTrue(
                     scalar(
                             statement,
                             "SELECT count(*) FROM os_stage.import_ledger WHERE release_id ="
-                                    + " 'rel-1'"));
+                                    + " 'rel-1'")
+                            < LANDING_DATASETS.size());
             assertTrue(
                     assertThrows(
                             SQLException.class,
@@ -376,19 +380,17 @@ class DatabaseFeedIT {
             assertTrue(
                     assertThrows(
                             SQLException.class,
-                            () -> statement.execute("CALL os_ingest.build_indexes('rel-1')"))
+                            () -> buildIndexes(statement, "rel-1"))
                             .getMessage()
                             .contains("not been imported completely"));
-            statement.execute(IMPORT_CALL);
-            assertLockIsFree();
+            importAll(statement);
             // The import drops the keys and indexes, so the loads run without them.
             assertEquals(0, activeIndexSnapshot(statement).size());
-            statement.execute("CALL os_ingest.build_indexes('rel-1')");
+            buildIndexes(statement, "rel-1");
             assertEquals(12, activeIndexSnapshot(statement).size());
 
             // Re-running both replaces the release in place.
-            statement.execute(IMPORT_CALL);
-            assertLockIsFree();
+            importAll(statement);
             assertEquals(0, activeIndexSnapshot(statement).size());
             assertEquals(
                     0,
@@ -396,25 +398,54 @@ class DatabaseFeedIT {
                             statement,
                             "SELECT count(*) FROM os_data.release_history WHERE release_id ="
                                     + " 'rel-1'"));
-            statement.execute("CALL os_ingest.build_indexes('rel-1')");
-            statement.execute("CALL os_ingest.build_indexes('rel-1')");
+            buildIndexes(statement, "rel-1");
+            buildIndexes(statement, "rel-1");
             assertEquals(12, activeIndexSnapshot(statement).size());
 
             assertFullLoadResult(statement, gbRows, islRows);
 
+            assertEquals(
+                    "AL003",
+                    assertImportFails(
+                            landing, statement, "rel-0", gbRows, islRows, "27700", "2.0",
+                            "not newer than the active data", "2026-04-01")
+                            .getSQLState());
+            // An equal target blocks too: date alone cannot order two packages for the same drop,
+            // so a delayed retry cannot wipe the preparation it might supersede.
             assertImportFails(
-                    landing, statement, "rel-0", gbRows, islRows, "27700", "2.0",
-                    "older than the active data", "2026-04-01");
+                    landing, statement, "rel-same", gbRows, islRows, "27700", "2.0",
+                    "not newer than the active data", "2026-05-01");
 
             writeAndCopyManifest(landing, "rel-2", gbRows, islRows, "27700", "2.0", "2026-06-01");
-            statement.execute(IMPORT_CALL);
+            importAll(statement);
             String stale =
-                    assertThrows(
-                            SQLException.class,
-                            () -> statement.execute("CALL os_ingest.build_indexes('rel-1')"))
+                    assertThrows(SQLException.class, () -> buildIndexes(statement, "rel-1"))
                             .getMessage();
             assertTrue(stale.contains("not been imported completely"), stale);
-            statement.execute("CALL os_ingest.build_indexes('rel-2')");
+
+            // A delayed retry of rel-1 must not truncate rel-2's tables: rel-2's preparation
+            // superseded rel-1's, and rel-1 targets an earlier date than the prepared rel-2.
+            String delayedImport =
+                    assertThrows(
+                            SQLException.class,
+                            () -> statement.execute(
+                                    "CALL os_ingest.full_import_dataset('rel-1',"
+                                            + " 'add_gb_royalmailaddress', 'bucket',"
+                                            + " 'eu-west-2', '"
+                                            + LANDING_VERSION_PREFIX
+                                            + "downloads/add_gb_royalmailaddress.csv')"))
+                            .getMessage();
+            assertTrue(delayedImport.contains("has not been prepared"), delayedImport);
+            assertImportFails(
+                    landing, statement, "rel-1", gbRows, islRows, "27700", "2.0",
+                    "not newer than the active data", "2026-05-01");
+            assertEquals(
+                    1,
+                    scalar(
+                            statement,
+                            "SELECT count(*) FROM os_stage.data_package_manifest WHERE release_id"
+                                    + " = 'rel-2'"));
+            buildIndexes(statement, "rel-2");
         }
     }
 
@@ -478,19 +509,58 @@ class DatabaseFeedIT {
                                 + " AND (SELECT count(*) FROM jsonb_object_keys(row_counts)) = 6"));
     }
 
-    private static void assertLockIsFree() throws SQLException {
-        try (Connection other = connection();
-                Statement statement = other.createStatement()) {
-            assertEquals(
-                    1,
-                    scalar(
-                            statement,
-                            "SELECT CASE WHEN pg_try_advisory_lock(os_ingest.release_lock_key())"
-                                    + " THEN 1 ELSE 0 END"));
+    /** Runs every import unit in order; each statement commits on its own. */
+    private static void importAll(Statement statement) throws SQLException {
+        statement.execute(
+                "CALL os_ingest.full_prepare('p1', 'v1', 'bucket', 'eu-west-2', '"
+                        + MANIFEST_KEY
+                        + "')");
+        String releaseId =
+                string(
+                        statement,
+                        "SELECT release_id FROM os_stage.data_package_manifest WHERE package_id = 'p1'"
+                                + " AND version_id = 'v1' ORDER BY created_at DESC LIMIT 1");
+        for (String dataset : LANDING_DATASETS) {
+            statement.execute(
+                    "CALL os_ingest.full_import_dataset('"
+                            + releaseId
+                            + "', '"
+                            + dataset
+                            + "', 'bucket', 'eu-west-2', '"
+                            + LANDING_VERSION_PREFIX
+                            + "downloads/"
+                            + dataset
+                            + ".csv')");
+        }
+        statement.execute("CALL os_ingest.full_check('" + releaseId + "')");
+    }
+
+    /** Runs every index unit in order (primary keys first), then records the release. */
+    private static void buildIndexes(Statement statement, String releaseId) throws SQLException {
+        List<String> names = new ArrayList<>();
+        try (ResultSet rows =
+                statement.executeQuery(
+                        "SELECT index_name FROM os_control.index_definition ORDER BY (index_type ="
+                                + " 'primary_key') DESC, table_name, index_name")) {
+            while (rows.next()) {
+                names.add(rows.getString(1));
+            }
+        }
+        for (String name : names) {
+            statement.execute(
+                    "CALL os_ingest.full_build_index('" + releaseId + "', '" + name + "')");
+        }
+        statement.execute("CALL os_ingest.full_record_release('" + releaseId + "')");
+    }
+
+    private static String string(Statement statement, String sql) throws SQLException {
+        try (ResultSet rows = statement.executeQuery(sql)) {
+            assertTrue(rows.next(), sql);
+            return rows.getString(1);
         }
     }
 
-    private static void assertImportFails(
+    private static SQLException assertImportFails(
             Path landing,
             Statement statement,
             String releaseId,
@@ -500,13 +570,12 @@ class DatabaseFeedIT {
             String schemaVersion,
             String expectedMessage,
             String target)
-            throws IOException, SQLException {
+            throws IOException {
         writeAndCopyManifest(landing, releaseId, gbRows, islRows, gbSrid, schemaVersion, target);
         SQLException failure =
-                assertThrows(SQLException.class, () -> statement.execute(IMPORT_CALL));
+                assertThrows(SQLException.class, () -> importAll(statement));
         assertTrue(failure.getMessage().contains(expectedMessage), failure::getMessage);
-        // A failed COPY cannot release the session lock, so release it here.
-        statement.execute("SELECT pg_advisory_unlock_all()");
+        return failure;
     }
 
     private static void copyToLanding(Path file, String name) {
@@ -650,7 +719,15 @@ class DatabaseFeedIT {
                                     + " p.pronamespace WHERE n.nspname = 'os_ingest' AND p.proname"
                                     + " IN ('promote', 'promote_full', 'promote_cou')"));
             assertEquals(
-                    2,
+                    5,
+                    scalar(
+                            statement,
+                            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid ="
+                                    + " p.pronamespace WHERE n.nspname = 'os_ingest' AND p.proname"
+                                    + " IN ('full_prepare', 'full_import_dataset', 'full_check',"
+                                    + " 'full_build_index', 'full_record_release')"));
+            assertEquals(
+                    0,
                     scalar(
                             statement,
                             "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid ="
@@ -725,7 +802,7 @@ class DatabaseFeedIT {
     }
 
     private static void assertProductionMigrationsAreRepeatable(Flyway productionFlyway) {
-        assertEquals(9, productionFlyway.migrate().migrationsExecuted);
+        assertEquals(10, productionFlyway.migrate().migrationsExecuted);
         productionFlyway.validate();
         assertEquals(0, productionFlyway.migrate().migrationsExecuted);
     }
@@ -1045,9 +1122,9 @@ class DatabaseFeedIT {
                         result.getString("expression")
                                 .toLowerCase(Locale.ROOT)
                                 .replace("::text", "")
-                                .replaceAll("\\s*,\\s*", ",")
-                                .replaceAll("\\(\\s+", "(")
-                                .replaceAll("\\s+\\)", ")")
+                                .replace(", ", ",")
+                                .replace("( ", "(")
+                                .replace(" )", ")")
                                 .replace("(postcode)", "postcode");
                 assertEquals("upper(replace(postcode,' ',''))", expression);
                 assertTrue(result.getBoolean("indisvalid"), "Invalid postcode index " + indexName);

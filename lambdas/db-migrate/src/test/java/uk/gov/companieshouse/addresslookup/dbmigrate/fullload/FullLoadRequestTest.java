@@ -24,6 +24,44 @@ class FullLoadRequestTest {
     }
 
     @Test
+    void statusCanBeParsedWithoutIds() {
+        var request = FullLoadRequest.parse(Map.of("command", "full-status"));
+
+        assertEquals(new FullLoadRequest(FullLoadCommand.FULL_STATUS, null, null), request);
+        assertFalse(request.hasIds());
+    }
+
+    @Test
+    void aRequestWithIdsHasThem() {
+        assertTrue(new FullLoadRequest(FullLoadCommand.FULL_STATUS, "26094", "158437").hasIds());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"full-status", "full-import", "full-build-indexes"})
+    void oneIdWithoutTheOtherIsRejected(String command) {
+        var onlyPackage = Map.<String, Object>of("command", command, "dataPackage", "26094");
+        var onlyVersion = Map.<String, Object>of("command", command, "versionId", "158437");
+
+        var first = assertThrows(MigrationException.class, () -> FullLoadRequest.parse(onlyPackage));
+        var second = assertThrows(MigrationException.class, () -> FullLoadRequest.parse(onlyVersion));
+
+        assertEquals(MigrationException.Code.INVALID_INPUT, first.code());
+        assertTrue(first.getMessage().contains("must be given together"));
+        assertEquals(MigrationException.Code.INVALID_INPUT, second.code());
+        assertTrue(second.getMessage().contains("must be given together"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"full-import", "full-build-indexes"})
+    void dataChangingCommandsWithoutIdsAreStillRejected(String command) {
+        var failure =
+                assertThrows(MigrationException.class, () -> FullLoadRequest.parse(Map.of("command", command)));
+
+        assertEquals(MigrationException.Code.INVALID_INPUT, failure.code());
+        assertTrue(failure.getMessage().contains("are required for " + command));
+    }
+
+    @Test
     void landingKeysAreAlwaysUnderTheMonthlyFullVersion() {
         var version = new FullLoadRequest(FullLoadCommand.FULL_STATUS, "26094", "158437").landingVersion();
 

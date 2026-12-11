@@ -12,6 +12,8 @@ import java.util.Optional;
  */
 enum HaltReason {
     FULL_LOAD_DISABLED(NEEDS_ATTENTION),
+    /** No FULL has been recorded in release_history yet, so full-status without IDs has nothing to report. */
+    NO_FULL_LOADED(NEEDS_ATTENTION),
     IMPORT_INCOMPLETE(NEEDS_ATTENTION),
     ROW_COUNT_MISMATCH(NEEDS_ATTENTION),
     MANIFEST_NOT_FOUND(NEEDS_ATTENTION),

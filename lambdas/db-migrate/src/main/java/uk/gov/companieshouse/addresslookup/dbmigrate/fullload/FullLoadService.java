@@ -3,6 +3,7 @@ package uk.gov.companieshouse.addresslookup.dbmigrate.fullload;
 import static uk.gov.companieshouse.addresslookup.dbmigrate.fullload.FullLoadConfig.SOCKET_MARGIN_MILLIS;
 import static uk.gov.companieshouse.addresslookup.dbmigrate.fullload.HaltReason.FULL_LOAD_DISABLED;
 import static uk.gov.companieshouse.addresslookup.dbmigrate.fullload.HaltReason.IMPORT_INCOMPLETE;
+import static uk.gov.companieshouse.addresslookup.dbmigrate.fullload.HaltReason.NO_FULL_LOADED;
 import static uk.gov.companieshouse.addresslookup.dbmigrate.fullload.HaltReason.ROW_COUNT_MISMATCH;
 
 import java.time.Duration;
@@ -95,7 +96,18 @@ public final class FullLoadService {
     // ---- full-status ----
 
     private FullLoadOutcome status(FullLoadRequest request, FullLoadDatabase db, long started) {
-        ImportState imports = importState(request, db);
+        // Without IDs, full-status reports the latest recorded FULL, which is what the COU start
+        // pipeline checks before it pins the first COU version.
+        FullLoadRelease release = request.hasIds()
+                ? db.release(request.dataPackage(), request.versionId()).orElse(null)
+                : db.latestFull().orElse(null);
+        if (release == null && !request.hasIds())
+            return FullLoadOutcome.halted(
+                    request,
+                    null,
+                    new FullLoadHalt(NO_FULL_LOADED, "No FULL has been prepared or loaded yet."),
+                    started);
+        ImportState imports = importState(release, db);
         boolean checkPassed = imports.allDatasetsImported() && db.releaseComplete(imports.releaseId());
         // Until the import is complete, the indexes in the database may be left over from the previous FULL,
         // which each import drops one dataset at a time, so they say nothing about this release.
@@ -105,26 +117,26 @@ public final class FullLoadService {
                 ? new FullLoadProgress(imports.counts().ran(), null)
                 : new FullLoadProgress(imports.counts(), imports.next());
         FullLoadProgress indexProgress = new FullLoadProgress(indexes.counts(), indexes.next().orElse(null));
-        return FullLoadOutcome.report(request, imports.releaseId(), importProgress, indexProgress, started);
+        return FullLoadOutcome.report(request, release, importProgress, indexProgress, started);
     }
 
     // ---- full-import ----
 
     private FullLoadOutcome importNext(
             FullLoadRequest request, FullLoadDatabase db, LongSupplier remainingMillis, long started) {
-        ImportState state = importState(request, db);
+        ImportState state = importState(db.release(request.dataPackage(), request.versionId()).orElse(null), db);
         ImportUnit unit = state.next();
         String manifestKey = KeyLayout.dataPackageManifestKey(request.landingVersion());
 
         Optional<FullLoadHalt> halt = importBlocker(request, db, state, unit, manifestKey)
                 .or(() -> unitRunner.runInTime(unit, importUnits.plan(unit, request, state, manifestKey), db, remainingMillis));
         if (halt.isPresent())
-            return FullLoadOutcome.halted(request, state.releaseId(), state.counts(), halt.get(), started);
+            return FullLoadOutcome.halted(request, state.release(), state.counts(), halt.get(), started);
         // The prepare unit has just created the release.
-        String releaseId = state.releaseId() != null
-                ? state.releaseId()
-                : db.releaseId(request.dataPackage(), request.versionId()).orElse(null);
-        return FullLoadOutcome.ran(request, releaseId, unit, state.counts(), started);
+        FullLoadRelease release = state.release() != null
+                ? state.release()
+                : db.release(request.dataPackage(), request.versionId()).orElse(null);
+        return FullLoadOutcome.ran(request, release, unit, state.counts(), started);
     }
 
     /** Why an import unit must not start: its dataset will not reconcile, or its Landing files are not ready. */
@@ -145,32 +157,31 @@ public final class FullLoadService {
         };
     }
 
-    private ImportState importState(FullLoadRequest request, FullLoadDatabase db) {
-        String releaseId = db.releaseId(request.dataPackage(), request.versionId()).orElse(null);
+    private ImportState importState(FullLoadRelease release, FullLoadDatabase db) {
         List<String> datasets = db.datasets();
-        Set<String> imported = releaseId == null ? Set.of() : db.importedDatasets(releaseId);
-        return new ImportState(releaseId, datasets, imported);
+        Set<String> imported = release == null ? Set.of() : db.importedDatasets(release.releaseId());
+        return new ImportState(release, datasets, imported);
     }
 
     // ---- full-build-indexes ----
 
     private FullLoadOutcome indexNext(
             FullLoadRequest request, FullLoadDatabase db, LongSupplier remainingMillis, long started) {
-        String releaseId = importState(request, db).releaseId();
-        if (releaseId == null || !db.releaseComplete(releaseId))
+        FullLoadRelease release = db.release(request.dataPackage(), request.versionId()).orElse(null);
+        if (release == null || !db.releaseComplete(release.releaseId()))
             return FullLoadOutcome.halted(
                     request,
-                    releaseId,
+                    release,
                     new FullLoadHalt(IMPORT_INCOMPLETE, "Run full-import until it is COMPLETE first."),
                     started);
-        IndexState state = indexState(db, releaseId);
+        IndexState state = indexState(db, release.releaseId());
         Optional<IndexUnit> next = state.next();
         if (next.isEmpty())
-            return FullLoadOutcome.nothingLeft(request, releaseId, state.counts(), started);
+            return FullLoadOutcome.nothingLeft(request, release, state.counts(), started);
         IndexUnit unit = next.get();
-        return unitRunner.runInTime(unit, IndexState.callFor(unit, releaseId), db, remainingMillis)
-                .map(halt -> FullLoadOutcome.halted(request, releaseId, state.counts(), halt, started))
-                .orElseGet(() -> FullLoadOutcome.ran(request, releaseId, unit, state.counts(), started));
+        return unitRunner.runInTime(unit, IndexState.callFor(unit, release.releaseId()), db, remainingMillis)
+                .map(halt -> FullLoadOutcome.halted(request, release, state.counts(), halt, started))
+                .orElseGet(() -> FullLoadOutcome.ran(request, release, unit, state.counts(), started));
     }
 
     private IndexState indexState(FullLoadDatabase db, String releaseId) {

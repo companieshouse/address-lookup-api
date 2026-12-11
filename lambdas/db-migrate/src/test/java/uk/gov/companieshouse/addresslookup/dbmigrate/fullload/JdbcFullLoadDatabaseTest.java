@@ -58,21 +58,50 @@ class JdbcFullLoadDatabaseTest {
         when(query.executeQuery()).thenReturn(rows);
     }
 
-    @Test
-    void releaseIdBindsThePackageAndVersionAndTakesTheNewestRow() throws SQLException {
-        givenRows("rel-2", "rel-1");
+    private void givenReleaseRow(String releaseId, String dataPackage, String versionId, String target)
+            throws SQLException {
+        ResultSet rows = mock(ResultSet.class);
+        when(rows.next()).thenReturn(true, false);
+        when(rows.getString(1)).thenReturn(releaseId);
+        when(rows.getString(2)).thenReturn(dataPackage);
+        when(rows.getString(3)).thenReturn(versionId);
+        when(rows.getString(4)).thenReturn(target);
+        when(query.executeQuery()).thenReturn(rows);
+    }
 
-        assertEquals(Optional.of("rel-2"), database.releaseId("26094", "158437"));
+    @Test
+    void releaseReadsTheManifestRowAndBindsThePackageAndVersion() throws SQLException {
+        givenReleaseRow("rel-2", "26094", "158437", "2026-12-01");
+
+        assertEquals(
+                Optional.of(new FullLoadRelease("rel-2", "26094", "158437", "2026-12-01")),
+                database.release("26094", "158437"));
 
         verify(query).setString(1, "26094");
         verify(query).setString(2, "158437");
     }
 
     @Test
-    void releaseIdIsEmptyWhenNothingWasPrepared() throws SQLException {
+    void releaseIsEmptyWhenNothingWasPrepared() throws SQLException {
         givenRows();
 
-        assertEquals(Optional.empty(), database.releaseId("26094", "158437"));
+        assertEquals(Optional.empty(), database.release("26094", "158437"));
+    }
+
+    @Test
+    void latestFullReportsTheFullManifestRowWithItsIdsAndTarget() throws SQLException {
+        givenReleaseRow("rel-1", "26094", "158437", "2026-12-01");
+
+        assertEquals(
+                Optional.of(new FullLoadRelease("rel-1", "26094", "158437", "2026-12-01")),
+                database.latestFull());
+    }
+
+    @Test
+    void latestFullIsEmptyUntilAFullIsPrepared() throws SQLException {
+        givenRows();
+
+        assertEquals(Optional.empty(), database.latestFull());
     }
 
     @Test

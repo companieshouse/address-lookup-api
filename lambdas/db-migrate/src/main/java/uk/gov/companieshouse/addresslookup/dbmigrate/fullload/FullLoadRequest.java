@@ -19,6 +19,10 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
  *
  * The request names only the IDs. The Lambda builds the Landing keys itself, always under
  * {@code landing/monthly_full/<dataPackage>/<versionId>/}, so a request cannot name a bucket, prefix or key.
+ *
+ * <p>{@code full-status} may also be invoked as {@code {"command":"full-status"}} without IDs, to
+ * report the latest recorded FULL; then both IDs are absent and {@link #hasIds()} is false. The
+ * data-changing commands always require both.
  */
 public record FullLoadRequest(FullLoadCommand command, String dataPackage, String versionId) {
 
@@ -30,8 +34,18 @@ public record FullLoadRequest(FullLoadCommand command, String dataPackage, Strin
 
     public FullLoadRequest {
         require(command != null, "command is required");
-        requireId(dataPackage, DATA_PACKAGE);
-        requireId(versionId, VERSION_ID);
+        boolean withIds = dataPackage != null || versionId != null;
+        require(
+                dataPackage != null && versionId != null || !withIds,
+                DATA_PACKAGE + " and " + VERSION_ID + " must be given together");
+        if (withIds) {
+            requireId(dataPackage, DATA_PACKAGE);
+            requireId(versionId, VERSION_ID);
+        } else {
+            require(
+                    !command.changesDatabase(),
+                    DATA_PACKAGE + " and " + VERSION_ID + " are required for " + command.wireName());
+        }
     }
 
     public static FullLoadRequest parse(Map<String, Object> event) {
@@ -40,13 +54,23 @@ public record FullLoadRequest(FullLoadCommand command, String dataPackage, Strin
         return new FullLoadRequest(
                 FullLoadCommand.find(event.get(COMMAND_KEY))
                         .orElseThrow(() -> new MigrationException(INVALID_INPUT, "Unknown command")),
-                text(event, DATA_PACKAGE),
-                text(event, VERSION_ID));
+                optionalText(event, DATA_PACKAGE),
+                optionalText(event, VERSION_ID));
     }
 
-    /** The only Landing location the FULL load reads. */
+    /** Whether the request names a release; full-status may leave out both IDs. */
+    public boolean hasIds() {
+        return dataPackage != null;
+    }
+
+    /** The only Landing location the FULL load reads; needs the IDs, which the data-changing commands require. */
     public KeyLayout.PackageVersion landingVersion() {
         return new KeyLayout.PackageVersion(KeyLayout.Feed.MONTHLY_FULL, dataPackage, versionId);
+    }
+
+    /** Null when the field is absent, which only full-status allows. */
+    private static String optionalText(Map<String, Object> event, String field) {
+        return event.get(field) == null ? null : text(event, field);
     }
 
     private static void requireId(String value, String field) {

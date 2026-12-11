@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,6 +25,7 @@ class FullLoadServiceTest {
     private static final String MANIFEST = PREFIX + "manifest/data_package_manifest.json";
     private static final List<String> DATASETS = List.of("add_gb_builtaddress", "add_isl_builtaddress");
     private static final List<String> INDEXES = List.of("a_pkey", "b_pkey", "a_idx", "b_idx");
+    private static final String TARGET = "2026-12-01";
     private static final long FRESH_RUN_MILLIS = 900_000;
 
     private final FakeLanding landing = new FakeLanding();
@@ -63,7 +65,9 @@ class FullLoadServiceTest {
         assertEquals("prepare", prepare.get("unit"));
         assertEquals(1, prepare.get("unitsDone"));
         assertEquals(3, prepare.get("unitsRemaining"));
-        assertEquals(Map.of("dataPackage", "26094", "versionId", "158437", "releaseId", "rel-1"), prepare.get("release"));
+        assertEquals(
+                Map.of("dataPackage", "26094", "versionId", "158437", "releaseId", "rel-1", "target", TARGET),
+                prepare.get("release"));
 
         assertEquals("import:add_gb_builtaddress", invoke(FullLoadCommand.FULL_IMPORT).get("unit"));
         var last = invoke(FullLoadCommand.FULL_IMPORT);
@@ -426,6 +430,83 @@ class FullLoadServiceTest {
         assertFalse(result.containsKey("keys"));
     }
 
+    private Map<String, Object> invokeStatusWithoutIds() {
+        return service(true)
+                .handle(new FullLoadRequest(FullLoadCommand.FULL_STATUS, null, null), () -> remainingMillis)
+                .toMap();
+    }
+
+    @Test
+    void statusWithoutIdsAfterACompleteFullReportsThatFullAsComplete() {
+        db.completeImport();
+        db.indexes.addAll(INDEXES);
+        db.recorded = true;
+        db.fulls.add(new FullLoadRelease("rel-1", "26094", "158437", TARGET));
+
+        var result = invokeStatusWithoutIds();
+
+        assertEquals("COMPLETE", result.get("status"));
+        assertEquals(
+                Map.of("dataPackage", "26094", "versionId", "158437", "releaseId", "rel-1", "target", TARGET),
+                result.get("release"));
+        assertEquals(0, result.get("unitsRemaining"));
+    }
+
+    @Test
+    void statusWithoutIdsWhileTheLatestFullIsPartLoadedReturnsInProgressWithItsProgress() {
+        db.prepared = true;
+        db.imported.add(DATASETS.get(0));
+        db.fulls.add(new FullLoadRelease("rel-1", "26094", "158437", TARGET));
+
+        var result = invokeStatusWithoutIds();
+
+        assertEquals("IN_PROGRESS", result.get("status"));
+        assertEquals("import:add_isl_builtaddress", result.get("unit"));
+        assertEquals(
+                Map.of("dataPackage", "26094", "versionId", "158437", "releaseId", "rel-1", "target", TARGET),
+                result.get("release"));
+        assertEquals(
+                Map.of("unitsDone", 2, "unitsRemaining", 2, "next", "import:add_isl_builtaddress"),
+                result.get("import"));
+    }
+
+    @Test
+    void statusWithoutIdsWhenNoFullIsRecordedNeedsAttention() {
+        var result = invokeStatusWithoutIds();
+
+        assertEquals("NEEDS_ATTENTION", result.get("status"));
+        assertEquals("NO_FULL_LOADED", result.get("reason"));
+        assertTrue(db.calls.isEmpty());
+    }
+
+    @Test
+    void statusWithoutIdsReportsTheLaterOfTwoFulls() {
+        db.fulls.add(new FullLoadRelease("rel-1", "26094", "158437", "2026-11-01"));
+        db.fulls.add(new FullLoadRelease("rel-2", "26121", "159002", TARGET));
+
+        var result = invokeStatusWithoutIds();
+
+        assertEquals(
+                Map.of("dataPackage", "26121", "versionId", "159002", "releaseId", "rel-2", "target", TARGET),
+                result.get("release"));
+        assertEquals("IN_PROGRESS", result.get("status"));
+    }
+
+    @Test
+    void statusWithoutIdsIsAllowedEvenWhenFullLoadIsNotAllowed() {
+        db.completeImport();
+        db.indexes.addAll(INDEXES);
+        db.recorded = true;
+        db.fulls.add(new FullLoadRelease("rel-1", "26094", "158437", TARGET));
+
+        var result = service(false)
+                .handle(new FullLoadRequest(FullLoadCommand.FULL_STATUS, null, null), () -> remainingMillis)
+                .toMap();
+
+        assertEquals("COMPLETE", result.get("status"));
+        assertTrue(db.calls.isEmpty());
+    }
+
     private static final class FakeLanding implements LandingSource {
         final Set<String> keys = new LinkedHashSet<>();
         final Map<String, String> tags = new HashMap<>();
@@ -451,6 +532,8 @@ class FullLoadServiceTest {
         final Set<String> indexes = new LinkedHashSet<>();
         /** Datasets whose ledger row disagrees with the manifest, mapped to the problem detail. */
         final Map<String, String> problems = new HashMap<>();
+        /** The FULL releases recorded in release_history, as the latest-FULL lookup would find them. */
+        final List<FullLoadRelease> fulls = new ArrayList<>();
         boolean prepared;
         boolean recorded;
         private String failWith;
@@ -465,8 +548,15 @@ class FullLoadServiceTest {
         }
 
         @Override
-        public Optional<String> releaseId(String dataPackage, String versionId) {
-            return prepared ? Optional.of("rel-1") : Optional.empty();
+        public Optional<FullLoadRelease> release(String dataPackage, String versionId) {
+            return prepared
+                    ? Optional.of(new FullLoadRelease("rel-1", dataPackage, versionId, TARGET))
+                    : Optional.empty();
+        }
+
+        @Override
+        public Optional<FullLoadRelease> latestFull() {
+            return fulls.stream().max(Comparator.comparing(FullLoadRelease::target));
         }
 
         @Override

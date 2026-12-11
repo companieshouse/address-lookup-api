@@ -10,7 +10,7 @@ the same command until the result is `COMPLETE`.
 
 | Command | Does |
 |---|---|
-| `full-status` | Read only. Reports the progress derived from the database. Always allowed. |
+| `full-status` | Read only. Reports the progress derived from the database. Always allowed. May be invoked without IDs to report the latest recorded FULL. |
 | `full-import` | Runs the next import unit: `prepare`, `import:<dataset>` for each dataset, then `check`. |
 | `full-build-indexes` | Runs the next index unit: `index:<name>` for each `os_control.index_definition` row, then `record-release`. Needs a complete import. |
 
@@ -18,6 +18,13 @@ Request: `{"command": "full-import", "dataPackage": "26094", "versionId": "15843
 1 to 20 digits and no other field is accepted. The Lambda builds the keys itself under
 `landing/monthly_full/<dataPackage>/<versionId>/` in `LANDING_BUCKET` (the FULL is a version of a monthly
 package, any package ID), and IAM allows reads only under `landing/monthly_full/`.
+
+`full-status` also accepts `{"command": "full-status"}` with no IDs: for it, either both IDs are given
+or neither, and without them the Lambda finds the latest FULL itself — the `mode = 'FULL'` row of
+`os_stage.data_package_manifest` (the FULL preparation keeps one), which exists from `prepare` onwards,
+so a part-loaded FULL reports `IN_PROGRESS` and a recorded one `COMPLETE` — and reports that release. This is the form the COU start pipeline uses to
+check a FULL is fully loaded before it pins the first COU version. `full-import` and
+`full-build-indexes` always require both IDs.
 
 Every version in `landing/monthly_full/` has a FULL manifest, so the Lambda cannot tell the version
 chosen for the FULL from any other monthly version: it loads the version the request names, provided
@@ -28,7 +35,10 @@ tables.
 
 Result: `status` (`IN_PROGRESS`, `COMPLETE` or `NEEDS_ATTENTION`), `command`, `release`, `unit`,
 `unitsDone`, `unitsRemaining`, `durationMs`, and for a halt `reason`, `detail` and `keys`.
-`full-status` also returns `import` and `indexes` progress.
+`full-status` also returns `import` and `indexes` progress. `release` holds `dataPackage`, `versionId`,
+`releaseId` and `target` (the FULL's productVersion, for the COU start pipeline's approval log); for a
+`full-status` without IDs they are those of the FULL found, not of the request. `target` is null when
+`full-status` names IDs that were never prepared.
 
 | Reason | Status | Meaning |
 |---|---|---|
@@ -43,6 +53,7 @@ Result: `status` (`IN_PROGRESS`, `COMPLETE` or `NEEDS_ATTENTION`), `command`, `r
 | `DUPLICATE_KEY` | `NEEDS_ATTENTION` | A primary key could not be built. |
 | `UNIT_TIMEOUT` | `NEEDS_ATTENTION` | The unit hit its statement timeout and rolled back. |
 | `FULL_LOAD_DISABLED` | `NEEDS_ATTENTION` | `ALLOW_FULL_LOAD` is not `true`. |
+| `NO_FULL_LOADED` | `NEEDS_ATTENTION` | `full-status` was invoked without IDs and no FULL has been prepared or loaded yet. Nothing changes in the database. |
 
 The remaining time is the lesser of the Lambda's remaining time and what is left of the 15 minutes
 since the invocation started. A unit only starts when the remaining time exceeds

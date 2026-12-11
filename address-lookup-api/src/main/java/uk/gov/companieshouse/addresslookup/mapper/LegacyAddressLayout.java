@@ -40,7 +40,7 @@ final class LegacyAddressLayout {
                 a -> a.getBuildingNumber() == null ? null : a.getBuildingNumber().toString()),
         STREET(LegacyAddressLayout::streetOrLocalityOrThoroughfare),
         SUB_BUILDING_NAME_AND_BUILDING_NAME(
-                a -> join(" ", new String[]{a.getSubBuildingName(), a.getBuildingName()})
+                a -> join(" ", a.getSubBuildingName(), a.getBuildingName())
         );
 
         private final Function<RoyalMailAddressLookup, String> extractor;

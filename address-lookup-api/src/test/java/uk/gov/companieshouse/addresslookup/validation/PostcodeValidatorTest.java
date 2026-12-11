@@ -12,17 +12,16 @@ class PostcodeValidatorTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                    "SW1A 1AA",
                     "sw1a1aa",
-                    " M1 1AE ",
-                    "B33 8TH",
-                    "CR2 6XH",
-                    "DN55 1PT",
-                    "W1A 0AX",
-                    "GIR 0AA",
+                    "m11ae",
+                    "B338TH",
+                    "CR26XH",
+                    "DN551PT",
+                    "W1A0AX",
+                    "GIR0AA",
                     "BT557KL",
                     "EC1A1BB",
-                    "ZZ1 1ZZ"
+                    "ZZ11ZZ"
             })
     void shouldAcceptWellFormedPostcodes(String postcode) {
         assertTrue(PostcodeValidator.isValid(postcode));
@@ -48,7 +47,12 @@ class PostcodeValidatorTest {
                     "AAA1 1AA",
                     "S W 1A 1AA",
                     "ＳＷ１Ａ １ＡＡ",
-                    "SW1A                1AA"
+                    "SW1A                1AA",
+                    "SW1A 1AA",
+                    " M1 1AE ",
+                    "GIR 0AA",
+                    "SW1A\t1AA",
+                    "SW1A\u00a01AA"
             })
     void shouldRejectMalformedPostcodes(String postcode) {
         assertFalse(PostcodeValidator.isValid(postcode));

@@ -66,9 +66,9 @@ public final class OsClient {
             if (r.statusCode() == 200)
                 return r.body();
             r.body().close();
-            check(
-                    java.util.Set.of(301, 302, 303, 307, 308).contains(r.statusCode()),
-                    "OS HTTP status " + r.statusCode());
+            if (!java.util.Set.of(301, 302, 303, 307, 308).contains(r.statusCode())) {
+                throw new OsHttpStatusException(r.statusCode());
+            }
             URI next = uri.resolve(r.headers().firstValue("location").orElseThrow());
             String sanitizedFromUrl = sanitizeUrl(uri.toString());
             String sanitizedToUrl = sanitizeUrl(next.toString());

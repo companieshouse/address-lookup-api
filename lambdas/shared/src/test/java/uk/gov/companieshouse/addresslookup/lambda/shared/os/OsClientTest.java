@@ -94,10 +94,11 @@ final class OsClientTest {
 
         var failure =
                 assertThrows(
-                        IllegalArgumentException.class,
+                        OsHttpStatusException.class,
                         () -> os.download("https://api.os.uk/start"));
 
         assertEquals("OS HTTP status 500", failure.getMessage());
+        assertEquals(500, failure.statusCode());
         assertEquals(1, http.requests.size());
     }
 

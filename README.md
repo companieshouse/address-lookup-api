@@ -27,7 +27,7 @@ this API without changes.
 
 ## API description
 
-[OpenAPI 3.1 specification for the legacy endpoints](docs/openapi.yaml)
+[OpenAPI 3.1 specification for the legacy endpoints](address-lookup-api/src/docs/openapi.yaml)
 documents `/postcode/{postcode}`, `/multiple-addresses/{postcode}`, their
 missing-postcode responses and `/healthcheck`, including response bodies,
 status codes and headers. Its server URL points to the public legacy postcode
@@ -39,7 +39,7 @@ service instead returns `200 OK` with an empty body, checked separately by
 its controller tests.
 
 Changes to a legacy endpoint, status code or `LegacyAddress` must also update
-`docs/openapi.yaml`.
+`address-lookup-api/src/docs/openapi.yaml`.
 
 Run `make lint-openapi` to check the specification with Redocly. It also runs
 in the CI dependency-check job before PR analysis and requires Node.js 20.19+

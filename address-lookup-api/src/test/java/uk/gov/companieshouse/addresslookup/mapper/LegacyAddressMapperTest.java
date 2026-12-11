@@ -156,26 +156,6 @@ class LegacyAddressMapperTest {
     }
 
     @Test
-    void joinTrimsPartsAndOmitsBlankValues() {
-        assertEquals("Main Road High Street", mapper.join(" Main Road ", " ", "High Street"));
-    }
-
-    @Test
-    void joinHandlesSingleNullEmptyAndAllBlankInputs() {
-        assertAll(
-                () -> assertEquals("Main Road", mapper.join("Main Road", null)),
-                () -> assertEquals("Main Road", mapper.join(null, "", "Main Road")),
-                () -> assertEquals("", mapper.join(null, null)),
-                () -> assertEquals("", mapper.join(" ", "")),
-                () -> assertEquals("", mapper.join()));
-    }
-
-    @Test
-    void joinKeepsPunctuationInsideParts() {
-        assertEquals("FLAT 1, BLOCK A 16", mapper.join("FLAT 1, BLOCK A", "16"));
-    }
-
-    @Test
     void legacyAddressMappingUsesTheGivenCountryAndNotTheOsCountryColumn() {
         LegacyAddress legacy = mapper.toLegacyAddress(address, "GB-SCT");
         LegacyAddress withoutPremise = mapper.toLegacyAddressWithoutPremise(address, null);

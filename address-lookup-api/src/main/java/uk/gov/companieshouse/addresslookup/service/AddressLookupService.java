@@ -49,8 +49,7 @@ public class AddressLookupService {
 
     public Optional<LegacyAddress> lookupLegacyAddressByPostcode(String postcode) {
         String country = LegacyCountry.forPostcode(normalizePostcode(postcode));
-        return findByPostcode(postcode).stream()
-                .findFirst()
+        return findFirstByPostcode(postcode)
                 .map(address -> legacyAddressMapper.toLegacyAddressWithoutPremise(address, country));
     }
 
@@ -71,6 +70,21 @@ public class AddressLookupService {
                 throw exception;
             }
             return royalMailAddressLookupRepository.findByNormalizedPostcode(
+                    normalizedPostcode, excludeNotYetBuilt);
+        }
+    }
+
+    /** Looks up one stable first result and retries once on a serialization failure. */
+    private Optional<RoyalMailAddressLookup> findFirstByPostcode(String postcode) {
+        String normalizedPostcode = normalizePostcode(postcode);
+        try {
+            return royalMailAddressLookupRepository.findFirstByNormalizedPostcode(
+                    normalizedPostcode, excludeNotYetBuilt);
+        } catch (DataAccessException exception) {
+            if (!hasSerializationFailure(exception)) {
+                throw exception;
+            }
+            return royalMailAddressLookupRepository.findFirstByNormalizedPostcode(
                     normalizedPostcode, excludeNotYetBuilt);
         }
     }

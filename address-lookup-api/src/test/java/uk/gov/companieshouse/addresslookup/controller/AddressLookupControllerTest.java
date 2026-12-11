@@ -153,8 +153,8 @@ class AddressLookupControllerTest {
         RoyalMailAddressLookup firstAddress = addressWithLocality("FIRST ROW");
         RoyalMailAddressLookup secondAddress = addressWithLocality("SECOND ROW");
         RoyalMailAddressLookupRepository repository = mock(RoyalMailAddressLookupRepository.class);
-        when(repository.findByNormalizedPostcode("SY11EB", EXCLUDE_NOT_YET_BUILT))
-                .thenReturn(List.of(firstAddress, secondAddress));
+        when(repository.findFirstByNormalizedPostcode("SY11EB", EXCLUDE_NOT_YET_BUILT))
+                .thenReturn(Optional.of(firstAddress));
         AddressLookupService realService =
                 new AddressLookupService(
                         repository,
@@ -267,8 +267,15 @@ class AddressLookupControllerTest {
     void repositoryErrorReturnsNotFoundWithAnEmptyBodyAndIsLogged(
             String pathPattern, CapturedOutput output) throws Exception {
         RoyalMailAddressLookupRepository repository = mock(RoyalMailAddressLookupRepository.class);
-        when(repository.findByNormalizedPostcode("SW1A1AA", EXCLUDE_NOT_YET_BUILT))
-                .thenThrow(new DataAccessResourceFailureException("database is down"));
+        DataAccessResourceFailureException databaseError =
+                new DataAccessResourceFailureException("database is down");
+        if (pathPattern.equals("/postcode/{postcode}")) {
+            when(repository.findFirstByNormalizedPostcode("SW1A1AA", EXCLUDE_NOT_YET_BUILT))
+                    .thenThrow(databaseError);
+        } else {
+            when(repository.findByNormalizedPostcode("SW1A1AA", EXCLUDE_NOT_YET_BUILT))
+                    .thenThrow(databaseError);
+        }
         AddressLookupService realService =
                 new AddressLookupService(
                         repository,

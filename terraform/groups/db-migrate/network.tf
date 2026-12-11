@@ -39,7 +39,7 @@ resource "aws_vpc_security_group_ingress_rule" "aurora_from_lambda" {
 
 resource "aws_vpc_security_group_egress_rule" "lambda_to_s3" {
   security_group_id = module.lambda.security_group_id
-  description       = "HTTPS to S3 through the VPC gateway endpoint (snapshots)"
+  description       = "HTTPS to S3 through the VPC gateway endpoint (snapshots and the FULL load landing files)"
 
   prefix_list_id = data.aws_vpc_endpoint.s3.prefix_list_id
   ip_protocol    = "tcp"

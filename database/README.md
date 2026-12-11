@@ -33,35 +33,50 @@ shape, with no create-then-alter, and each file carries a `Jira:`/`Purpose:` hea
 | `V2026.007` | The `address_lookup.address_lookup` view |
 | `V2026.008` | `os_ingest.import_version` and `os_ingest.build_indexes`, the manual FULL load procedures (ALS-189) |
 | `V2026.009` | Adds `description` to `address_lookup.address_lookup` for response filtering (ALS-179) |
+| `V2026.010` | Replaces the FULL load procedures with one-unit-per-transaction procedures `full_prepare`, `full_import_dataset`, `full_check`, `full_build_index` and `full_record_release` (ALS-195) |
 
 There are no `os_prev` or `os_stage_full` schemas, no per-dataset staging tables and no `promote`
 procedure: a FULL is a manual load that only runs when nothing is live, so it loads straight into the
 active tables.
 
-### FULL load (ALS-189)
+### FULL load (ALS-189, ALS-195)
+
+The FULL load is a list of units, each one procedure call in its own transaction. The db-migrate
+Lambda runs one unit per invocation (`full-import`, `full-build-indexes`; see
+`lambdas/db-migrate/README.md`) and works out the next unit from the database alone. The Lambda
+builds the Landing keys and checks the GuardDuty scan tags before calling the procedures.
 
 ```sql
-CALL os_ingest.import_version(
-    '<data package>', '<version>', '<landing bucket>', '<region>',
-    'landing/<feed>/<data package>/<version>/manifest/data_package_manifest.json',
-    'landing/<feed>/<data package>/<version>/downloads/');
-CALL os_ingest.build_indexes('<release id>');
+CALL os_ingest.full_prepare('<data package>', '<version>', '<landing bucket>', '<region>',
+    'landing/monthly_full/<data package>/<version>/manifest/data_package_manifest.json');
+CALL os_ingest.full_import_dataset('<release id>', '<dataset>', '<landing bucket>', '<region>',
+    'landing/monthly_full/<data package>/<version>/downloads/<dataset>.csv');  -- once per dataset
+CALL os_ingest.full_check('<release id>');
+CALL os_ingest.full_build_index('<release id>', '<index name>');  -- once per os_control.index_definition row, keys first
+CALL os_ingest.full_record_release('<release id>');
 ```
 
-- `<feed>` is `initial_full` or `monthly_full`. `import_version` reads the manifest from Landing, validates it (FULL, package and version, record
-  counts, schema versions, CRS) and then, one transaction per dataset, drops the keys and indexes,
-  truncates the active table, loads `<dataset>.csv`, builds the geometry from the coordinates and
-  records the ledger row. Only the six main CSVs are read. It ends with the completeness check.
-- `import_version` also deletes the ledger rows of every other release, because the tables no longer hold their data.
-- `build_indexes` requires a complete import whose row counts still match the active tables, with no row from another release, builds
-  the keys and indexes, analyses the tables and records the release in `release_history` as a new
-  chain (`previous` NULL) with the per-dataset row counts.
-- Both can be re-run. Re-importing a release already in `release_history` removes its history row
-  until `build_indexes` records it again; it is refused when a later release builds on it.
-- `import_version` holds the session-level `release_lock_key()` for the whole call. A procedure that
-  commits cannot have an exception handler, so a failure after the lock is taken (for example a COPY
-  error) leaves it held until the session ends or
-  `SELECT pg_advisory_unlock(os_ingest.release_lock_key())` is run.
+- `full_prepare` reads the manifest from Landing and validates it (FULL, package and version, record
+  counts, schema versions, CRS), rejects a release that targets the same or an earlier date than the
+  active release or another prepared FULL (every rejection fails with SQLSTATE `AL003`), deletes the
+  ledger rows and FULL manifests of every other release, because the tables no longer hold their data
+  and a delayed retry of a superseded release must be refused as not prepared, and records the
+  manifest.
+- `full_import_dataset` drops the dataset's keys and indexes, truncates the active table, loads
+  `<dataset>.csv`, builds the geometry from the coordinates and records the ledger row. Only the six
+  main CSVs are read.
+- `full_check` is the completeness check; it fails with SQLSTATE `AL001`.
+- `full_build_index` builds one key or index (primary keys first). `full_record_release` requires a
+  complete import whose row counts still match the active tables, with no row from another release,
+  analyses the tables and records the release in `release_history` as a new chain (`previous` NULL)
+  with the per-dataset row counts.
+- Every unit can be re-run: a unit that was killed rolled back, so it is simply run again.
+  Re-importing a release already in `release_history` removes its history row until
+  `full_record_release` records it again; it is refused when a later release builds on it.
+- Each unit takes `pg_try_advisory_xact_lock(release_lock_key())` and fails with SQLSTATE `AL002` if
+  it is held; the db-migrate Lambda reports that as `IN_PROGRESS`, so it is invoked again. The lock
+  is released when the unit's transaction ends, so a failure never leaves it
+  held. No unit commits itself; the caller owns the transaction.
 - The procedures keep the `os_ingest` schema; renaming them (for example to `ngd_full`) is to be
   agreed in review.
 
@@ -108,7 +123,6 @@ not in the `address_lookup` view and have no local seed data.
   (`V2026.001` only tries, because the schema owner is not in `rds_superuser`). The cluster needs the
   `s3Import` role from `terraform/groups/aurora`, with read on Landing and `kms:Decrypt` on the bucket key.
 - **Locks.** `os_ingest.release_lock_key()` is the advisory lock key for anything that changes the
-  active tables: the Upload COU apply and `build_indexes` take it with `pg_advisory_xact_lock`
-  (try variant), `import_version` holds it at session level.
+  active tables: the Upload COU apply and every FULL load unit take it with `pg_try_advisory_xact_lock`.
   `os_ingest.import_lock_key()` is no longer used by the FULL load.
 

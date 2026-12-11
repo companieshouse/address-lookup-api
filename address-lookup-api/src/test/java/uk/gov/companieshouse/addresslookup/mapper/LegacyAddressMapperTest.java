@@ -30,26 +30,41 @@ class LegacyAddressMapperTest {
 
     static Stream<Arguments> layouts() {
         return Stream.of(
-                // sub, name, number, expected premise, expected line 1
-                Arguments.of(null, null, null, "", "HIGH STREET"),
-                Arguments.of(null, null, 14, "14", "HIGH STREET"),
-                Arguments.of(null, "UNIT R2", null, "UNIT R2", "HIGH STREET"),
-                Arguments.of(null, "UNIT R2", 33, "UNIT R2", "33 HIGH STREET"),
-                Arguments.of("FLAT 2", null, null, "FLAT 2", "HIGH STREET"),
-                Arguments.of("FLAT 2", null, 40, "FLAT 2", "40 HIGH STREET"),
-                Arguments.of("101", "GREEN COURT", null, "101 GREEN COURT", "HIGH STREET"),
-                Arguments.of(
+                // organization, department, sub, name, number, expected premise, expected line 1
+                Arguments.of(null, null, null, null, null, "", "HIGH STREET"),
+                Arguments.of(null, null, null, null, 14, "14", "HIGH STREET"),
+                Arguments.of(null, null, null, "UNIT R2", null, "UNIT R2", "HIGH STREET"),
+                Arguments.of(null, null, null, "UNIT R2", 33, "UNIT R2", "33 HIGH STREET"),
+                Arguments.of(null, null, "FLAT 2", null, null, "FLAT 2", "HIGH STREET"),
+                Arguments.of(null, null, "FLAT 2", null, 40, "FLAT 2", "40 HIGH STREET"),
+                Arguments.of(null, null, "101", "GREEN COURT", null, "101 GREEN COURT", "HIGH STREET"),
+                Arguments.of(null, null,
                         "FLAT 1",
                         "SOVEREIGN HOUSE",
                         16,
                         "FLAT 1 SOVEREIGN HOUSE",
+                "16 HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, null, null, null, "COMPANIES HOUSE", "HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, null, null, 14, "COMPANIES HOUSE, 14", "HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, null, "UNIT R2", null, "COMPANIES HOUSE, UNIT R2", "HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, null, "UNIT R2", 33, "COMPANIES HOUSE, UNIT R2", "33 HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, "FLAT 2", null, null, "COMPANIES HOUSE, FLAT 2", "HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, "FLAT 2", null, 40, "COMPANIES HOUSE, FLAT 2", "40 HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, "101", "GREEN COURT", null, "COMPANIES HOUSE, 101 GREEN COURT", "HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null,
+                        "FLAT 1",
+                        "SOVEREIGN HOUSE",
+                        16,
+                        "COMPANIES HOUSE, FLAT 1 SOVEREIGN HOUSE",
                         "16 HIGH STREET"));
     }
 
     @ParameterizedTest
     @MethodSource("layouts")
     void mapsPremiseAndAddressLine1ByComponentCombination(
-            String sub, String name, Integer number, String premise, String line1) {
+            String organization, String department, String sub, String name, Integer number, String premise, String line1) {
+        when(address.getOrganisationName()).thenReturn(organization);
+        when(address.getDepartmentName()).thenReturn(department);
         when(address.getSubBuildingName()).thenReturn(sub);
         when(address.getBuildingName()).thenReturn(name);
         when(address.getBuildingNumber()).thenReturn(number);
@@ -68,6 +83,33 @@ class LegacyAddressMapperTest {
         when(address.getBuildingNumber()).thenReturn(null);
 
         assertEquals("", mapper.toPremise(address));
+    }
+
+    @Test
+    void legacyAddressMappingPremiseUsesOrganisationAndDepartmentTogether() {
+        when(address.getOrganisationName()).thenReturn("COMPANIES HOUSE");
+        when(address.getDepartmentName()).thenReturn("LEGAL DEPARTMENT");
+        when(address.getBuildingNumber()).thenReturn(null);
+
+        assertEquals("COMPANIES HOUSE, LEGAL DEPARTMENT", mapper.toLegacyAddress(address, ENGLAND).premise());
+    }
+
+    @Test
+    void legacyAddressMappingPremiseUsesDepartmentWithoutOrganisation() {
+        when(address.getOrganisationName()).thenReturn(null);
+        when(address.getDepartmentName()).thenReturn("LEGAL DEPARTMENT");
+        when(address.getBuildingNumber()).thenReturn(null);
+
+        assertEquals("LEGAL DEPARTMENT", mapper.toLegacyAddress(address, ENGLAND).premise());
+    }
+
+    @Test
+    void legacyAddressMappingPremiseUsesOrganisationWithoutDepartment() {
+        when(address.getOrganisationName()).thenReturn("COMPANIES HOUSE");
+        when(address.getDepartmentName()).thenReturn(null);
+        when(address.getBuildingNumber()).thenReturn(null);
+
+        assertEquals("COMPANIES HOUSE", mapper.toLegacyAddress(address, ENGLAND).premise());
     }
 
     @Test

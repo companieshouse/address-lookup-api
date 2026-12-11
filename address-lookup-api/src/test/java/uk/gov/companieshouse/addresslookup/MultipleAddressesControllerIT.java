@@ -62,16 +62,18 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                 .andExpect(jsonPath("$[0].country").value(expectedCountry));
     }
 
-    /** LL13 7TD has one organisation-only address with no premise, so the list is empty. */
+    /** LL13 7TD has one organisation-only address which in the legacy system
+     * would have resulted in no premise, so the list would be empty.
+     * This is no longer the case since ALS-158. */
     @Test
-    void shouldLeaveOutAddressesWithoutAPremise() throws Exception {
+    void shouldReturnAddressesWithOnlyAnOrganizationName() throws Exception {
         this.mockMvc
                 .perform(
                         get("/multiple-addresses/{postcode}", "LL137TD")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$[*].premise")
+                        .value(contains("WREXHAM MAELOR HOSPITAL NHS TRUST")));
     }
 
     /**
@@ -88,7 +90,7 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                 .andExpect(status().isOk())
                 .andExpect(
                         jsonPath("$[*].premise")
-                                .value(contains("5", "6", "9", "10", "7-8", "7A", "7B")));
+                                .value(contains("THOMAS GLOVER, 5", "KASHMIR & SILK, 6", "ROYSTON BLYTHE, 9", "10", "NUMBER 8, 7-8", "7A", "7B")));
     }
 
     @ParameterizedTest
@@ -235,9 +237,9 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                 // sub-building and building name, no number
                 Arguments.of("LU49PL", "101 GREEN COURT", "GREEN CLOSE"),
                 // building name and number, no sub-building
-                Arguments.of("CH11DF", "UNIT R2", "33 PEPPER STREET"),
+                Arguments.of("CH11DF", "SIX ONE SIX, UNIT R2", "33 PEPPER STREET"),
                 // sub-building and number, no building name
-                Arguments.of("CH11DF", "UNIT R1", "33 PEPPER STREET"),
+                Arguments.of("CH11DF", "AMNI, UNIT R1", "33 PEPPER STREET"),
                 Arguments.of("IM11BD", "FLAT 2", "40 PRINCES STREET"),
                 Arguments.of("IM11BD", "FLAT 1", "36 PRINCES STREET"));
     }

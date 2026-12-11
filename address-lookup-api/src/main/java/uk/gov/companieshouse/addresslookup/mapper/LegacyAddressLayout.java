@@ -32,11 +32,16 @@ final class LegacyAddressLayout {
 
     /** Address components that can be placed in the premise or address line 1. */
     enum Part {
+        ORGANIZATION_NAME(RoyalMailAddressLookup::getOrganisationName),
+        DEPARTMENT_NAME(RoyalMailAddressLookup::getDepartmentName),
         SUB_BUILDING_NAME(RoyalMailAddressLookup::getSubBuildingName),
         BUILDING_NAME(RoyalMailAddressLookup::getBuildingName),
         BUILDING_NUMBER(
                 a -> a.getBuildingNumber() == null ? null : a.getBuildingNumber().toString()),
-        STREET(LegacyAddressLayout::streetOrLocality);
+        STREET(LegacyAddressLayout::streetOrLocality),
+        SUB_BUILDING_NAME_AND_BUILDING_NAME(
+                a -> join(" ", new String[]{a.getSubBuildingName(), a.getBuildingName()})
+        );
 
         private final Function<RoyalMailAddressLookup, String> extractor;
 
@@ -88,48 +93,48 @@ final class LegacyAddressLayout {
                                     Part.SUB_BUILDING_NAME,
                                     Part.BUILDING_NAME,
                                     Part.BUILDING_NUMBER),
-                            List.of(Part.SUB_BUILDING_NAME, Part.BUILDING_NAME),
+                            List.of(Part.ORGANIZATION_NAME, Part.DEPARTMENT_NAME, Part.SUB_BUILDING_NAME_AND_BUILDING_NAME),
                             NUMBER_AND_STREET),
                     new Rule(
                             "sub-building and building name (e.g. LU4 9PL)",
                             EnumSet.of(Part.SUB_BUILDING_NAME, Part.BUILDING_NAME),
-                            List.of(Part.SUB_BUILDING_NAME, Part.BUILDING_NAME),
+                            List.of(Part.ORGANIZATION_NAME, Part.DEPARTMENT_NAME, Part.SUB_BUILDING_NAME_AND_BUILDING_NAME),
                             STREET_ONLY),
                     new Rule(
                             "building name and number (e.g. CH1 1DF Unit R2)",
                             EnumSet.of(Part.BUILDING_NAME, Part.BUILDING_NUMBER),
-                            List.of(Part.BUILDING_NAME),
+                            List.of(Part.ORGANIZATION_NAME, Part.DEPARTMENT_NAME, Part.BUILDING_NAME),
                             NUMBER_AND_STREET),
                     new Rule(
                             "sub-building and number (e.g. CH1 1DF Unit R1, IM1 1BD flats)",
                             EnumSet.of(Part.SUB_BUILDING_NAME, Part.BUILDING_NUMBER),
-                            List.of(Part.SUB_BUILDING_NAME),
+                            List.of(Part.ORGANIZATION_NAME, Part.DEPARTMENT_NAME, Part.SUB_BUILDING_NAME),
                             NUMBER_AND_STREET),
                     new Rule(
                             "building name only",
                             EnumSet.of(Part.BUILDING_NAME),
-                            List.of(Part.BUILDING_NAME),
+                            List.of(Part.ORGANIZATION_NAME, Part.DEPARTMENT_NAME, Part.BUILDING_NAME),
                             STREET_ONLY),
                     new Rule(
                             "sub-building only",
                             EnumSet.of(Part.SUB_BUILDING_NAME),
-                            List.of(Part.SUB_BUILDING_NAME),
+                            List.of(Part.ORGANIZATION_NAME, Part.DEPARTMENT_NAME, Part.SUB_BUILDING_NAME),
                             STREET_ONLY),
                     new Rule(
                             "building number only",
                             EnumSet.of(Part.BUILDING_NUMBER),
-                            List.of(Part.BUILDING_NUMBER),
+                            List.of(Part.ORGANIZATION_NAME, Part.DEPARTMENT_NAME, Part.BUILDING_NUMBER),
                             STREET_ONLY),
-                    new Rule("street only", EnumSet.noneOf(Part.class), List.of(), STREET_ONLY));
+                    new Rule("street only", EnumSet.noneOf(Part.class), List.of(Part.ORGANIZATION_NAME, Part.DEPARTMENT_NAME), STREET_ONLY));
 
     private LegacyAddressLayout() {}
 
     static String premise(RoyalMailAddressLookup address) {
-        return render(address, select(address).premise());
+        return render(address, select(address).premise(), ", ");
     }
 
     static String addressLine1(RoyalMailAddressLookup address) {
-        return render(address, select(address).addressLine1());
+        return render(address, select(address).addressLine1(), " ");
     }
 
     /**
@@ -142,8 +147,8 @@ final class LegacyAddressLayout {
      * @return the thoroughfare, the dependent locality, or an empty string
      */
     static String streetOrLocality(RoyalMailAddressLookup address) {
-        String thoroughfare = join(address.getThoroughfare());
-        return thoroughfare.isEmpty() ? join(address.getDependentLocality()) : thoroughfare;
+        String thoroughfare = join(" ", address.getThoroughfare());
+        return thoroughfare.isEmpty() ? join(" ", address.getDependentLocality()) : thoroughfare;
     }
 
     /**
@@ -157,9 +162,9 @@ final class LegacyAddressLayout {
      * @return the dependent locality, or an empty string
      */
     static String addressLine2(RoyalMailAddressLookup address) {
-        return join(address.getThoroughfare()).isEmpty()
+        return join(" ", address.getThoroughfare()).isEmpty()
                 ? ""
-                : join(address.getDependentLocality());
+                : join(" ", address.getDependentLocality());
     }
 
     /**
@@ -176,12 +181,12 @@ final class LegacyAddressLayout {
                 .orElseThrow();
     }
 
-    static String join(String... parts) {
+    static String join(String delimiter, String... parts) {
         return Stream.of(parts)
                 .filter(Objects::nonNull)
                 .map(String::trim)
                 .filter(part -> !part.isBlank())
-                .collect(Collectors.joining(" "));
+                .collect(Collectors.joining(delimiter));
     }
 
     /** Returns which of the {@link #DECIDING_PARTS} have a non-blank value on the address. */
@@ -196,7 +201,7 @@ final class LegacyAddressLayout {
         return value != null && !value.isBlank();
     }
 
-    private static String render(RoyalMailAddressLookup address, List<Part> parts) {
-        return join(parts.stream().map(part -> part.extract(address)).toArray(String[]::new));
+    private static String render(RoyalMailAddressLookup address, List<Part> parts, String delimiter) {
+        return join(delimiter, parts.stream().map(part -> part.extract(address)).toArray(String[]::new));
     }
 }

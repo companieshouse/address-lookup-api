@@ -1,13 +1,14 @@
 package uk.gov.companieshouse.addresslookup.repository;
 
 import java.util.List;
-import org.springframework.data.repository.Repository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
 
 public interface RoyalMailAddressLookupRepository
-        extends Repository<RoyalMailAddressLookup, String> {
+        extends
+            Repository<RoyalMailAddressLookup, String> {
 
     /**
      * Finds ordered address lookup rows for the supplied normalized postcode.

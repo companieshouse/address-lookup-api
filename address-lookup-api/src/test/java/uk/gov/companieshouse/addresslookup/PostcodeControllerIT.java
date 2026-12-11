@@ -9,13 +9,13 @@ import static uk.gov.companieshouse.logging.util.LogContextProperties.REQUEST_ID
 
 import java.util.Optional;
 import java.util.stream.Stream;
-import org.springframework.beans.factory.annotation.Autowired;
-import uk.gov.companieshouse.addresslookup.repository.RoyalMailAddressLookupRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import uk.gov.companieshouse.addresslookup.repository.RoyalMailAddressLookupRepository;
 
 /**
  * Integration tests for the /postcode endpoint. Tests the single address lookup without premise,

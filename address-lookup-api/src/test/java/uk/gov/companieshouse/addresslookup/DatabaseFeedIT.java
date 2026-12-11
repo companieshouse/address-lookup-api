@@ -511,7 +511,7 @@ class DatabaseFeedIT {
 
     private static void copyToLanding(Path file, String name) {
         POSTGRES.copyFileToContainer(
-                MountableFile.forHostPath(file), LANDING_DIRECTORY + "downloads/" + name);
+                MountableFile.forHostPath(file, 0644), LANDING_DIRECTORY + "downloads/" + name);
     }
 
     private static void writeAndCopyManifest(
@@ -546,7 +546,7 @@ class DatabaseFeedIT {
                         + ngdV3Manifest("add_isl_prebuildaddress", "4258")
                         + "}");
         POSTGRES.copyFileToContainer(
-                MountableFile.forHostPath(landing.resolve("manifest.json")),
+                MountableFile.forHostPath(landing.resolve("manifest.json"), 0644),
                 LANDING_DIRECTORY + "manifest/data_package_manifest.json");
     }
 

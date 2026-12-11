@@ -51,7 +51,7 @@ class RoyalMailAddressLookupRepositoryTest {
     @Test
     void repositoryDeclaresOnlyTheTwoLookupOperations() {
         List<String> declaredMethods = java.util.Arrays.stream(
-                        RoyalMailAddressLookupRepository.class.getDeclaredMethods())
+                RoyalMailAddressLookupRepository.class.getDeclaredMethods())
                 .map(Method::getName)
                 .sorted()
                 .toList();

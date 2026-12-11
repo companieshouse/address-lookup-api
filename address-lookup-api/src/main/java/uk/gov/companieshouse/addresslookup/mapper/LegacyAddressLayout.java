@@ -38,7 +38,7 @@ final class LegacyAddressLayout {
         BUILDING_NAME(RoyalMailAddressLookup::getBuildingName),
         BUILDING_NUMBER(
                 a -> a.getBuildingNumber() == null ? null : a.getBuildingNumber().toString()),
-        STREET(LegacyAddressLayout::streetOrLocality),
+        STREET(LegacyAddressLayout::streetOrLocalityOrThoroughfare),
         SUB_BUILDING_NAME_AND_BUILDING_NAME(
                 a -> join(" ", new String[]{a.getSubBuildingName(), a.getBuildingName()})
         );
@@ -149,6 +149,14 @@ final class LegacyAddressLayout {
     static String streetOrLocality(RoyalMailAddressLookup address) {
         String thoroughfare = join(" ", address.getThoroughfare());
         return thoroughfare.isEmpty() ? join(" ", address.getDependentLocality()) : thoroughfare;
+    }
+
+    static String streetOrLocalityOrThoroughfare(RoyalMailAddressLookup address) {
+        String thoroughfare = null;
+        if(address.getThoroughfare() != null){
+            thoroughfare = join(", ", address.getDependentThoroughfare(), address.getThoroughfare());
+        }
+        return thoroughfare == null || thoroughfare.isEmpty() ? join(" ", address.getDependentLocality()) : thoroughfare;
     }
 
     /**

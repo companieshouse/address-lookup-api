@@ -3,7 +3,9 @@ package uk.gov.companieshouse.addresslookup.mapper;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -131,8 +133,67 @@ class LegacyAddressMapperTest {
                 () -> assertNull(mapper.toLegacyAddressWithoutPremise(null, null)));
     }
 
+
     @Test
-    void legacyAddressMappingIgnoresDependentThoroughfareAndDoubleDependentLocality() {
+    void addressLine1IncludesDependentThoroughfareWithThoroughfare() {
+        when(address.getThoroughfare()).thenReturn("HIGH STREET");
+        when(address.getDependentThoroughfare()).thenReturn("UPPER");
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+
+        assertEquals("UPPER, HIGH STREET", legacy.addressLine1());
+
+    }
+
+    @Test
+    void addressLine1IncludesDependentThoroughfareWithThoroughfareAndDependentLocality() {
+        when(address.getThoroughfare()).thenReturn("HIGH STREET");
+        when(address.getDependentThoroughfare()).thenReturn("UPPER");
+        when(address.getDependentLocality()).thenReturn("RIVERSIDE");
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+
+        assertEquals("UPPER, HIGH STREET", legacy.addressLine1());
+
+    }
+
+    @Test
+    void addressLine1WithOnlyDependentThoroughfareResultsBlank() {
+        lenient().when(address.getDependentThoroughfare()).thenReturn("UPPER");
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+
+        assertEquals("", legacy.addressLine1());
+
+    }
+
+    @Test
+    void addressLine1IncludesDependentThoroughfareWithoutThoroughfare() {
+        when(address.getThoroughfare()).thenReturn(null);
+        lenient().when(address.getDependentThoroughfare()).thenReturn("UPPER");
+        when(address.getDependentLocality()).thenReturn("RIVERSIDE");
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+
+        assertEquals("RIVERSIDE", legacy.addressLine1());
+        assertEquals("", legacy.addressLine2());
+
+    }
+
+    @Test
+    void addressLine1IncludesDependentThoroughfareWithThoroughfareDependentLocalityAnd() {
+        when(address.getThoroughfare()).thenReturn("HIGH STREET");
+        when(address.getDependentThoroughfare()).thenReturn("UPPER");
+        when(address.getDependentLocality()).thenReturn("RIVERSIDE");
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+
+        assertEquals("UPPER, HIGH STREET", legacy.addressLine1());
+
+    }
+
+    @Test
+    void legacyAddressMappingIncludesDependentThoroughfareAndIgnoresDoubleDependentLocality() {
         when(address.getThoroughfare()).thenReturn("HIGH STREET");
         when(address.getDependentLocality()).thenReturn("RIVERSIDE");
 
@@ -144,7 +205,7 @@ class LegacyAddressMapperTest {
                 () -> assertEquals("RIVERSIDE", legacy.addressLine2()),
                 () -> assertEquals("HIGH STREET", withoutPremise.addressLine1()),
                 () -> assertEquals("RIVERSIDE", withoutPremise.addressLine2()));
-        verify(address, never()).getDependentThoroughfare();
+        verify(address, times(1)).getDependentThoroughfare();
         verify(address, never()).getDoubleDependentLocality();
     }
 

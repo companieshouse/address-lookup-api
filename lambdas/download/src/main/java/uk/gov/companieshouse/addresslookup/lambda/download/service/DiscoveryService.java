@@ -36,7 +36,6 @@ import uk.gov.companieshouse.addresslookup.lambda.download.NeedsAttentionExcepti
 import uk.gov.companieshouse.addresslookup.lambda.download.model.OrderSummary;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.VersionCursor;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
-import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.Commands;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
@@ -45,7 +44,6 @@ import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
 import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.DatasetDefault;
-import uk.gov.companieshouse.release.model.DetailType;
 import uk.gov.companieshouse.release.model.Download;
 import uk.gov.companieshouse.release.model.PackageVersionData;
 import uk.gov.companieshouse.release.model.ReleaseManifest;
@@ -62,7 +60,6 @@ public final class DiscoveryService {
 
     private final S3Client s3Client;
     private final OsClient osClient;
-    private final Commands commands;
     private final AcquisitionProperties properties;
     private final ObjectMapper objectMapper;
 
@@ -90,12 +87,10 @@ public final class DiscoveryService {
     public DiscoveryService(
             S3Client s3Client,
             OsClient osClient,
-            Commands commands,
             AcquisitionProperties properties,
             ObjectMapper objectMapper) {
         this.s3Client = s3Client;
         this.osClient = osClient;
-        this.commands = commands;
         this.properties = properties;
         datasets = properties.datasets();
         if (datasets.isEmpty()) {
@@ -223,11 +218,7 @@ public final class DiscoveryService {
                 "Generated release manifest",
                 Map.of(RELEASE_ID_FIELD, releaseManifest.id().toString()));
 
-        final String planKey = saveManifestReturnPlanKey(releaseManifest, packageVersion);
-
-        for (DatasetDefault dataset : datasets) {
-            publishDownloadCommands(planKey, dataset.name());
-        }
+        saveManifest(releaseManifest, packageVersion);
 
         cursor =
                 new VersionCursor(
@@ -525,12 +516,11 @@ public final class DiscoveryService {
         return UUID.nameUUIDFromBytes(json.getBytes(StandardCharsets.UTF_8));
     }
 
-    private String saveManifestReturnPlanKey(
+    private void saveManifest(
             ReleaseManifest releaseManifest, KeyLayout.PackageVersion packageVersion)
             throws PermanentFailureException, TransientFailureException {
         String pathKey = KeyLayout.dataPackageManifestKey(packageVersion);
         saveToS3Bucket(releaseManifest, properties.landingBucket(), pathKey);
-        return pathKey;
     }
 
     private void saveOrderSummaries(
@@ -546,17 +536,6 @@ public final class DiscoveryService {
         }
     }
 
-    private void publishDownloadCommands(String planKey, String dataset)
-            throws TransientFailureException {
-        try {
-            commands.send(DetailType.DOWNLOAD.name(), planKey, dataset);
-            LOG.info("Published download command", Map.of("dataset", dataset, "plan_key", planKey));
-        } catch (Exception exception) {
-            throw TransientFailureException.builder().description(
-                    "An exception occurred whilst attempting to send a DOWNLOAD command to the"
-                        + " EventBridge").cause(exception).build();
-        }
-    }
 
     private <T> T retrieveOSData(String url, Class<T> clazz, String listedFileName)
             throws PermanentFailureException, TransientFailureException {

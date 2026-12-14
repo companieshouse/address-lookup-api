@@ -139,7 +139,7 @@ public final class DownloadService {
                         DOWNLOAD_COMMAND_DATASET,
                         Objects.toString(dataset)));
 
-        // Read only the dataset requested by the EventBridge command.
+        // Read only this dataset from the manifest.
         JsonNode datasetJsonObj = manifest.path(dataset);
         check(datasetJsonObj.isObject(), "Missing dataset in acquisition plan");
 

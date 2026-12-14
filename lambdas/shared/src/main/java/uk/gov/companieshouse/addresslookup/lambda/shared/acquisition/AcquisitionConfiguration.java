@@ -1,7 +1,5 @@
 package uk.gov.companieshouse.addresslookup.lambda.shared.acquisition;
 
-import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
-
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -9,7 +7,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.PropertySource;
-import software.amazon.awssdk.services.eventbridge.EventBridgeClient;
 import software.amazon.awssdk.services.ssm.SsmClient;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
 import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AwsClientsConfiguration;
@@ -40,8 +37,7 @@ public class AcquisitionConfiguration {
     }
 
     @Bean
-    Commands commands(EventBridgeClient events, AcquisitionProperties properties) {
-        return new Commands(
-                events, AcquisitionProperties.required(properties.eventBus(), "EVENT_BUS"), JSON);
+    Commands commands() {
+        return new Commands();
     }
 }

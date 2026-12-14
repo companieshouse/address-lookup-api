@@ -45,7 +45,7 @@ paths:
                   value:
                     postcode: WF2 7QD
                     addressLine1: WOODMOOR ROAD
-                    addressLine2: Hibaldstow
+                    addressLine2: null
                     postTown: WAKEFIELD
                     country: GB-ENG
                 border:

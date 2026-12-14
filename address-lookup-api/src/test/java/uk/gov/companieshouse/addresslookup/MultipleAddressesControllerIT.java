@@ -100,7 +100,6 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
      */
     @Test
     void shouldDistinguishAdressesBasedOnOrganizationAndDepartment() throws Exception {
-
         this.mockMvc
                 .perform(
                         get("/multiple-addresses/{postcode}", "JE23QF")
@@ -122,7 +121,6 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
      */
     @Test
     void shouldReturnResultWithOrganizationAndDepartment() throws Exception {
-
         this.mockMvc
                 .perform(
                         get("/multiple-addresses/{postcode}", "CB39DA")
@@ -143,7 +141,6 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
      */
     @Test
     void shouldDistinguishAddressesBasedOnDependantThoroughfare() throws Exception {
-
         this.mockMvc
                 .perform(
                         get("/multiple-addresses/{postcode}", "DN209ED")

@@ -378,7 +378,7 @@ public final class DownloadService {
 
         KeyLayout.Feed feed = switch(mode) {
             case SupplyType.COU -> KeyLayout.Feed.DAILY_COU;
-            default -> KeyLayout.Feed.INITIAL_FULL;
+            default -> KeyLayout.Feed.MONTHLY_FULL;
         };
 
         return new KeyLayout.PackageVersion(feed, packageId, versionId);

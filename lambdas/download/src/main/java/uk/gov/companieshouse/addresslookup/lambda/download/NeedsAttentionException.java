@@ -13,6 +13,7 @@ public final class NeedsAttentionException extends RuntimeException {
     public static final String CHECKSUM_MISMATCH = "CHECKSUM_MISMATCH";
     public static final String SIZE_MISMATCH = "SIZE_MISMATCH";
     public static final String DATASET_MISSING = "DATASET_MISSING";
+    public static final String FEED_MISMATCH = "FEED_MISMATCH";
 
     private final String reasonCode;
     private final String fileName;

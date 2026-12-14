@@ -100,7 +100,9 @@ final class FullVersionExtractionTest {
                         1024 * 1024,
                         20,
                         Duration.ofSeconds(20),
-                        Duration.ofSeconds(60)),
+                        Duration.ofSeconds(60),
+                        null,
+                        null),
                 new ExtractionProperties(
                         new ExtractionProperties.Feed("24833", "control/", "landing/", policies), null));
     }

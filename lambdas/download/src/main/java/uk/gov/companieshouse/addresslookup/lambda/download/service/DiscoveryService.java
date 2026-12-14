@@ -4,7 +4,6 @@ import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeS
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.detail;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.required;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.sanitizeUrl;
-import static uk.gov.companieshouse.release.model.SupplyType.COU;
 import static uk.gov.companieshouse.release.model.SupplyType.FULL;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -80,6 +79,13 @@ public final class DiscoveryService {
 
     private static final Set<String> SUPPLY_TYPE_SET = Set.of(FULL.name(), SupplyType.COU.name());
 
+    private static final String MONTHLY_FEED = "MONTHLY";
+    private static final Set<String> FEED_SET = Set.of(MONTHLY_FEED, "COU");
+
+    // FEED and OS_PACKAGE_ID are set by Terraform for each function. The payload never sets them.
+    private final String configuredFeed;
+    private final String osPackageId;
+
     @Autowired
     public DiscoveryService(
             S3Client s3Client,
@@ -96,6 +102,11 @@ public final class DiscoveryService {
             throw new IllegalArgumentException("No datasets defined");
         }
         this.objectMapper = objectMapper;
+        // Fail at start-up, before any request is handled.
+        this.configuredFeed = AcquisitionProperties.required(properties.feed(), "FEED");
+        check(FEED_SET.contains(configuredFeed), "Invalid FEED: expected MONTHLY or COU");
+        this.osPackageId = AcquisitionProperties.required(properties.osPackageId(), "OS_PACKAGE_ID");
+        check(osPackageId.matches("\\d+"), "Invalid OS_PACKAGE_ID: expected digits only");
     }
 
     public int datasetCount() {
@@ -121,19 +132,6 @@ public final class DiscoveryService {
     private ReleaseManifest discover(JsonNode input) throws PermanentFailureException,
             TransientFailureException {
         SupplyType mode = deriveMode(input);
-        String packageId = null;
-        if (mode == COU) {
-            // Temporary until FEED and OS_PACKAGE_ID replace OS_PACKAGES.
-            List<String> packageIds = properties.packagesForFeed(KeyLayout.Feed.DAILY_COU);
-            check(packageIds.size() == 1, "Exactly one daily_cou package must be configured in OS_PACKAGES");
-            packageId = packageIds.getFirst();
-        }
-        return discover(input, packageId);
-    }
-
-    private ReleaseManifest discover(JsonNode input, String configuredPackageId) throws PermanentFailureException,
-            TransientFailureException {
-        SupplyType mode = deriveMode(input);
 
         LOG.debug("Starting discovery", Map.of("mode", mode.name()));
 
@@ -147,10 +145,19 @@ public final class DiscoveryService {
             check(versionsNode != null, "versions node missing from request for FULL mode");
             String versionId = required(versionsNode, VERSION_ID_FIELD);
             packageId = required(versionsNode, DATA_PACKAGE_FIELD);
-            feed = properties.feedForPackage(packageId);
-            check(
-                    feed == KeyLayout.Feed.INITIAL_FULL || feed == KeyLayout.Feed.MONTHLY_FULL,
-                    "FULL package must be configured as initial_full or monthly_full");
+            // A FULL is valid only on the monthly function for its own package. Nothing is read
+            // or written before this check.
+            if (!MONTHLY_FEED.equals(configuredFeed) || !osPackageId.equals(packageId)) {
+                throw new NeedsAttentionException(
+                        NeedsAttentionException.FEED_MISMATCH,
+                        null,
+                        String.format(
+                                "FULL for package [%s] is not valid on the function with FEED [%s] and"
+                                        + " OS_PACKAGE_ID [%s]",
+                                packageId, configuredFeed, osPackageId),
+                        null);
+            }
+            feed = KeyLayout.Feed.MONTHLY_FULL;
 
             urlPackageVersionData =
                     properties
@@ -158,7 +165,7 @@ public final class DiscoveryService {
                             .replace("{version}", versionId)
                             .replace("{dataPackage}", packageId);
         } else {
-            packageId = configuredPackageId;
+            packageId = osPackageId;
             cursor = getCurrentCursor(packageId);
             check(
                     packageId.equals(cursor.dataPackageId()), () ->

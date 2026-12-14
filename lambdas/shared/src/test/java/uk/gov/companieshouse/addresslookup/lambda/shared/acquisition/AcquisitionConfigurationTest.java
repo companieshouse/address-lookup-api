@@ -89,6 +89,8 @@ final class AcquisitionConfigurationTest {
                 1024L,
                 20,
                 Duration.ofSeconds(20),
-                Duration.ofSeconds(840));
+                Duration.ofSeconds(840),
+                null,
+                null);
     }
 }

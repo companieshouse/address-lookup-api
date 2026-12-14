@@ -12,7 +12,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -58,7 +57,6 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFail
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsHttpStatusException;
-import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
 import uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils;
 import uk.gov.companieshouse.release.model.DatasetDefault;
 import uk.gov.companieshouse.release.model.OrderSummary;
@@ -118,6 +116,9 @@ class DiscoveryServiceTest {
 
     private static final String TEST_RELEASE_ID = "12345678-1234-1234-1234-123456789abc";
 
+    private static final String MONTHLY_FEED = "MONTHLY";
+    private static final String OS_PACKAGE_ID = "20780";
+
     private static final String OS_URL_TEMPLATE =
             "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}";
     private static final String FULL_VERSION_URL =
@@ -144,16 +145,8 @@ class DiscoveryServiceTest {
                         List.of(
                                 new DatasetDefault("add_gb_royalmailaddress", "2.0"),
                                 new DatasetDefault("add_isl_royalmailaddress", "2.0")));
-        lenient()
-                .when(properties.feedForPackage("20780"))
-                .thenReturn(
-                        uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.INITIAL_FULL);
-        lenient()
-                .when(
-                        properties.packagesForFeed(
-                                uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout
-                                        .Feed.DAILY_COU))
-                .thenReturn(List.of("20780"));
+        when(properties.feed()).thenReturn(MONTHLY_FEED);
+        when(properties.osPackageId()).thenReturn(OS_PACKAGE_ID);
 
         discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, JSON);
     }
@@ -182,10 +175,6 @@ class DiscoveryServiceTest {
 
     @Test
     void shouldThrowPermanentFailureForInvalidVersionCursor() throws Exception {
-        when(properties.packagesForFeed(
-                uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed
-                        .DAILY_COU))
-                .thenReturn(List.of("20780"));
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
         when(s3Client.getObject(any(GetObjectRequest.class)))
                 .thenAnswer(
@@ -206,10 +195,9 @@ class DiscoveryServiceTest {
 
     @Test
     void rejectsCursorForDifferentConfiguredPackage() throws Exception {
-        when(properties.packagesForFeed(
-                        uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed
-                                .DAILY_COU))
-                .thenReturn(List.of("20781"));
+        when(properties.feed()).thenReturn("COU");
+        when(properties.osPackageId()).thenReturn("20781");
+        discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, JSON);
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
         when(s3Client.getObject(any(GetObjectRequest.class)))
                 .thenReturn(TestUtils.createResponseInputStream(TEST_CURSOR_JSON));
@@ -328,11 +316,11 @@ class DiscoveryServiceTest {
         PutObjectRequest saveManifestRequest =
                 PutObjectRequest.builder()
                         .bucket(LANDING_BUCKET)
-                        .key("landing/initial_full/20780/130989/manifest/data_package_manifest.json")
+                        .key("landing/monthly_full/20780/130989/manifest/data_package_manifest.json")
                         .contentType("application/json")
                         .build();
 
-        String expectedPlanKey = "landing/initial_full/20780/130989/manifest/data_package_manifest.json";
+        String expectedPlanKey = "landing/monthly_full/20780/130989/manifest/data_package_manifest.json";
 
         S3PutRequestBodyMatcher<VersionCursor> cursorUpdateMatcher =
                 new S3PutRequestBodyMatcher<>(TEST_FULL_UPDATE_CURSOR_JSON, VersionCursor.class);
@@ -393,8 +381,8 @@ class DiscoveryServiceTest {
 
         verify(s3Client).putObject(eq(updateCursorRequest), argThat(cursorUpdateMatcher));
         verify(s3Client).putObject(eq(saveManifestRequest), argThat(manifestMatcher));
-        verifyOrderSummarySaved("landing/initial_full/20780/130989", "add_gb_royalmailaddress");
-        verifyOrderSummarySaved("landing/initial_full/20780/130989", "add_isl_royalmailaddress");
+        verifyOrderSummarySaved("landing/monthly_full/20780/130989", "add_gb_royalmailaddress");
+        verifyOrderSummarySaved("landing/monthly_full/20780/130989", "add_isl_royalmailaddress");
 
         verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_gb_royalmailaddress");
         verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_isl_royalmailaddress");
@@ -825,28 +813,66 @@ class DiscoveryServiceTest {
         assertEquals("No datasets defined", exception.getMessage());
     }
 
-    @Test
-    void shouldThrowExceptionPackagesForFeed() throws Exception {
-        when(properties.packagesForFeed(KeyLayout.Feed.DAILY_COU)).thenReturn(List.of());
-        discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, JSON);
+    @ParameterizedTest
+    @CsvSource(
+            value = {"NULL, Missing FEED", "'', Missing FEED", "DAILY, 'Invalid FEED: expected MONTHLY or COU'"},
+            nullValues = "NULL")
+    void missingOrInvalidFeedFailsAtStartUp(String feed, String expectedMessage) {
+        when(properties.feed()).thenReturn(feed);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> discoveryService.discover(COU_REQUEST_JSON));
+        IllegalArgumentException exception =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> new DiscoveryService(s3Client, osClient, commands, properties, JSON));
 
-        assertEquals("Exactly one daily_cou package must be configured in OS_PACKAGES",
-                exception.getMessage());
+        assertEquals(expectedMessage, exception.getMessage());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            value = {
+                "NULL, Missing OS_PACKAGE_ID",
+                "'', Missing OS_PACKAGE_ID",
+                "../26094, 'Invalid OS_PACKAGE_ID: expected digits only'"
+            },
+            nullValues = "NULL")
+    void missingOrInvalidOsPackageIdFailsAtStartUp(String osPackageId, String expectedMessage) {
+        when(properties.osPackageId()).thenReturn(osPackageId);
+
+        IllegalArgumentException exception =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> new DiscoveryService(s3Client, osClient, commands, properties, JSON));
+
+        assertEquals(expectedMessage, exception.getMessage());
     }
 
     @Test
-    void shouldThrowExceptionIncorrectFeedForPackage() {
-        when(properties.feedForPackage(anyString())).thenReturn(KeyLayout.Feed.DAILY_COU);
+    void fullNamingAnotherPackageNeedsAttentionWithFeedMismatchAndWritesNothing() {
+        when(properties.osPackageId()).thenReturn("26094");
         discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, JSON);
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> discoveryService.discover(FULL_REQUEST_JSON));
+        NeedsAttentionException failure =
+                assertThrows(
+                        NeedsAttentionException.class,
+                        () -> discoveryService.discover(FULL_REQUEST_JSON));
 
-        assertEquals("FULL package must be configured as initial_full or monthly_full",
-                exception.getMessage());
+        assertEquals(NeedsAttentionException.FEED_MISMATCH, failure.reasonCode());
+        verifyNoInteractions(s3Client, osClient, commands);
+    }
+
+    @Test
+    void fullOnAFunctionWhoseFeedIsNotMonthlyNeedsAttentionWithFeedMismatchAndWritesNothing() {
+        when(properties.feed()).thenReturn("COU");
+        discoveryService = new DiscoveryService(s3Client, osClient, commands, properties, JSON);
+
+        NeedsAttentionException failure =
+                assertThrows(
+                        NeedsAttentionException.class,
+                        () -> discoveryService.discover(FULL_REQUEST_JSON));
+
+        assertEquals(NeedsAttentionException.FEED_MISMATCH, failure.reasonCode());
+        verifyNoInteractions(s3Client, osClient, commands);
     }
 
     @Test

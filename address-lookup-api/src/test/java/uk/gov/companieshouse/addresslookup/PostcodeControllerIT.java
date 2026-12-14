@@ -1,5 +1,7 @@
 package uk.gov.companieshouse.addresslookup;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -15,6 +17,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
 import uk.gov.companieshouse.addresslookup.repository.RoyalMailAddressLookupRepository;
 
 /**
@@ -28,13 +31,13 @@ class PostcodeControllerIT extends AddressTestBaseIT {
     @Test
     void singleAddressLookupMatchesFirstRowOfFullOrderedLookup() {
         var allRows = repository.findByNormalizedPostcode("WF27QD", false);
-        Optional<uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup> firstRow =
+        Optional<RoyalMailAddressLookup> firstRow =
                 repository.findFirstByNormalizedPostcode("WF27QD", false);
 
-        org.junit.jupiter.api.Assertions.assertTrue(allRows.size() > 1,
+        assertTrue(allRows.size() > 1,
                 "fixture postcode must contain multiple rows");
-        org.junit.jupiter.api.Assertions.assertTrue(firstRow.isPresent());
-        org.junit.jupiter.api.Assertions.assertEquals(allRows.get(0).getId(), firstRow.orElseThrow().getId());
+        assertTrue(firstRow.isPresent());
+        assertEquals(allRows.get(0).getId(), firstRow.orElseThrow().getId());
     }
 
     // ========================

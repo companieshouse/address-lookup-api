@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
@@ -72,7 +73,7 @@ class LegacyOpenApiContractTest {
         ReflectionTestUtils.setField(address, "buildingNumber", 10);
         ReflectionTestUtils.setField(address, "thoroughfare", "ST. MARYS STREET");
         ReflectionTestUtils.setField(address, "postTown", "SHREWSBURY");
-        when(repository.findFirstByNormalizedPostcode("SY11EB", true)).thenReturn(java.util.Optional.of(address));
+        when(repository.findFirstByNormalizedPostcode("SY11EB", true)).thenReturn(Optional.of(address));
         when(repository.findByNormalizedPostcode("SY11EB", true)).thenReturn(List.of(address));
 
         MvcResult single = mockMvc.perform(get(SINGLE_PATH, "SY11EB")).andReturn();
@@ -124,7 +125,7 @@ class LegacyOpenApiContractTest {
         ReflectionTestUtils.setField(address, "postcode", "SY1 1EB");
         ReflectionTestUtils.setField(address, "thoroughfare", "ST. MARYS STREET");
         ReflectionTestUtils.setField(address, "postTown", "SHREWSBURY");
-        when(repository.findFirstByNormalizedPostcode("SY11EB", true)).thenReturn(java.util.Optional.of(address));
+        when(repository.findFirstByNormalizedPostcode("SY11EB", true)).thenReturn(Optional.of(address));
 
         MvcResult actual = mockMvc.perform(get(SINGLE_PATH, "SY11EB")).andReturn();
         assertResponseMatchesContract(SINGLE_PATH, 200, actual);

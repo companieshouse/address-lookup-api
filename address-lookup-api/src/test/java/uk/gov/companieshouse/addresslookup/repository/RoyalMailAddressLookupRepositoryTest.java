@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -48,7 +49,7 @@ class RoyalMailAddressLookupRepositoryTest {
 
     @Test
     void repositoryDeclaresOnlyTheTwoLookupOperations() {
-        List<String> declaredMethods = java.util.Arrays.stream(
+        List<String> declaredMethods = Arrays.stream(
                 RoyalMailAddressLookupRepository.class.getDeclaredMethods())
                 .map(Method::getName)
                 .sorted()

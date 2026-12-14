@@ -24,6 +24,7 @@ class RoyalMailAddressLookupRepositoryTest {
     void queriesQualifiedAddressLookupView() throws NoSuchMethodException {
         Query query = queryFor("findByNormalizedPostcode", String.class, boolean.class);
 
+        assertEquals(RoyalMailAddressLookupSql.LOOKUP_SQL, query.value());
         assertTrue(query.value().contains("FROM address_lookup.address_lookup"));
         assertTrue(query.value().contains(":excludeNotYetBuilt = false"));
         assertTrue(query.value().contains("description <> 'Not Yet Built'"));
@@ -41,10 +42,7 @@ class RoyalMailAddressLookupRepositoryTest {
 
         assertEquals(Optional.class, method.getReturnType());
         assertTrue(query.nativeQuery());
-        assertTrue(query.value().contains("FROM address_lookup.address_lookup"));
-        assertTrue(query.value().contains(":excludeNotYetBuilt = false"));
-        assertTrue(query.value().contains("description <> 'Not Yet Built'"));
-        assertTrue(query.value().contains("ORDER BY buildingnumber, buildingname, organisationname, udprn, address_source"));
+        assertEquals(queryFor("findByNormalizedPostcode", String.class, boolean.class).value() + "LIMIT 1", query.value());
         assertTrue(query.value().matches("(?is).*\\bLIMIT\\s+1\\s*$"));
     }
 

@@ -4,6 +4,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
@@ -62,30 +63,27 @@ public class AddressLookupService {
      */
     private List<RoyalMailAddressLookup> findByPostcode(String postcode) {
         String normalizedPostcode = normalizePostcode(postcode);
-        try {
-            return royalMailAddressLookupRepository.findByNormalizedPostcode(
-                    normalizedPostcode, excludeNotYetBuilt);
-        } catch (DataAccessException exception) {
-            if (!hasSerializationFailure(exception)) {
-                throw exception;
-            }
-            return royalMailAddressLookupRepository.findByNormalizedPostcode(
-                    normalizedPostcode, excludeNotYetBuilt);
-        }
+        return retryOnceOnSerializationFailure(
+                () -> royalMailAddressLookupRepository.findByNormalizedPostcode(
+                        normalizedPostcode, excludeNotYetBuilt));
     }
 
     /** Looks up one stable first result and retries once on a serialization failure. */
     private Optional<RoyalMailAddressLookup> findFirstByPostcode(String postcode) {
         String normalizedPostcode = normalizePostcode(postcode);
+        return retryOnceOnSerializationFailure(
+                () -> royalMailAddressLookupRepository.findFirstByNormalizedPostcode(
+                        normalizedPostcode, excludeNotYetBuilt));
+    }
+
+    private <T> T retryOnceOnSerializationFailure(Supplier<T> lookup) {
         try {
-            return royalMailAddressLookupRepository.findFirstByNormalizedPostcode(
-                    normalizedPostcode, excludeNotYetBuilt);
+            return lookup.get();
         } catch (DataAccessException exception) {
             if (!hasSerializationFailure(exception)) {
                 throw exception;
             }
-            return royalMailAddressLookupRepository.findFirstByNormalizedPostcode(
-                    normalizedPostcode, excludeNotYetBuilt);
+            return lookup.get();
         }
     }
 

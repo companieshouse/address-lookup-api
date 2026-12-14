@@ -40,8 +40,7 @@ final class LegacyAddressLayout {
                 a -> a.getBuildingNumber() == null ? null : a.getBuildingNumber().toString()),
         STREET(LegacyAddressLayout::streetOrLocalityOrThoroughfare),
         SUB_BUILDING_NAME_AND_BUILDING_NAME(
-                a -> join(" ", a.getSubBuildingName(), a.getBuildingName())
-        );
+                a -> join(" ", a.getSubBuildingName(), a.getBuildingName()));
 
         private final Function<RoyalMailAddressLookup, String> extractor;
 
@@ -125,7 +124,8 @@ final class LegacyAddressLayout {
                             EnumSet.of(Part.BUILDING_NUMBER),
                             List.of(Part.ORGANIZATION_NAME, Part.DEPARTMENT_NAME, Part.BUILDING_NUMBER),
                             STREET_ONLY),
-                    new Rule("street only", EnumSet.noneOf(Part.class), List.of(Part.ORGANIZATION_NAME, Part.DEPARTMENT_NAME), STREET_ONLY));
+                    new Rule("street only", EnumSet.noneOf(Part.class), List.of(Part.ORGANIZATION_NAME, Part.DEPARTMENT_NAME),
+                            STREET_ONLY));
 
     private LegacyAddressLayout() {}
 
@@ -153,7 +153,7 @@ final class LegacyAddressLayout {
 
     static String streetOrLocalityOrThoroughfare(RoyalMailAddressLookup address) {
         String thoroughfare = null;
-        if(address.getThoroughfare() != null){
+        if (address.getThoroughfare() != null) {
             thoroughfare = join(", ", address.getDependentThoroughfare(), address.getThoroughfare());
         }
         return thoroughfare == null || thoroughfare.isEmpty() ? join(" ", address.getDependentLocality()) : thoroughfare;

@@ -45,14 +45,15 @@ class LegacyAddressMapperTest {
                         "SOVEREIGN HOUSE",
                         16,
                         "FLAT 1 SOVEREIGN HOUSE",
-                "16 HIGH STREET"),
+                        "16 HIGH STREET"),
                 Arguments.of("COMPANIES HOUSE", null, null, null, null, "COMPANIES HOUSE", "HIGH STREET"),
                 Arguments.of("COMPANIES HOUSE", null, null, null, 14, "COMPANIES HOUSE, 14", "HIGH STREET"),
                 Arguments.of("COMPANIES HOUSE", null, null, "UNIT R2", null, "COMPANIES HOUSE, UNIT R2", "HIGH STREET"),
                 Arguments.of("COMPANIES HOUSE", null, null, "UNIT R2", 33, "COMPANIES HOUSE, UNIT R2", "33 HIGH STREET"),
                 Arguments.of("COMPANIES HOUSE", null, "FLAT 2", null, null, "COMPANIES HOUSE, FLAT 2", "HIGH STREET"),
                 Arguments.of("COMPANIES HOUSE", null, "FLAT 2", null, 40, "COMPANIES HOUSE, FLAT 2", "40 HIGH STREET"),
-                Arguments.of("COMPANIES HOUSE", null, "101", "GREEN COURT", null, "COMPANIES HOUSE, 101 GREEN COURT", "HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, "101", "GREEN COURT", null, "COMPANIES HOUSE, 101 GREEN COURT",
+                        "HIGH STREET"),
                 Arguments.of("COMPANIES HOUSE", null,
                         "FLAT 1",
                         "SOVEREIGN HOUSE",
@@ -133,7 +134,6 @@ class LegacyAddressMapperTest {
                 () -> assertNull(mapper.toLegacyAddressWithoutPremise(null, null)));
     }
 
-
     @Test
     void addressLine1IncludesDependentThoroughfareWithThoroughfare() {
         when(address.getThoroughfare()).thenReturn("HIGH STREET");
@@ -180,11 +180,8 @@ class LegacyAddressMapperTest {
 
     }
 
-
-
     @Test
     void addressLine1IncludesDependentThoroughfareWithThoroughfareAndNumberInPremise() {
-
 
         when(address.getSubBuildingName()).thenReturn("101");
         when(address.getBuildingName()).thenReturn("GREEN COURT");
@@ -198,7 +195,6 @@ class LegacyAddressMapperTest {
         assertEquals("UPPER, HIGH STREET", legacy.addressLine1());
 
     }
-
 
     @Test
     void addressLine1IncludesDependentThoroughfareWithThoroughfareAndBuildingNumber() {

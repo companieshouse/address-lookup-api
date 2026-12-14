@@ -88,31 +88,22 @@ class LegacyAddressMapperTest {
         assertEquals("", mapper.toPremise(address));
     }
 
-    @Test
-    void legacyAddressMappingPremiseUsesOrganisationAndDepartmentTogether() {
-        when(address.getOrganisationName()).thenReturn("COMPANIES HOUSE");
-        when(address.getDepartmentName()).thenReturn("LEGAL DEPARTMENT");
-        when(address.getBuildingNumber()).thenReturn(null);
-
-        assertEquals("COMPANIES HOUSE, LEGAL DEPARTMENT", mapper.toLegacyAddress(address, ENGLAND).premise());
+    static Stream<Arguments> organisationAndDepartmentPremises() {
+        return Stream.of(
+                Arguments.of("COMPANIES HOUSE", "LEGAL DEPARTMENT", "COMPANIES HOUSE, LEGAL DEPARTMENT"),
+                Arguments.of(null, "LEGAL DEPARTMENT", "LEGAL DEPARTMENT"),
+                Arguments.of("COMPANIES HOUSE", null, "COMPANIES HOUSE"));
     }
 
-    @Test
-    void legacyAddressMappingPremiseUsesDepartmentWithoutOrganisation() {
-        when(address.getOrganisationName()).thenReturn(null);
-        when(address.getDepartmentName()).thenReturn("LEGAL DEPARTMENT");
+    @ParameterizedTest
+    @MethodSource("organisationAndDepartmentPremises")
+    void legacyAddressMappingPremiseUsesOrganisationAndDepartment(
+            String organisation, String department, String expectedPremise) {
+        when(address.getOrganisationName()).thenReturn(organisation);
+        when(address.getDepartmentName()).thenReturn(department);
         when(address.getBuildingNumber()).thenReturn(null);
 
-        assertEquals("LEGAL DEPARTMENT", mapper.toLegacyAddress(address, ENGLAND).premise());
-    }
-
-    @Test
-    void legacyAddressMappingPremiseUsesOrganisationWithoutDepartment() {
-        when(address.getOrganisationName()).thenReturn("COMPANIES HOUSE");
-        when(address.getDepartmentName()).thenReturn(null);
-        when(address.getBuildingNumber()).thenReturn(null);
-
-        assertEquals("COMPANIES HOUSE", mapper.toLegacyAddress(address, ENGLAND).premise());
+        assertEquals(expectedPremise, mapper.toLegacyAddress(address, ENGLAND).premise());
     }
 
     @Test

@@ -94,6 +94,10 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                                         "NUMBER 8, 7-8", "7A", "7B")));
     }
 
+    /**
+     * ALS-158: Distinguishes organisations with departments at the same building and retains the expected premise
+     * and street layouts for other addresses at JE2 3QF.
+     */
     @Test
     void shouldDistinguishAdressesBasedOnOrganizationAndDepartment() throws Exception {
 
@@ -112,6 +116,10 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                                         "SAND STREET")));
     }
 
+    /**
+     * ALS-158: Distinguishes departments of the same organisation at CB3 9DA by including both
+     * names in the premise.
+     */
     @Test
     void shouldReturnResultWithOrganizationAndDepartment() throws Exception {
 
@@ -129,6 +137,10 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                                 .value(contains("SIDGWICK AVENUE", "SIDGWICK AVENUE")));
     }
 
+    /**
+     * ALS-158: Distinguishes addresses with the same building number at DN20 9ED by including the
+     * dependent thoroughfare in the first address line when present.
+     */
     @Test
     void shouldDistinguishAddressesBasedOnDependantThoroughfare() throws Exception {
 

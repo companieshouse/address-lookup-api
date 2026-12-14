@@ -38,7 +38,7 @@ final class LegacyAddressLayout {
         BUILDING_NAME(RoyalMailAddressLookup::getBuildingName),
         BUILDING_NUMBER(
                 a -> a.getBuildingNumber() == null ? null : a.getBuildingNumber().toString()),
-        STREET(LegacyAddressLayout::streetOrLocalityOrThoroughfare),
+        STREET(LegacyAddressLayout::streetOrLocalityOrWithDependantThoroughfare),
         SUB_BUILDING_NAME_AND_BUILDING_NAME(
                 a -> join(" ", a.getSubBuildingName(), a.getBuildingName()));
 
@@ -151,12 +151,21 @@ final class LegacyAddressLayout {
         return thoroughfare.isEmpty() ? join(" ", address.getDependentLocality()) : thoroughfare;
     }
 
-    static String streetOrLocalityOrThoroughfare(RoyalMailAddressLookup address) {
-        String thoroughfare = null;
-        if (address.getThoroughfare() != null) {
-            thoroughfare = join(", ", address.getDependentThoroughfare(), address.getThoroughfare());
-        }
-        return thoroughfare == null || thoroughfare.isEmpty() ? join(" ", address.getDependentLocality()) : thoroughfare;
+    /**
+     * Returns the street for address line 1, as legacy {@code formatAddressLines} does
+     * but with the dependent thoroughfare included if present.
+     *
+     * <p>When the thoroughfare is blank, the dependent locality is used instead.
+     *
+     * @param address address with the street and locality components
+     * @return the thoroughfare with dependant thoroughfare, the dependent locality, or an empty string
+     */
+    static String streetOrLocalityOrWithDependantThoroughfare(RoyalMailAddressLookup address) {
+        String thoroughfare = join(" ", address.getThoroughfare());
+        String dependantThoroughfare = join(" ", address.getDependentThoroughfare());
+        return thoroughfare.isEmpty()
+                ? join(" ", address.getDependentLocality())
+                : join(", ", dependantThoroughfare, thoroughfare);
     }
 
     /**

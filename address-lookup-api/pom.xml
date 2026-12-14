@@ -151,7 +151,7 @@
                 <directory>src/test/resources</directory>
             </testResource>
             <testResource>
-                <directory>src/docs</directory>
+                <directory>docs</directory>
                 <targetPath>contract</targetPath>
                 <includes>
                     <include>openapi.yaml</include>

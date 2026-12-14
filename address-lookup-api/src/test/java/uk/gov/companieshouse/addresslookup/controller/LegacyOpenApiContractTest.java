@@ -222,13 +222,13 @@ class LegacyOpenApiContractTest {
             if (input == null) {
                 throw new IllegalStateException(
                         "/contract/openapi.yaml is missing from test resources "
-                                + "(copied from address-lookup-api/src/docs/openapi.yaml by the pom testResource)");
+                                + "(copied from address-lookup-api/docs/openapi.yaml by the pom testResource)");
             }
             return YAML_MAPPER.readTree(input);
         } catch (IOException exception) {
             throw new UncheckedIOException(
                     "Cannot read /contract/openapi.yaml from test resources "
-                            + "(copied from address-lookup-api/src/docs/openapi.yaml by the pom testResource)",
+                            + "(copied from address-lookup-api/docs/openapi.yaml by the pom testResource)",
                     exception);
         }
     }

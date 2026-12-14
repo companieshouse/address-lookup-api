@@ -2,23 +2,20 @@ package uk.gov.companieshouse.addresslookup.validation;
 
 import java.util.regex.Pattern;
 
-/** Validates the format of UK postcodes (not whether the postcode exists). */
+/** Validates compact UK postcode formats (not whether a postcode exists). */
 public final class PostcodeValidator {
 
-    // Outward code (A9, A99, A9A, AA9, AA99, AA9A), optional whitespace, inward code (9AA),
-    // or the special-case GIR 0AA.
+    // Compact outward and inward codes, or the special-case postcode GIR0AA.
     private static final Pattern UK_POSTCODE =
-            Pattern.compile(
-                    "^ {0,5}(?:[A-Z]{1,2}\\d[A-Z\\d]? {0,5}\\d[A-Z]{2}|GIR {0,5}0AA) {0,5}$",
-                    Pattern.CASE_INSENSITIVE);
+            Pattern.compile("^(?:[A-Z]{1,2}\\d[A-Z\\d]?\\d[A-Z]{2}|GIR0AA)$", Pattern.CASE_INSENSITIVE);
 
     private PostcodeValidator() {}
 
     /**
-     * Checks that the value has a valid UK postcode format.
+     * Checks that the value has a valid compact UK postcode format.
      *
      * @param postcode value to check, may be null
-     * @return true when the value is a well-formed UK postcode
+     * @return true when the value is a well-formed postcode with no whitespace
      */
     public static boolean isValid(String postcode) {
         return postcode != null && UK_POSTCODE.matcher(postcode).matches();

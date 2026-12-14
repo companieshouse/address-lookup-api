@@ -481,8 +481,9 @@ public final class StreamingS3 {
             throws IOException, NoSuchAlgorithmException {
         var executor = Executors.newFixedThreadPool(parallelUploads, namedThreads("s3-upload"));
         var digestNanos = new AtomicLong();
-        var digests =
-                new DigestPipeline(md5ForIntegrity(), MessageDigest.getInstance(SHA_256), digestNanos);
+        var md5 = md5ForIntegrity();
+        var sha256 = MessageDigest.getInstance(SHA_256);
+        var digests = new DigestPipeline(md5::update, sha256::update, digestNanos);
         int maxInFlight = parallelUploads * IN_FLIGHT_PER_UPLOAD;
         var pending = new ArrayDeque<PendingPart>();
         // At most maxInFlight buffers exist; one is recycled only after its upload and digests end.
@@ -535,8 +536,8 @@ public final class StreamingS3 {
             return new StreamedParts(
                     parts,
                     total,
-                    HexFormat.of().formatHex(digests.md5.digest()),
-                    HexFormat.of().formatHex(digests.sha256.digest()));
+                    HexFormat.of().formatHex(md5.digest()),
+                    HexFormat.of().formatHex(sha256.digest()));
         } finally {
             stopWorkers(finished, pending, executor, digests, target);
         }
@@ -584,10 +585,18 @@ public final class StreamingS3 {
             executor.close();
     }
 
-    /** Hashes parts on single-threaded executors so each digest sees bytes in order. */
+    @FunctionalInterface
+    private interface DigestUpdate {
+        void update(byte[] bytes, int offset, int length);
+    }
+
+    /**
+     * Hashes parts on single-threaded executors so each digest sees bytes in order. The caller owns
+     * the digests and reads their results once every submitted update has finished.
+     */
     private static final class DigestPipeline {
-        private final MessageDigest md5;
-        private final MessageDigest sha256;
+        private final DigestUpdate md5;
+        private final DigestUpdate sha256;
         private final AtomicLong nanos;
         private final ExecutorService md5Executor = Executors.newSingleThreadExecutor(namedThreads("s3-md5"));
         private final ExecutorService sha256Executor =
@@ -595,7 +604,7 @@ public final class StreamingS3 {
         private Future<Void> md5Done;
         private Future<Void> sha256Done;
 
-        DigestPipeline(MessageDigest md5, MessageDigest sha256, AtomicLong nanos) {
+        DigestPipeline(DigestUpdate md5, DigestUpdate sha256, AtomicLong nanos) {
             this.md5 = md5;
             this.sha256 = sha256;
             this.nanos = nanos;
@@ -606,7 +615,7 @@ public final class StreamingS3 {
             sha256Done = sha256Executor.submit(() -> timedUpdate(sha256, data, offset, length));
         }
 
-        private Void timedUpdate(MessageDigest digest, byte[] bytes, int offset, int length) {
+        private Void timedUpdate(DigestUpdate digest, byte[] bytes, int offset, int length) {
             long started = System.nanoTime();
             digest.update(bytes, offset, length);
             nanos.addAndGet(System.nanoTime() - started);

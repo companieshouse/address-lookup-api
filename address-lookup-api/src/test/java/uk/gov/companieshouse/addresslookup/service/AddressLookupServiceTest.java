@@ -12,9 +12,9 @@ import static org.mockito.Mockito.when;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessException;
@@ -28,17 +28,24 @@ import uk.gov.companieshouse.addresslookup.repository.RoyalMailAddressLookupRepo
 @ExtendWith(MockitoExtension.class)
 class AddressLookupServiceTest {
 
+    private static final boolean EXCLUDE_NOT_YET_BUILT = false;
+
     @Mock private RoyalMailAddressLookupRepository repository;
 
     @Mock private LegacyAddressMapper legacyAddressMapper;
 
     @Mock private RoyalMailAddressMapper royalMailAddressMapper;
 
-    @InjectMocks private AddressLookupService service;
+    private AddressLookupService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new AddressLookupService(repository, legacyAddressMapper, royalMailAddressMapper, EXCLUDE_NOT_YET_BUILT);
+    }
 
     @Test
     void lookupByPostcodeMapsTheRepositoryResults() {
-        when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of());
+        when(repository.findByNormalizedPostcode("AB12CD", EXCLUDE_NOT_YET_BUILT)).thenReturn(List.of());
         when(royalMailAddressMapper.toDtos(List.of())).thenReturn(List.of());
 
         assertEquals(List.of(), service.lookupByPostcode("AB12CD"));
@@ -47,20 +54,32 @@ class AddressLookupServiceTest {
     }
 
     @Test
+    void forwardsTheConfiguredExclusionFlagToTheRepository() {
+        AddressLookupService flagEnabledService =
+                new AddressLookupService(
+                        repository, legacyAddressMapper, royalMailAddressMapper, true);
+        when(repository.findByNormalizedPostcode("AB12CD", true)).thenReturn(List.of());
+
+        assertEquals(List.of(), flagEnabledService.lookupLegacyAddressesByPostcode("AB12CD"));
+
+        verify(repository).findByNormalizedPostcode("AB12CD", true);
+    }
+
+    @Test
     void lookupNormalizesLowercasePostcode() {
-        when(repository.findByNormalizedPostcode("WF27QD")).thenReturn(List.of());
+        when(repository.findByNormalizedPostcode("WF27QD", EXCLUDE_NOT_YET_BUILT)).thenReturn(List.of());
 
         assertEquals(List.of(), service.lookupLegacyAddressesByPostcode("wf27qd"));
 
-        verify(repository).findByNormalizedPostcode("WF27QD");
+        verify(repository).findByNormalizedPostcode("WF27QD", EXCLUDE_NOT_YET_BUILT);
     }
 
     @Test
     void lookupLegacyAddressesMapsEachRepositoryResult() {
         RoyalMailAddressLookup address = mock(RoyalMailAddressLookup.class);
         LegacyAddress expected =
-                new LegacyAddress("AB1 2CD", "Address", null, null, "Town", "GB-ENG");
-        when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of(address));
+                new LegacyAddress("AB1 2CD", "Address", null, null, "Town", "GB-SCT");
+        when(repository.findByNormalizedPostcode("AB12CD", EXCLUDE_NOT_YET_BUILT)).thenReturn(List.of(address));
         when(legacyAddressMapper.toLegacyAddress(address, "GB-SCT")).thenReturn(expected);
 
         assertEquals(List.of(expected), service.lookupLegacyAddressesByPostcode("AB12CD"));
@@ -71,7 +90,7 @@ class AddressLookupServiceTest {
         RoyalMailAddressLookup firstAddress = mock(RoyalMailAddressLookup.class);
         RoyalMailAddressLookup secondAddress = mock(RoyalMailAddressLookup.class);
         LegacyAddress legacyAddress = new LegacyAddress("DG8 9JA", "1", "Street", "", "Town", "");
-        when(repository.findByNormalizedPostcode("DG89JA"))
+        when(repository.findByNormalizedPostcode("DG89JA", EXCLUDE_NOT_YET_BUILT))
                 .thenReturn(List.of(firstAddress, secondAddress));
         when(legacyAddressMapper.toLegacyAddress(firstAddress, "")).thenReturn(legacyAddress);
         when(legacyAddressMapper.toLegacyAddress(secondAddress, "")).thenReturn(legacyAddress);
@@ -89,7 +108,7 @@ class AddressLookupServiceTest {
         RoyalMailAddressLookup blankPremise = mock(RoyalMailAddressLookup.class);
         RoyalMailAddressLookup nullPremise = mock(RoyalMailAddressLookup.class);
         LegacyAddress expected = new LegacyAddress("AB1 2CD", "1", "Street", "", "Town", "GB-SCT");
-        when(repository.findByNormalizedPostcode("AB12CD"))
+        when(repository.findByNormalizedPostcode("AB12CD", EXCLUDE_NOT_YET_BUILT))
                 .thenReturn(List.of(withPremise, emptyPremise, blankPremise, nullPremise));
         when(legacyAddressMapper.toLegacyAddress(withPremise, "GB-SCT")).thenReturn(expected);
         when(legacyAddressMapper.toLegacyAddress(emptyPremise, "GB-SCT"))
@@ -106,7 +125,7 @@ class AddressLookupServiceTest {
     void lookupLegacyAddressKeepsAnAddressWithoutAPremise() {
         RoyalMailAddressLookup address = mock(RoyalMailAddressLookup.class);
         LegacyAddress expected = new LegacyAddress("AB1 2CD", null, "Street", "", "Town", "GB-SCT");
-        when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of(address));
+        when(repository.findByNormalizedPostcode("AB12CD", EXCLUDE_NOT_YET_BUILT)).thenReturn(List.of(address));
         when(legacyAddressMapper.toLegacyAddressWithoutPremise(address, "GB-SCT"))
                 .thenReturn(expected);
 
@@ -116,7 +135,7 @@ class AddressLookupServiceTest {
     @Test
     void lookupLegacyAddressPassesNullCountryForABorderAreaPostcode() {
         RoyalMailAddressLookup address = mock(RoyalMailAddressLookup.class);
-        when(repository.findByNormalizedPostcode("DG89JA")).thenReturn(List.of(address));
+        when(repository.findByNormalizedPostcode("DG89JA", EXCLUDE_NOT_YET_BUILT)).thenReturn(List.of(address));
 
         service.lookupLegacyAddressByPostcode("dg89ja");
 
@@ -129,7 +148,7 @@ class AddressLookupServiceTest {
         RoyalMailAddressLookup secondAddress = mock(RoyalMailAddressLookup.class);
         LegacyAddress expected =
                 new LegacyAddress("AB1 2CD", "Address", null, null, "Town", "GB-ENG");
-        when(repository.findByNormalizedPostcode("AB12CD"))
+        when(repository.findByNormalizedPostcode("AB12CD", EXCLUDE_NOT_YET_BUILT))
                 .thenReturn(List.of(address, secondAddress));
         when(legacyAddressMapper.toLegacyAddressWithoutPremise(address, "GB-SCT"))
                 .thenReturn(expected);
@@ -141,7 +160,7 @@ class AddressLookupServiceTest {
 
     @Test
     void lookupLegacyAddressReturnsEmptyWhenNoResultsExist() {
-        when(repository.findByNormalizedPostcode("AB12CD")).thenReturn(List.of());
+        when(repository.findByNormalizedPostcode("AB12CD", EXCLUDE_NOT_YET_BUILT)).thenReturn(List.of());
 
         assertEquals(Optional.empty(), service.lookupLegacyAddressByPostcode("AB12CD"));
     }
@@ -149,20 +168,20 @@ class AddressLookupServiceTest {
     @Test
     void retriesSerializationFailureOnceAndReturnsSuccessfulResult() {
         DataAccessException serializationFailure = dataAccessFailure("40001");
-        when(repository.findByNormalizedPostcode("AB12CD"))
+        when(repository.findByNormalizedPostcode("AB12CD", EXCLUDE_NOT_YET_BUILT))
                 .thenThrow(serializationFailure)
                 .thenReturn(List.of());
 
         assertEquals(List.of(), service.lookupLegacyAddressesByPostcode("AB12CD"));
 
-        verify(repository, times(2)).findByNormalizedPostcode("AB12CD");
+        verify(repository, times(2)).findByNormalizedPostcode("AB12CD", EXCLUDE_NOT_YET_BUILT);
     }
 
     @Test
     void propagatesSecondSerializationFailureWithoutFurtherRetry() {
         DataAccessException firstFailure = dataAccessFailure("40001");
         DataAccessException secondFailure = dataAccessFailure("40001");
-        when(repository.findByNormalizedPostcode("AB12CD"))
+        when(repository.findByNormalizedPostcode("AB12CD", EXCLUDE_NOT_YET_BUILT))
                 .thenThrow(firstFailure)
                 .thenThrow(secondFailure);
 
@@ -172,13 +191,13 @@ class AddressLookupServiceTest {
                         () -> service.lookupLegacyAddressesByPostcode("AB12CD"));
 
         assertSame(secondFailure, thrown);
-        verify(repository, times(2)).findByNormalizedPostcode("AB12CD");
+        verify(repository, times(2)).findByNormalizedPostcode("AB12CD", EXCLUDE_NOT_YET_BUILT);
     }
 
     @Test
     void doesNotRetryAnUnrelatedSqlState() {
         DataAccessException failure = dataAccessFailure("23505");
-        when(repository.findByNormalizedPostcode("AB12CD")).thenThrow(failure);
+        when(repository.findByNormalizedPostcode("AB12CD", EXCLUDE_NOT_YET_BUILT)).thenThrow(failure);
 
         DataAccessException thrown =
                 assertThrows(
@@ -186,7 +205,7 @@ class AddressLookupServiceTest {
                         () -> service.lookupLegacyAddressesByPostcode("AB12CD"));
 
         assertSame(failure, thrown);
-        verify(repository, times(1)).findByNormalizedPostcode("AB12CD");
+        verify(repository, times(1)).findByNormalizedPostcode("AB12CD", EXCLUDE_NOT_YET_BUILT);
     }
 
     private static DataAccessException dataAccessFailure(String sqlState) {

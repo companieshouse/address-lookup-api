@@ -76,6 +76,26 @@ data "aws_iam_policy_document" "db_migrate" {
   }
 
   statement {
+    sid       = "ReadFullLoadLanding"
+    effect    = "Allow"
+    actions   = ["s3:GetObject", "s3:GetObjectTagging"]
+    resources = ["arn:aws:s3:::${local.landing_bucket_name}/${local.landing_full_load_prefix}*"]
+  }
+
+  statement {
+    sid       = "ListFullLoadLanding"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::${local.landing_bucket_name}"]
+
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${local.landing_full_load_prefix}*"]
+    }
+  }
+
+  statement {
     sid       = "ReadSchemaOwnerCredentials"
     effect    = "Allow"
     actions   = ["ssm:GetParameter"]

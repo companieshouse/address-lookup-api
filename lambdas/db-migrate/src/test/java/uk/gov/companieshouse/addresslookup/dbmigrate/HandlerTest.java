@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.amazonaws.services.lambda.runtime.Context;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +15,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import uk.gov.companieshouse.addresslookup.dbmigrate.bundle.SnapshotZipExtractor.ExtractedSnapshot;
+import uk.gov.companieshouse.addresslookup.dbmigrate.flyway.Command;
+import uk.gov.companieshouse.addresslookup.dbmigrate.flyway.FlywayRunner;
+import uk.gov.companieshouse.addresslookup.dbmigrate.fullload.FullLoadCommand;
+import uk.gov.companieshouse.addresslookup.dbmigrate.fullload.FullLoadOutcome;
+import uk.gov.companieshouse.addresslookup.dbmigrate.fullload.FullLoadRequest;
+import uk.gov.companieshouse.addresslookup.dbmigrate.fullload.FullLoadService;
+import uk.gov.companieshouse.addresslookup.dbmigrate.fullload.FullLoadStatus;
+import uk.gov.companieshouse.addresslookup.dbmigrate.migration.MigrationOutcome;
+import uk.gov.companieshouse.addresslookup.dbmigrate.migration.MigrationRequest;
+import uk.gov.companieshouse.addresslookup.dbmigrate.migration.MigrationService;
+import uk.gov.companieshouse.addresslookup.dbmigrate.support.MigrationException;
 
 @ExtendWith(MockitoExtension.class)
 class HandlerTest {
@@ -30,7 +43,20 @@ class HandlerTest {
 
     @BeforeEach
     void setup() {
-        handler = new Handler(migrationService);
+        handler = new Handler(
+                migrationService,
+                () -> {
+                    throw new AssertionError("A Flyway command must not build the FULL load service");
+                });
+    }
+
+    private static MigrationOutcome migrationOutcome(MigrationRequest request, List<String> pending) {
+        return new MigrationOutcome(
+                request,
+                "snapshots",
+                new ExtractedSnapshot(Path.of("work"), SHA256_HEX, 10, 1),
+                new FlywayRunner.Outcome("2026.004", pending, null, null, null),
+                5);
     }
 
     private static Map<String, Object> buildEventPayload(String command) {
@@ -46,30 +72,70 @@ class HandlerTest {
     }
 
     @Test
+    void fullLoadCommandsGoToTheFullLoadServiceAndFlywayCommandsNeverBuildIt() {
+        var fullLoadService = org.mockito.Mockito.mock(FullLoadService.class);
+        var request = new FullLoadRequest(FullLoadCommand.FULL_STATUS, "26094", "158437");
+        var outcome = org.mockito.Mockito.mock(FullLoadOutcome.class);
+        Map<String, Object> result = Map.of("status", "IN_PROGRESS");
+        when(outcome.status()).thenReturn(FullLoadStatus.IN_PROGRESS);
+        when(outcome.toMap()).thenReturn(result);
+        when(fullLoadService.handle(org.mockito.ArgumentMatchers.eq(request), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(outcome);
+        var built = new java.util.concurrent.atomic.AtomicInteger();
+        var routed =
+                new Handler(
+                        migrationService,
+                        () -> {
+                            built.incrementAndGet();
+                            return fullLoadService;
+                        });
+
+        var flyway =
+                Map.<String, Object>of("command", "info", "key", SNAPSHOT_KEY, "versionId", VERSION_ID, "sha256", SHA256_HEX);
+        var infoRequest = new MigrationRequest(Command.INFO, SNAPSHOT_KEY, VERSION_ID, SHA256_HEX);
+        when(migrationService.handle(infoRequest)).thenReturn(migrationOutcome(infoRequest, List.of()));
+        routed.handleRequest(flyway, lambdaContext);
+        assertEquals(0, built.get());
+
+        var full = Map.<String, Object>of("command", "full-status", "dataPackage", "26094", "versionId", "158437");
+        assertSame(result, routed.handleRequest(full, lambdaContext));
+        routed.handleRequest(full, lambdaContext);
+        assertEquals(1, built.get());
+    }
+
+    @Test
+    void fullLoadFailuresKeepTheirCodeAndUnexpectedOnesAreWrapped() {
+        var fullLoadService = org.mockito.Mockito.mock(FullLoadService.class);
+        var routed = new Handler(migrationService, () -> fullLoadService);
+        var full = Map.<String, Object>of("command", "full-status", "dataPackage", "26094", "versionId", "158437");
+        var coded = new MigrationException(MigrationException.Code.FULL_LOAD_FAILED, "unit failed");
+        when(fullLoadService.handle(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenThrow(coded)
+                .thenThrow(new IllegalArgumentException("boom"));
+
+        assertSame(coded, assertThrows(MigrationException.class, () -> routed.handleRequest(full, lambdaContext)));
+        var wrapped = assertThrows(IllegalStateException.class, () -> routed.handleRequest(full, lambdaContext));
+        assertEquals("db-migration-lambda command=full-status failed unexpectedly", wrapped.getMessage());
+    }
+
+    @Test
     void validEventIsParsedAndTheServiceResultIsReturned() {
         var expectedRequest =
                 new MigrationRequest(Command.INFO, SNAPSHOT_KEY, VERSION_ID, SHA256_HEX);
-        Map<String, Object> serviceResult =
-                Map.of(
-                        "status",
-                        "SUCCESS",
-                        "schemaVersion",
-                        "2026.004",
-                        "pending",
-                        List.of("V2026.005__x.sql"));
+        var serviceResult = migrationOutcome(expectedRequest, List.of("V2026.005__x.sql"));
         when(migrationService.handle(expectedRequest)).thenReturn(serviceResult);
 
         var result = handler.handleRequest(buildEventPayload("info"), lambdaContext);
 
-        assertSame(serviceResult, result);
+        assertEquals(serviceResult.toMap(), result);
+        assertEquals(List.of("V2026.005__x.sql"), result.get("pending"));
     }
 
     @Test
     void resultWithoutMigrationListsIsStillReturned() {
         var expectedRequest =
                 new MigrationRequest(Command.MIGRATE, SNAPSHOT_KEY, VERSION_ID, SHA256_HEX);
-        Map<String, Object> serviceResult = Map.of("status", "SUCCESS");
-        when(migrationService.handle(expectedRequest)).thenReturn(serviceResult);
+        when(migrationService.handle(expectedRequest)).thenReturn(migrationOutcome(expectedRequest, null));
 
         var result = handler.handleRequest(buildEventPayload("migrate"), lambdaContext);
 

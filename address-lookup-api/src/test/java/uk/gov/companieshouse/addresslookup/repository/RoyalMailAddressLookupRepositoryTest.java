@@ -12,10 +12,13 @@ class RoyalMailAddressLookupRepositoryTest {
     void queriesQualifiedAddressLookupView() throws NoSuchMethodException {
         Query query =
                 RoyalMailAddressLookupRepository.class
-                        .getMethod("findByNormalizedPostcode", String.class)
+                        .getMethod("findByNormalizedPostcode", String.class, boolean.class)
                         .getAnnotation(Query.class);
 
         assertTrue(query.value().contains("FROM address_lookup.address_lookup"));
+        assertTrue(query.value().contains(":excludeNotYetBuilt = false"));
+        assertTrue(query.value().contains("description <> 'Not Yet Built'"));
+        assertFalse(query.value().contains("matchedaddressfeaturetype"));
         assertFalse(query.value().contains("FROM royalmail_address_lookup"));
     }
 }

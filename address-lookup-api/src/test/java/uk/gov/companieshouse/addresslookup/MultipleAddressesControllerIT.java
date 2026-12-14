@@ -93,6 +93,61 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                                 .value(contains("THOMAS GLOVER, 5", "KASHMIR & SILK, 6", "ROYSTON BLYTHE, 9", "10", "NUMBER 8, 7-8", "7A", "7B")));
     }
 
+
+    @Test
+    void shouldDistinguishAdressesBasedOnOrganizationAndDepartment() throws Exception {
+
+        this.mockMvc
+                .perform(
+                        get("/multiple-addresses/{postcode}", "JE23QF")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$[*].premise")
+                                .value(contains("CLOTHES SENSE, 14",  "CURIOSITY COFFEE, 14", "FLAT 1", "INDEX, 2ND FLOOR", "THE TASTE"
+                                )))
+                .andExpect(
+                        jsonPath("$[*].addressLine1")
+                                .value(contains("SAND STREET", "SAND STREET", "20 SAND STREET", "24 SAND STREET", "SAND STREET"
+                                )));
+    }
+
+    @Test
+    void shouldReturnResultWithOrganizationAndDepartment() throws Exception {
+
+        this.mockMvc
+                .perform(
+                        get("/multiple-addresses/{postcode}", "CB39DA")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$[*].premise")
+                                .value(contains("UNIVERSITY OF CAMBRIDGE, FACULTY OF CLASSICS", "UNIVERSITY OF CAMBRIDGE, FACULTY OF PHILOSOPHY"
+                                )))
+                .andExpect(
+                        jsonPath("$[*].addressLine1")
+                                .value(contains("SIDGWICK AVENUE", "SIDGWICK AVENUE"
+                                )));
+    }
+
+    @Test
+    void shouldDistinguishAddressesBasedOnDependantThoroughfare() throws Exception {
+
+        this.mockMvc
+                .perform(
+                        get("/multiple-addresses/{postcode}", "DN209ED")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$[*].premise")
+                                .value(contains("4",  "4"
+                                )))
+                .andExpect(
+                        jsonPath("$[*].addressLine1")
+                                .value(contains("DUNNS LANE, CHURCH STREET",  "CHURCH STREET"
+                                )));
+    }
+
     @ParameterizedTest
     @MethodSource("addresses")
     void shouldReturnMultipleAddressesIslPostcode(

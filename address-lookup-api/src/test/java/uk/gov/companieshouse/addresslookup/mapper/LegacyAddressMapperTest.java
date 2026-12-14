@@ -180,15 +180,38 @@ class LegacyAddressMapperTest {
 
     }
 
+
+
     @Test
-    void addressLine1IncludesDependentThoroughfareWithThoroughfareDependentLocalityAnd() {
+    void addressLine1IncludesDependentThoroughfareWithThoroughfareAndNumberInPremise() {
+
+
+        when(address.getSubBuildingName()).thenReturn("101");
+        when(address.getBuildingName()).thenReturn("GREEN COURT");
+        when(address.getBuildingNumber()).thenReturn(null);
         when(address.getThoroughfare()).thenReturn("HIGH STREET");
         when(address.getDependentThoroughfare()).thenReturn("UPPER");
-        when(address.getDependentLocality()).thenReturn("RIVERSIDE");
 
         LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
 
+        assertEquals("101 GREEN COURT", legacy.premise());
         assertEquals("UPPER, HIGH STREET", legacy.addressLine1());
+
+    }
+
+
+    @Test
+    void addressLine1IncludesDependentThoroughfareWithThoroughfareAndBuildingNumber() {
+
+        when(address.getBuildingName()).thenReturn("UNIT R2");
+        when(address.getBuildingNumber()).thenReturn(33);
+        when(address.getThoroughfare()).thenReturn("HIGH STREET");
+        when(address.getDependentThoroughfare()).thenReturn("UPPER");
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+
+        assertEquals("UNIT R2", legacy.premise());
+        assertEquals("33 UPPER, HIGH STREET", legacy.addressLine1());
 
     }
 

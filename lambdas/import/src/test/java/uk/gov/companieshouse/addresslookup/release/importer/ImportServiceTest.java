@@ -256,7 +256,6 @@ class ImportServiceTest {
                 JSON.createObjectNode()
                         .put("releaseId", RELEASE_ID)
                         .put("mode", feed == KeyLayout.Feed.DAILY_COU ? "COU" : "FULL")
-                        .put("previous", "2026-10-04")
                         .put("target", "2026-10-05")
                         .put("dataPackageId", packageVersion.packageId())
                         .put("versionId", packageVersion.versionId());

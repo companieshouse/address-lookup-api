@@ -51,11 +51,12 @@ public class ReleaseRegistration {
                 throw new IllegalArgumentException(
                         "Deployed schema mismatch; manual intervention required");
         }
+        // The manifest has no previous date. COU continuity is checked by Upload (ALS-155).
         releases.saveAndFlush(
                 new Release(
                         manifest.id(),
                         manifest.type(),
-                        manifest.previous(),
+                        null,
                         manifest.target(),
                         key,
                         digest,

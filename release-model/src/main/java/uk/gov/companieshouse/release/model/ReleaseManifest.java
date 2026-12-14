@@ -16,7 +16,6 @@ import java.util.UUID;
 public record ReleaseManifest(
         UUID id,
         SupplyType type,
-        LocalDate previous,
         LocalDate target,
         String dataPackageId,
         String versionId,
@@ -25,7 +24,6 @@ public record ReleaseManifest(
 
     private static final String RELEASE_ID = "releaseId";
     private static final String MODE = "mode";
-    private static final String PREVIOUS_DATE = "previous";
     private static final String TARGET_DATE = "target";
     private static final String DATA_PACKAGE_ID = "dataPackageId";
     private static final String VERSION_ID = "versionId";
@@ -35,7 +33,6 @@ public record ReleaseManifest(
                     List.of(
                             RELEASE_ID,
                             MODE,
-                            PREVIOUS_DATE,
                             TARGET_DATE,
                             DATA_PACKAGE_ID,
                             VERSION_ID));
@@ -71,14 +68,7 @@ public record ReleaseManifest(
 
         SupplyType type = SupplyType.valueOf(text(node, MODE));
 
-        LocalDate previous = parseDateFromNode(node, PREVIOUS_DATE);
-
-        if (type == SupplyType.COU && previous == null)
-            throw new IllegalArgumentException("COU requires predecessor");
-
         LocalDate target = parseDateFromNode(node, TARGET_DATE);
-
-        validateDates(previous, target);
 
         String dataPackageId = text(node, DATA_PACKAGE_ID);
 
@@ -93,13 +83,13 @@ public record ReleaseManifest(
 
                 JsonNode summary = extractSummaryFromFile(file);
 
-                OrderSummary order = extractOrderSummary(summary, dataset, type, previous, target);
+                OrderSummary order = extractOrderSummary(summary, dataset, type, target);
 
                 files.put(dataset, new FileMetadata(order, extractZip(file)));
             }
         }
         return new ReleaseManifest(
-                id, type, previous, target, dataPackageId, versionId, files, node.toString());
+                id, type, target, dataPackageId, versionId, files, node.toString());
     }
 
     public OrderSummary summary(Dataset dataset) {
@@ -110,11 +100,6 @@ public record ReleaseManifest(
         if (!node.path(field).isTextual() || node.path(field).asText().isBlank())
             throw new IllegalArgumentException("Missing " + field);
         return node.path(field).asText();
-    }
-
-    private static void validateDates(LocalDate previous, LocalDate target) {
-        if (target != null && previous != null && !target.isAfter(previous))
-            throw new IllegalArgumentException("Invalid release interval");
     }
 
     private static UUID generateUUIDFromNode(JsonNode node) {
@@ -146,13 +131,12 @@ public record ReleaseManifest(
             JsonNode summary,
             Dataset dataset,
             SupplyType type,
-            LocalDate previous,
             LocalDate target) {
         OrderSummary order;
 
         try {
             order = ReleaseJson.MAPPER.treeToValue(summary, OrderSummary.class);
-            order.validate(DatasetCatalog.table(dataset), type, previous, target);
+            order.validate(DatasetCatalog.table(dataset), type, target);
         } catch (JsonProcessingException jsonProcessingException) {
             throw new IllegalArgumentException("Invalid Order Node", jsonProcessingException);
         }

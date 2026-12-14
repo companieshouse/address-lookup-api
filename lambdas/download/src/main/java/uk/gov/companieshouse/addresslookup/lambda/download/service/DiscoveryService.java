@@ -131,7 +131,7 @@ public final class DiscoveryService {
         LOG.debug("Starting discovery", Map.of("mode", mode.name()));
 
         String urlPackageVersionData;
-        VersionCursor cursor = null;
+        VersionCursor cursor;
         String packageId;
         KeyLayout.Feed feed;
         if (mode == FULL) {
@@ -211,8 +211,7 @@ public final class DiscoveryService {
                         packageVersionData,
                         packageId,
                         orderSummaries,
-                        targetDate,
-                        cursor != null ? cursor.lastProcessedDate() : null);
+                        targetDate);
 
         LOG.debug(
                 "Generated release manifest",
@@ -456,17 +455,13 @@ public final class DiscoveryService {
             PackageVersionData packageVersionData,
             String dataPackageId,
             Map<String, OrderSummary> orderSummaries,
-            LocalDate targetDate,
-            String previousDate)
+            LocalDate targetDate)
             throws PermanentFailureException {
 
         final ObjectNode rootNode = objectMapper.createObjectNode();
         String mode = packageVersionData.supplyType().name();
         rootNode.set("mode", new TextNode(mode));
         rootNode.set("target", new TextNode(targetDate.format(DateTimeFormatter.ISO_DATE)));
-        if (previousDate != null) {
-            rootNode.set("previous", new TextNode(previousDate));
-        }
         rootNode.set("dataPackageId", new TextNode(dataPackageId));
         rootNode.set("versionId", new TextNode(packageVersionData.id()));
 

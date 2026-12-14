@@ -47,8 +47,7 @@ class OrderSummaryTest {
         DatasetCatalog.Table testTable =
                 new DatasetCatalog.Table("add-gb-builtaddress", "3.0", null, null, null);
         try {
-            orderSummary.validate(
-                    testTable, LocalDate.parse("2026-10-06"), LocalDate.parse("2026-10-07"));
+            orderSummary.validate(testTable, LocalDate.parse("2026-10-07"));
         } catch (Throwable throwable) {
             throwable.printStackTrace();
             fail(throwable.getMessage());
@@ -66,8 +65,7 @@ class OrderSummaryTest {
         DatasetCatalog.Table testTable =
                 new DatasetCatalog.Table("add-gb-builtaddress", "3.0", null, null, null);
         try {
-            orderSummary.validate(
-                    testTable, LocalDate.parse("2026-10-06"), LocalDate.parse("2026-10-01"));
+            orderSummary.validate(testTable, LocalDate.parse("2026-10-01"));
             fail("Should have thrown an exception");
         } catch (Throwable throwable) {
             throwable.printStackTrace();

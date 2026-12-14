@@ -295,6 +295,7 @@ class DiscoveryServiceTest {
                 .path("zip").path("size").asLong());
         assertEquals(473, releaseManifest.json().path("add_isl_royalmailaddress")
                 .path("zip").path("size").asLong());
+        assertFalse(releaseManifest.json().has("previous"));
     }
 
     @Test
@@ -381,6 +382,7 @@ class DiscoveryServiceTest {
                 .path("zip").path("size").asLong());
         assertEquals(49131595L, releaseManifest.json().path("add_isl_royalmailaddress")
                 .path("zip").path("size").asLong());
+        assertFalse(releaseManifest.json().has("previous"));
     }
 
     private void verifyOrderSummarySaved(String prefix, String dataset) {

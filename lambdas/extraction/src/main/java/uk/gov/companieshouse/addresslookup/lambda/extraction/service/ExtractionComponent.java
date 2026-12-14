@@ -56,8 +56,8 @@ public final class ExtractionComponent {
     }
 
     private ExtractionProperties.DatasetPolicy policyFor(String dataset) {
-        var feed = extractionProperties == null ? null : extractionProperties.full();
-        check(feed != null && feed.datasetPolicies() != null, "Missing FULL extraction policies");
+        var feed = extractionProperties == null ? null : extractionProperties.monthly();
+        check(feed != null && feed.datasetPolicies() != null, "Missing MONTHLY extraction policies");
         var policies =
                 feed.datasetPolicies().stream().filter(policy -> dataset.equals(policy.dataset())).toList();
         check(policies.size() == 1, "Expected one FULL extraction policy for " + dataset);

@@ -17,7 +17,7 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.storage.ReleaseStore;
 /** Reads the FULL data package manifest and derives the download keys it requires. */
 public final class FullManifest {
     private static final Set<String> MANIFEST_METADATA =
-            Set.of("releaseId", "mode", "target", PREVIOUS, "dataPackageId", VERSION_ID);
+            Set.of("releaseId", "mode", "target", PREVIOUS, "previousVersionId", "dataPackageId", VERSION_ID);
 
     private FullManifest() {}
 

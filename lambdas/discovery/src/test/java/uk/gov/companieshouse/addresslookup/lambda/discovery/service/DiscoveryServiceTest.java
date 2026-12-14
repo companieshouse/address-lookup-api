@@ -128,7 +128,7 @@ class DiscoveryServiceTest {
         lenient()
                 .when(properties.feedForPackage("20780"))
                 .thenReturn(
-                        uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.INITIAL_FULL);
+                        uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.MONTHLY_FULL);
         lenient()
                 .when(
                         properties.packagesForFeed(
@@ -321,11 +321,11 @@ class DiscoveryServiceTest {
         PutObjectRequest saveManifestRequest =
                 PutObjectRequest.builder()
                         .bucket(LANDING_BUCKET)
-                        .key("landing/initial_full/20780/130989/manifest/data_package_manifest.json")
+                        .key("landing/monthly_full/20780/130989/manifest/data_package_manifest.json")
                         .contentType("application/json")
                         .build();
 
-        String expectedPlanKey = "landing/initial_full/20780/130989/manifest/data_package_manifest.json";
+        String expectedPlanKey = "landing/monthly_full/20780/130989/manifest/data_package_manifest.json";
 
         S3PutRequestBodyMatcher<VersionCursor> cursorUpdateMatcher =
                 new S3PutRequestBodyMatcher<>(TEST_FULL_UPDATE_CURSOR_JSON, VersionCursor.class);
@@ -386,8 +386,8 @@ class DiscoveryServiceTest {
 
         verify(s3Client).putObject(eq(updateCursorRequest), argThat(cursorUpdateMatcher));
         verify(s3Client).putObject(eq(saveManifestRequest), argThat(manifestMatcher));
-        verifyOrderSummarySaved("landing/initial_full/20780/130989", "add_gb_royalmailaddress");
-        verifyOrderSummarySaved("landing/initial_full/20780/130989", "add_isl_royalmailaddress");
+        verifyOrderSummarySaved("landing/monthly_full/20780/130989", "add_gb_royalmailaddress");
+        verifyOrderSummarySaved("landing/monthly_full/20780/130989", "add_isl_royalmailaddress");
 
         verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_gb_royalmailaddress");
         verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_isl_royalmailaddress");

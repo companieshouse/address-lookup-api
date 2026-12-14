@@ -272,7 +272,7 @@ class DatabaseFeedIT {
         assertFullLoadImportsAndIndexesRepeatably(landing);
     }
 
-    private static final String LANDING_VERSION_PREFIX = "landing/initial_full/p1/v1/";
+    private static final String LANDING_VERSION_PREFIX = "landing/monthly_full/p1/v1/";
     private static final String LANDING_DIRECTORY = "/tmp/" + LANDING_VERSION_PREFIX;
     private static final String IMPORT_CALL =
             "CALL os_ingest.import_version('p1', 'v1', 'bucket', 'eu-west-2', '"

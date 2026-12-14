@@ -10,6 +10,16 @@ import uk.gov.companieshouse.release.model.Dataset;
 
 class KeyLayoutTest {
     @Test
+    void monthlyFeedDerivesLandingPrefixAndUnpackStateKeyForPackage26094() {
+        var version = new KeyLayout.PackageVersion(KeyLayout.Feed.MONTHLY_FULL, "26094", "158437");
+
+        assertEquals("landing/monthly_full/26094/158437/", KeyLayout.versionPrefix(version));
+        assertEquals(
+                "landing/monthly_full/26094/158437/manifest/unpack_state.json",
+                KeyLayout.unpackStateKey(version));
+    }
+
+    @Test
     void buildsAndParsesPerVersionLandingKeys() {
         for (var feed : KeyLayout.Feed.values()) {
             var version = new KeyLayout.PackageVersion(feed, "24833", "150450");
@@ -99,21 +109,22 @@ class KeyLayoutTest {
     @ValueSource(
             strings = {
                     "",
-                    "landing/initial_full/package.id/150450/manifest/data_package_manifest.json",
-                    "landing/initial_full/24833/version.id/manifest/data_package_manifest.json",
-                    "landing/initial_full//150450/manifest/data_package_manifest.json",
-                    "landing/initial_full/24833//manifest/data_package_manifest.json",
-                    "landing/initial_full/../150450/manifest/data_package_manifest.json",
-                    "landing/initial_full/24833/../manifest/data_package_manifest.json",
-                    "landing/initial_full/24833/150450/downloads/unknown.zip",
-                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/../data.csv",
-                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/a..csv",
-                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data.txt",
-                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/.csv",
-                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data file.csv",
-                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data\\file.csv",
-                    "landing/initial_full/24833/150450/downloads/add_gb_royalmailaddress/data.csv/extra",
+                    "landing/monthly_full/package.id/150450/manifest/data_package_manifest.json",
+                    "landing/monthly_full/24833/version.id/manifest/data_package_manifest.json",
+                    "landing/monthly_full//150450/manifest/data_package_manifest.json",
+                    "landing/monthly_full/24833//manifest/data_package_manifest.json",
+                    "landing/monthly_full/../150450/manifest/data_package_manifest.json",
+                    "landing/monthly_full/24833/../manifest/data_package_manifest.json",
+                    "landing/monthly_full/24833/150450/downloads/unknown.zip",
+                    "landing/monthly_full/24833/150450/downloads/add_gb_royalmailaddress/../data.csv",
+                    "landing/monthly_full/24833/150450/downloads/add_gb_royalmailaddress/a..csv",
+                    "landing/monthly_full/24833/150450/downloads/add_gb_royalmailaddress/data.txt",
+                    "landing/monthly_full/24833/150450/downloads/add_gb_royalmailaddress/.csv",
+                    "landing/monthly_full/24833/150450/downloads/add_gb_royalmailaddress/data file.csv",
+                    "landing/monthly_full/24833/150450/downloads/add_gb_royalmailaddress/data\\file.csv",
+                    "landing/monthly_full/24833/150450/downloads/add_gb_royalmailaddress/data.csv/extra",
                     "landing/daily_cou/24833/150450/downloads/add_gb_royalmailaddress.csv",
+                    "landing/initial_full/24833/150450/manifest/data_package_manifest.json",
                     "initial_full/24833/150450/manifest/data_package_manifest.json",
                     "control/initial_full/24833/150450/manifest/data_package_manifest.json",
                     "other/24833/150450/manifest/data_package_manifest.json"
@@ -128,8 +139,8 @@ class KeyLayoutTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> new KeyLayout.PackageVersion(
-                        KeyLayout.Feed.INITIAL_FULL, "../24833", "150450"));
-        var version = new KeyLayout.PackageVersion(KeyLayout.Feed.INITIAL_FULL, "24833", "150450");
+                        KeyLayout.Feed.MONTHLY_FULL, "../24833", "150450"));
+        var version = new KeyLayout.PackageVersion(KeyLayout.Feed.MONTHLY_FULL, "24833", "150450");
         assertThrows(
                 IllegalArgumentException.class,
                 () -> KeyLayout.extractedCsvKey(

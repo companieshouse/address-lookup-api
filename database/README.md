@@ -48,7 +48,7 @@ CALL os_ingest.import_version(
 CALL os_ingest.build_indexes('<release id>');
 ```
 
-- `<feed>` is `initial_full` or `monthly_full`. `import_version` reads the manifest from Landing, validates it (FULL, package and version, record
+- `<feed>` is `monthly_full`. `import_version` reads the manifest from Landing, validates it (FULL, package and version, record
   counts, schema versions, CRS) and then, one transaction per dataset, drops the keys and indexes,
   truncates the active table, loads `<dataset>.csv`, builds the geometry from the coordinates and
   records the ledger row. Only the six main CSVs are read. It ends with the completeness check.
@@ -111,4 +111,3 @@ not in the `address_lookup` view and have no local seed data.
   active tables: the Upload COU apply and `build_indexes` take it with `pg_advisory_xact_lock`
   (try variant), `import_version` holds it at session level.
   `os_ingest.import_lock_key()` is no longer used by the FULL load.
-

@@ -40,7 +40,15 @@ class HandlerTest {
     private static final Map<String, Object> TEST_EVENT =
             Map.of("mode", "FULL", "versions", Map.of("data_package", "24833", "version_id", "150450"));
     private static final ExtractionResult TEST_RESPONSE =
-            new ExtractionResult(ExtractionResult.Status.COMPLETE, "FULL", "150450", 2, 0, List.of());
+            new ExtractionResult(
+                    ExtractionResult.Status.COMPLETE,
+                    "FULL",
+                    "MONTHLY",
+                    null,
+                    new ExtractionResult.Version("24833", "150450"),
+                    2,
+                    0,
+                    List.of());
 
     @BeforeEach
     void setup() {

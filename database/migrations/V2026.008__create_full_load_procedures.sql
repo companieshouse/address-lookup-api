@@ -14,7 +14,7 @@ COMMENT ON FUNCTION os_ingest.release_lock_key() IS
 -- Imports the six main dataset CSVs of one FULL release from Landing into the active tables.
 -- The caller passes the Landing keys the pipeline wrote: the manifest key
 -- landing/<feed>/<package>/<version>/manifest/data_package_manifest.json and the CSV prefix
--- landing/<feed>/<package>/<version>/downloads/ (the feed is initial_full or monthly_full).
+-- landing/<feed>/<package>/<version>/downloads/ (the feed is monthly_full).
 -- The Supply Pipeline has already checked that every CSV and the manifest are tagged
 -- NO_THREATS_FOUND, because aws_s3 cannot read object tags. Only <dataset>.csv is read; the
 -- extract-only sub-table CSVs are ignored.

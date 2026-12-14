@@ -286,7 +286,9 @@ handlers that use them; they are not API startup requirements.
 | Variable | Purpose | Default or requirement |
 | --- | --- | --- |
 | `OS_API_KEY` | Secrets Manager secret name (not the key itself, and not an ARN) holding the OS API key. The key is read through `/aws/reference/secretsmanager/<name>` at cold start and re-read every 15 minutes, so a rotated key is picked up without a redeploy. It is never set in the environment. | No default; required when the OS client is used. |
-| `OS_PACKAGES` | Comma-separated package/feed mappings, e.g. `24833=initial_full,20780=daily_cou,12345=monthly_full`. | Required for Discovery feed selection. |
+| `OS_PACKAGES` | Comma-separated package/feed mappings for Discovery, e.g. `20780=daily_cou,24833=monthly_full`. | Required for Discovery feed selection. |
+| `FEED` | Extraction feed: `COU` or `MONTHLY`; `MONTHLY` selects `monthly_full` Landing keys. | Required at extraction start-up. |
+| `OS_PACKAGE_ID` | OS package ID for extraction (e.g. `24833`). | Required at extraction start-up. |
 | `CONTROL_BUCKET` | Unscanned storage for acquisition cursors and operational control state. | Unset; configure for handlers using control storage. |
 | `LANDING_BUCKET` | GuardDuty-scanned storage for manifests and downloaded or extracted data. | Unset; configure for handlers using landing storage. |
 | `EVENT_BUS` | EventBridge bus for acquisition commands. | No default; required when publishing commands. |
@@ -299,13 +301,22 @@ handlers that use them; they are not API startup requirements.
 | `NGD_ADDRESS_SCHEMA` | Configured built address and pre-build address dataset schema version. | `3.0`; must agree with `os_control.schema_contract`. |
 
 Discovery attempts every configured daily package, reporting package-specific failures
-after the remaining packages have been attempted. Download skips an existing ZIP only
+after the remaining packages have been attempted. Monthly FULL extraction derives its
+Landing keys with `KeyLayout` and uses `extraction.monthly.dataset-policies` in
+`acquisition.properties`; its S3 prefixes cannot be configured.
+Download skips an existing ZIP only
 when its supplier MD5 and current S3 version match the stored checksum evidence;
 missing or stale artefacts are overwritten at the deterministic key.
 FULL ZIP extraction uploads only the primary `<dataset>.csv`; recognised ancillary CSV
 members are skipped without inflating them. The separate `orderSummary.json` files
 are still copied. Extraction waits until the ZIP and order summary for every dataset
 declared in the completion manifest are present before initialising unpack state.
+Extraction responses echo the request mode and configured feed, and identify the
+version as `{"data_package":"24833","version_id":"150450"}`. `reason` is null except
+for `NEEDS_ATTENTION`; file-level failures contain `file`, `needsAttention`
+(`true`) and `lastError` (the rejection code). A feed mismatch has
+`reason: FEED_MISMATCH` and an empty `failed` list. Before any files are
+discovered, `filesDone` and `filesRemaining` are both `0`.
 The Scan Lambda is retained as a buildable, non-deployable historical module, but its
 handler rejects invocations and its `uk.gov.companieshouse.address-lookup.ingest`
 notifications are retired by design. FULL extraction checks Landing scan tags directly

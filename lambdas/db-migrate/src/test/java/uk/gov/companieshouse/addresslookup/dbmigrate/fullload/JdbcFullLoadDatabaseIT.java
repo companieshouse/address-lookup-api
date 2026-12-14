@@ -11,6 +11,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -94,6 +95,28 @@ class JdbcFullLoadDatabaseIT {
         assertTrue(unitConnection.getAutoCommit());
         // set_config(..., true) is transaction-local, so the next unit on this connection starts clean.
         assertEquals(DEFAULT_TIMEOUT, show(unitConnection));
+    }
+
+    @Test
+    void latestFullFindsAPartLoadedFullAndTheLaterOfTwo() throws SQLException {
+        try (Statement statement = other.createStatement()) {
+            statement.execute("DROP SCHEMA IF EXISTS os_stage CASCADE");
+            statement.execute("CREATE SCHEMA os_stage");
+            statement.execute("""
+                    CREATE TABLE os_stage.data_package_manifest (
+                        release_id text, mode text, target text, package_id text, version_id text,
+                        created_at timestamptz DEFAULT now())""");
+            assertEquals(Optional.empty(), new JdbcFullLoadDatabase(unitConnection).latestFull());
+
+            statement.execute("INSERT INTO os_stage.data_package_manifest VALUES"
+                    + " ('rel-1', 'FULL', '2026-05-01', '26094', '1'),"
+                    + " ('rel-2', 'FULL', '2026-06-01', '26094', '2'),"
+                    + " ('rel-3', 'COU', '2026-07-01', '26095', '3')");
+        }
+
+        assertEquals(
+                Optional.of(new FullLoadRelease("rel-2", "26094", "2", "2026-06-01")),
+                new JdbcFullLoadDatabase(unitConnection).latestFull());
     }
 
     private static JdbcFullLoadDatabase standIns(Connection connection) {

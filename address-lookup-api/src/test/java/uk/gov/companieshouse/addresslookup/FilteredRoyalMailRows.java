@@ -48,21 +48,21 @@ final class FilteredRoyalMailRows {
             int buildingNumber) {
         jdbcTemplate.update(
                 """
-                INSERT INTO os_data.add_gb_royalmailaddress_v2 (
-                    udprn, versiondate, versionavailablefromdate, changetype, theme, description,
-                    buildingname, buildingnumber, thoroughfare, posttown, postcode, postcodetype,
-                    postcodearea, postcodedistrict, postcodesector, fulladdress, country,
-                    deliverypointsuffix, updatedate, entrydate, easting, northing, latitude,
-                    longitude, geometry, positionalaccuracy, geometryallocationmethod, matchtype,
-                    matchedaddressfeaturetype, release_id
-                ) VALUES (
-                    ?, DATE '2026-10-01', TIMESTAMP '2026-10-01 00:00:00', 'New', 'Address', ?,
-                    ?, ?, ?, 'TEST TOWN', ?, 'Small User', 'ZZ', 'ZZ99', 'ZZ99 9',
-                    ?, 'England', '1A', DATE '2026-10-01', DATE '2026-10-01', 0, 0, 51.0, -1.0,
-                    ST_SetSRID(ST_MakePoint(0, 0), 27700), 'Central Internal Position',
-                    'Matched UPRN', 'Direct', ?, 'als-179-test'
-                )
-                """,
+                        INSERT INTO os_data.add_gb_royalmailaddress_v2 (
+                            udprn, versiondate, versionavailablefromdate, changetype, theme, description,
+                            buildingname, buildingnumber, thoroughfare, posttown, postcode, postcodetype,
+                            postcodearea, postcodedistrict, postcodesector, fulladdress, country,
+                            deliverypointsuffix, updatedate, entrydate, easting, northing, latitude,
+                            longitude, geometry, positionalaccuracy, geometryallocationmethod, matchtype,
+                            matchedaddressfeaturetype, release_id
+                        ) VALUES (
+                            ?, DATE '2026-10-01', TIMESTAMP '2026-10-01 00:00:00', 'New', 'Address', ?,
+                            ?, ?, ?, 'TEST TOWN', ?, 'Small User', 'ZZ', 'ZZ99', 'ZZ99 9',
+                            ?, 'England', '1A', DATE '2026-10-01', DATE '2026-10-01', 0, 0, 51.0, -1.0,
+                            ST_SetSRID(ST_MakePoint(0, 0), 27700), 'Central Internal Position',
+                            'Matched UPRN', 'Direct', ?, 'als-179-test'
+                        )
+                        """,
                 udprn,
                 description,
                 buildingName,

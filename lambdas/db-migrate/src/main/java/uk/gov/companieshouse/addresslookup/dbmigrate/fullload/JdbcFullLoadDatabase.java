@@ -38,12 +38,29 @@ public final class JdbcFullLoadDatabase implements FullLoadDatabase {
     }
 
     @Override
-    public Optional<String> releaseId(String dataPackage, String versionId) {
-        return strings(
-                "SELECT release_id FROM os_stage.data_package_manifest WHERE mode = 'FULL'"
+    public Optional<FullLoadRelease> release(String dataPackage, String versionId) {
+        return releases(
+                "SELECT release_id, package_id, version_id, target"
+                        + " FROM os_stage.data_package_manifest WHERE mode = 'FULL'"
                         + " AND package_id = ? AND version_id = ? ORDER BY created_at DESC",
                 dataPackage,
                 versionId)
+                .stream()
+                .findFirst();
+    }
+
+    @Override
+    public Optional<FullLoadRelease> latestFull() {
+        // release_history only gets its FULL row from full_record_release, at the end of the index phase,
+        // so it cannot see a part-loaded FULL. full_prepare keeps a single FULL manifest row, written
+        // when the FULL is prepared and kept once recorded, so it is the latest FULL in every state; the
+        // ordering mirrors the target rule full_prepare enforces.
+        return releases(
+                "SELECT release_id, package_id, version_id, target"
+                        + " FROM os_stage.data_package_manifest"
+                        + " WHERE mode = 'FULL'"
+                        + " ORDER BY target::date DESC NULLS LAST, created_at DESC"
+                        + " LIMIT 1")
                 .stream()
                 .findFirst();
     }
@@ -149,19 +166,40 @@ public final class JdbcFullLoadDatabase implements FullLoadDatabase {
     }
 
     private List<String> strings(String sql, String... parameters) {
+        return query(sql, parameters, row -> row.getString(1));
+    }
+
+    private List<FullLoadRelease> releases(String sql, String... parameters) {
+        return query(
+                sql,
+                parameters,
+                row -> new FullLoadRelease(row.getString(1), row.getString(2), row.getString(3), row.getString(4)));
+    }
+
+    /** The only place JDBC resources are opened, so a statement is closed even when binding its parameters fails. */
+    private <T> List<T> query(String sql, String[] parameters, RowMapper<T> mapper) {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             for (int i = 0; i < parameters.length; i++)
                 statement.setString(i + 1, parameters[i]);
             try (ResultSet rows = statement.executeQuery()) {
-                var values = new ArrayList<String>();
+                var values = new ArrayList<T>();
                 while (rows.next())
-                    values.add(rows.getString(1));
+                    values.add(mapper.map(rows));
                 return values;
             }
         } catch (SQLException e) {
-            throw new MigrationException(Code.DATABASE_UNAVAILABLE,
-                    "Cannot read FULL load state (SQLState " + e.getSQLState() + "): " + e.getMessage(), e);
+            throw readFailure(e);
         }
+    }
+
+    @FunctionalInterface
+    private interface RowMapper<T> {
+        T map(ResultSet row) throws SQLException;
+    }
+
+    private MigrationException readFailure(SQLException e) {
+        return new MigrationException(Code.DATABASE_UNAVAILABLE,
+                "Cannot read FULL load state (SQLState " + e.getSQLState() + "): " + e.getMessage(), e);
     }
 
     @Override

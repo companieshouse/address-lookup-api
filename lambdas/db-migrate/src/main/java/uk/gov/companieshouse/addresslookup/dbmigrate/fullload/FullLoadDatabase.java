@@ -29,7 +29,14 @@ public interface FullLoadDatabase extends AutoCloseable {
     }
 
     /** The release recorded for the FULL manifest of this package and version, if prepared. */
-    Optional<String> releaseId(String dataPackage, String versionId);
+    Optional<FullLoadRelease> release(String dataPackage, String versionId);
+
+    /**
+     * The latest FULL prepared, part-loaded or recorded, read from its manifest row. Empty until the
+     * first FULL has been prepared, which is what full-status without IDs reports as
+     * {@code NO_FULL_LOADED}.
+     */
+    Optional<FullLoadRelease> latestFull();
 
     /** The enabled datasets in import order. */
     List<String> datasets();

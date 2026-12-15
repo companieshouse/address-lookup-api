@@ -11,20 +11,25 @@ import uk.gov.companieshouse.addresslookup.dbmigrate.fullload.UnitId.Prepare;
  * The state of the import units, worked out from the database. The check only counts as done in the
  * run that executes it.
  */
-record ImportState(String releaseId, List<String> datasets, Set<String> imported) {
+record ImportState(FullLoadRelease release, List<String> datasets, Set<String> imported) {
+
+    /** The release id, null until the prepare unit has run. */
+    String releaseId() {
+        return release == null ? null : release.releaseId();
+    }
 
     UnitCounts counts() {
         int total = datasets.size() + 2;
-        int done = (releaseId == null ? 0 : 1) + (int) datasets.stream().filter(imported::contains).count();
+        int done = (release == null ? 0 : 1) + (int) datasets.stream().filter(imported::contains).count();
         return new UnitCounts(done, total - done);
     }
 
     boolean allDatasetsImported() {
-        return releaseId != null && imported.containsAll(datasets);
+        return release != null && imported.containsAll(datasets);
     }
 
     ImportUnit next() {
-        if (releaseId == null)
+        if (release == null)
             return new Prepare();
         return datasets.stream()
                 .filter(d -> !imported.contains(d))

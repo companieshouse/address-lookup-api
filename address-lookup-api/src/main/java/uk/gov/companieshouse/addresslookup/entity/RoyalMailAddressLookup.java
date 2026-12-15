@@ -40,6 +40,8 @@ public class RoyalMailAddressLookup {
 
     private String postcode;
 
+    @Column(name = "postcodetype") private String postcodeType;
+
     @Column(name = "deliverypointsuffix") private String deliveryPointSuffix;
 
     private Long uprn;
@@ -49,6 +51,8 @@ public class RoyalMailAddressLookup {
     private BigDecimal longitude;
 
     private String country;
+
+    private String description;
 
     public String getId() {
         return id;
@@ -106,6 +110,10 @@ public class RoyalMailAddressLookup {
         return postcode;
     }
 
+    public String getPostcodeType() {
+        return postcodeType;
+    }
+
     public String getDeliveryPointSuffix() {
         return deliveryPointSuffix;
     }
@@ -124,5 +132,9 @@ public class RoyalMailAddressLookup {
 
     public String getCountry() {
         return country;
+    }
+
+    public String getDescription() {
+        return description;
     }
 }

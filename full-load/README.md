@@ -1,6 +1,6 @@
 # FULL load
 
-A FULL load fills the active tables with one monthly FULL of package 26094. It is a manual operation. The `address-lookup-full-load` pipeline in ci-pipelines runs it, one job per stage:
+A FULL load fills the active tables with one monthly FULL of package 26094. It is a manual operation. The `address-lookup-supply` pipeline in ci-pipelines runs it, one job per stage:
 
 | Job | What it does |
 |---|---|
@@ -39,7 +39,7 @@ To change the FULL, change `<env>.json` in a pull request. The commit records wh
 1. Take the API out of service.
 2. Stop COU with the COU start pipeline (ALS-196).
 3. Take an RDS snapshot. There is no FULL rollback.
-4. Run the `address-lookup-full-load` jobs in order.
+4. Run the `address-lookup-supply` jobs in order.
 5. Start COU with the COU start pipeline (ALS-196) with `FORCE=true`.
 6. Return the API to service.
 

@@ -33,6 +33,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import uk.gov.companieshouse.addresslookup.lambda.download.NeedsAttentionException;
+import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadPlan;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.OrderSummary;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.VersionCursor;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
@@ -42,7 +43,6 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
 import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
-import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.DatasetDefault;
 import uk.gov.companieshouse.release.model.Download;
 import uk.gov.companieshouse.release.model.PackageVersionData;
@@ -108,12 +108,12 @@ public final class DiscoveryService {
         return datasets.size();
     }
 
-    public ReleaseManifest discover(Map<String, Object> event) throws PermanentFailureException,
+    public DownloadPlan discover(Map<String, Object> event) throws PermanentFailureException,
             TransientFailureException {
         return discover(detail(event));
     }
 
-    public ReleaseManifest discover(String event) throws PermanentFailureException,
+    public DownloadPlan discover(String event) throws PermanentFailureException,
             TransientFailureException {
         JsonNode input;
         try {
@@ -124,7 +124,7 @@ public final class DiscoveryService {
         return discover(input);
     }
 
-    private ReleaseManifest discover(JsonNode input) throws PermanentFailureException,
+    private DownloadPlan discover(JsonNode input) throws PermanentFailureException,
             TransientFailureException {
         SupplyType mode = deriveMode(input);
 
@@ -133,7 +133,6 @@ public final class DiscoveryService {
         String urlPackageVersionData;
         VersionCursor cursor;
         String packageId;
-        KeyLayout.Feed feed;
         if (mode == FULL) {
             // Get version from input
             JsonNode versionsNode = input.get("versions");
@@ -152,7 +151,6 @@ public final class DiscoveryService {
                                 packageId, configuredFeed, osPackageId),
                         null);
             }
-            feed = KeyLayout.Feed.MONTHLY_FULL;
 
             urlPackageVersionData =
                     properties
@@ -174,7 +172,6 @@ public final class DiscoveryService {
                 throw PermanentFailureException.builder()
                         .description("No Next Version URL").build();
             }
-            feed = KeyLayout.Feed.DAILY_COU;
         }
 
         PackageVersionData packageVersionData = getPackageVersionData(urlPackageVersionData);
@@ -193,7 +190,6 @@ public final class DiscoveryService {
 
         Map<String, OrderSummary> orderSummaries =
                 retrieveAndValidateOrderSummaries(datasetDownloadsMap);
-        var packageVersion = new KeyLayout.PackageVersion(feed, packageId, packageVersionData.id());
 
         LocalDate targetDate = calculateTargetDateIfThereIsAValidOne(orderSummaries);
 
@@ -203,7 +199,6 @@ public final class DiscoveryService {
                     .build();
         }
         LOG.debug("Calculated target date", Map.of("target_date", targetDate.toString()));
-        saveOrderSummaries(orderSummaries, packageVersion);
 
         ReleaseManifest releaseManifest =
                 generateReleaseManifest(
@@ -231,7 +226,13 @@ public final class DiscoveryService {
 
         LOG.info("Discovery completed successfully", Map.of(RELEASE_ID_FIELD, releaseManifest.id().toString()));
 
-        return releaseManifest;
+        // Each *_orderSummary.json is a file to download, like a ZIP. Discovery writes none of them.
+        Map<String, Download> orderSummaryDownloads = new HashMap<>();
+        datasetDownloadsMap.forEach(
+                (dataset, downloads) ->
+                        orderSummaryDownloads.put(dataset.name(), downloads.orderSummaryDownload()));
+
+        return new DownloadPlan(releaseManifest, orderSummaryDownloads);
     }
 
     private SupplyType deriveMode(JsonNode input) {
@@ -513,18 +514,6 @@ public final class DiscoveryService {
     }
 
 
-    private void saveOrderSummaries(
-            Map<String, OrderSummary> orderSummaries, KeyLayout.PackageVersion packageVersion)
-            throws PermanentFailureException, TransientFailureException {
-        for (var entry : orderSummaries.entrySet()) {
-            saveToS3Bucket(
-                    entry.getValue(),
-                    properties.landingBucket(),
-                    KeyLayout.orderSummaryKey(
-                            packageVersion,
-                            Dataset.named(entry.getKey())));
-        }
-    }
 
 
     private <T> T retrieveOSData(String url, Class<T> clazz, String listedFileName)

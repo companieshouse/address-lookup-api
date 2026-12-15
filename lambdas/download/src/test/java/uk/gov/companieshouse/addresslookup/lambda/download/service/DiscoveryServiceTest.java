@@ -14,8 +14,6 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -51,6 +49,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import uk.gov.companieshouse.addresslookup.lambda.download.NeedsAttentionException;
+import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadPlan;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.VersionCursor;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
@@ -59,6 +58,7 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsHttpStatusException;
 import uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils;
 import uk.gov.companieshouse.release.model.DatasetDefault;
+import uk.gov.companieshouse.release.model.Download;
 import uk.gov.companieshouse.release.model.OrderSummary;
 import uk.gov.companieshouse.release.model.PackageVersionData;
 import uk.gov.companieshouse.release.model.ReleaseJson;
@@ -102,7 +102,6 @@ class DiscoveryServiceTest {
                     """;
 
     private static final String CONTROL_BUCKET = "control-bucket",
-            LANDING_BUCKET = "landing-bucket",
             CURSOR_KEY = "control/cursors/20780.json";
 
     private static final String TEST_RELEASE_ID = "12345678-1234-1234-1234-123456789abc";
@@ -219,7 +218,6 @@ class DiscoveryServiceTest {
                         JSON.readTree(readFileFromClasspath("output/output-manifest-COU.json")));
 
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
-        when(properties.landingBucket()).thenReturn(LANDING_BUCKET);
         when(properties.osHttpURLTemplate())
                 .thenReturn(
                         "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}");
@@ -253,19 +251,17 @@ class DiscoveryServiceTest {
                         jsonFileToJsonNode(
                                 "OsData/COU/add_isl_royalmailaddress_orderSummary.json", JSON));
 
-        ReleaseManifest releaseManifest;
+        DownloadPlan downloadPlan;
         try (MockedStatic<UUID> mockedUUID = mockStatic(UUID.class)) {
             mockedUUID.when(() -> UUID.nameUUIDFromBytes(any())).thenReturn(testUUID);
             mockedUUID.when(() -> UUID.fromString(anyString())).thenCallRealMethod();
-            releaseManifest = discoveryService.discover(COU_REQUEST_JSON);
+            downloadPlan = discoveryService.discover(COU_REQUEST_JSON);
         }
 
         verify(s3Client).getObject(request);
         verify(s3Client).putObject(eq(updateCursorRequest), argThat(cursorUpdateMatcher));
-        verifyOrderSummarySaved("landing/daily_cou/20780/150104", "add_gb_royalmailaddress");
-        verifyOrderSummarySaved("landing/daily_cou/20780/150104", "add_isl_royalmailaddress");
-        // The cursor and the 2 order summaries only. Discovery does not write the manifest.
-        verify(s3Client, times(3)).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+        // The cursor only. Discovery writes no order summary and no manifest.
+        verify(s3Client).putObject(any(PutObjectRequest.class), any(RequestBody.class));
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150035");
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104");
         verify(osClient)
@@ -275,6 +271,7 @@ class DiscoveryServiceTest {
                 .json(
                         "https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104/downloads?fileName=add_isl_royalmailaddress_orderSummary.json");
 
+        ReleaseManifest releaseManifest = downloadPlan.manifest();
         assertNotNull(releaseManifest);
         assertEquals(TEST_RELEASE_ID, releaseManifest.id().toString());
         assertEquals(expectedManifest.json(), releaseManifest.json());
@@ -291,7 +288,6 @@ class DiscoveryServiceTest {
                 ReleaseManifest.read(
                         JSON.readTree(readFileFromClasspath("output/output-manifest-Full.json")));
 
-        when(properties.landingBucket()).thenReturn(LANDING_BUCKET);
         when(properties.osHttpURLTemplate())
                 .thenReturn(
                         "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}");
@@ -316,11 +312,11 @@ class DiscoveryServiceTest {
                         jsonFileToJsonNode(
                                 "OsData/Full/add_isl_royalmailaddress_orderSummary.json", JSON));
 
-        ReleaseManifest releaseManifest;
+        DownloadPlan downloadPlan;
         try (MockedStatic<UUID> mockedUUID = mockStatic(UUID.class)) {
             mockedUUID.when(() -> UUID.nameUUIDFromBytes(any())).thenReturn(testUUID);
             mockedUUID.when(() -> UUID.fromString(anyString())).thenCallRealMethod();
-            releaseManifest =
+            downloadPlan =
                     discoveryService.discover(
                             Map.of(
                                     "mode",
@@ -337,13 +333,10 @@ class DiscoveryServiceTest {
                 .json(
                         "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_isl_royalmailaddress_orderSummary.json");
 
-        verify(s3Client, never()).getObject(any(GetObjectRequest.class));
-        verifyOrderSummarySaved("landing/monthly_full/20780/130989", "add_gb_royalmailaddress");
-        verifyOrderSummarySaved("landing/monthly_full/20780/130989", "add_isl_royalmailaddress");
-        // The 2 order summaries only. FULL writes no cursor and Discovery does not write the
-        // manifest.
-        verify(s3Client, times(2)).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+        // FULL reads and writes no cursor. Discovery writes no order summary and no manifest.
+        verifyNoInteractions(s3Client);
 
+        ReleaseManifest releaseManifest = downloadPlan.manifest();
         assertNotNull(releaseManifest);
         assertEquals(TEST_RELEASE_ID, releaseManifest.id().toString());
         assertEquals(expectedManifest.json(), releaseManifest.json());
@@ -352,20 +345,24 @@ class DiscoveryServiceTest {
         assertEquals(49131595L, releaseManifest.json().path("add_isl_royalmailaddress")
                 .path("zip").path("size").asLong());
         assertFalse(releaseManifest.json().has("previous"));
-    }
-
-    private void verifyOrderSummarySaved(String prefix, String dataset) {
-        verify(s3Client).putObject(argThat(
-                        (PutObjectRequest request) ->
-                                request.bucket().equals(LANDING_BUCKET)
-                                        && request.key()
-                                        .equals(
-                                                prefix
-                                                        + "/downloads/"
-                                                        + dataset
-                                                        + "_orderSummary.json")
-                                        && request.ifNoneMatch() == null),
-                any(RequestBody.class));
+        // Each order summary is a file to download, with its size and MD5 from the version
+        // response.
+        assertEquals(
+                Map.of(
+                        "add_gb_royalmailaddress",
+                        new Download(
+                                "add_gb_royalmailaddress_orderSummary.json",
+                                FULL_GB_ROYALMAIL_ORDER_SUMMARY_URL,
+                                191,
+                                "88d9612836865c56652e98924a898cb3"),
+                        "add_isl_royalmailaddress",
+                        new Download(
+                                "add_isl_royalmailaddress_orderSummary.json",
+                                FULL_VERSION_URL
+                                        + "/downloads?fileName=add_isl_royalmailaddress_orderSummary.json",
+                                190,
+                                "301339de37f88995336dad6f0d9f2c2f")),
+                downloadPlan.orderSummaryDownloads());
     }
 
     @Test

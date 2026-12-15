@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -738,6 +739,7 @@ final class StreamingS3Test {
 
         assertEquals(KEY, createRequest.build().key());
         assertNull(createRequest.build().tagging());
+        assertTrue(createRequest.build().metadata().isEmpty());
         assertEquals("upload-id", partRequest.build().uploadId());
         assertEquals(1, partRequest.build().partNumber());
         assertEquals("*", completeRequest.build().ifNoneMatch());
@@ -782,6 +784,7 @@ final class StreamingS3Test {
         var createRequest = CreateMultipartUploadRequest.builder();
         create.getValue().accept(createRequest);
         assertEquals("retention=download", createRequest.build().tagging());
+        assertEquals(Map.of(StreamingS3.MD5_METADATA_KEY, md5), createRequest.build().metadata());
         var completeRequest = CompleteMultipartUploadRequest.builder();
         complete.getValue().accept(completeRequest);
         assertNull(completeRequest.build().ifNoneMatch());

@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadPlan;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadResponse;
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DiscoveryService;
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DownloadService;
@@ -37,8 +38,9 @@ public final class Handler implements RequestHandler<Map<String, Object>, Downlo
     public DownloadResponse handleRequest(Map<String, Object> request, Context context) {
         ReleaseManifest releaseManifest = null;
         try {
-            releaseManifest = discoveryService.discover(request);
-            return service.download(Map.of("manifest", releaseManifest), context);
+            DownloadPlan downloadPlan = discoveryService.discover(request);
+            releaseManifest = downloadPlan.manifest();
+            return service.download(downloadPlan, context);
         } catch (Exception failure) {
             return failureResponse(request, releaseManifest, failure);
         }

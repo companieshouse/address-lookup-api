@@ -56,6 +56,11 @@ public final class FakeS3 {
 
     private final Map<String, String> uploadTagging = new HashMap<>();
 
+    /** User metadata (x-amz-meta-*) by object key, returned by headObject. */
+    public final Map<String, Map<String, String>> metadata = new HashMap<>();
+
+    private final Map<String, Map<String, String>> uploadMetadata = new HashMap<>();
+
     /** Number of upcoming putObject calls to reject with 412, simulating a concurrent writer. */
     public int putConflicts;
 
@@ -139,6 +144,7 @@ public final class FakeS3 {
                 .versionId(versions.getOrDefault(request.key(), DEFAULT_VERSION))
                 .contentLength(bytes == null ? 0L : (long) bytes.length)
                 .eTag(bytes == null ? null : etag(bytes))
+                .metadata(metadata.getOrDefault(request.key(), Map.of()))
                 .build();
     }
 
@@ -162,6 +168,7 @@ public final class FakeS3 {
         if (request.tagging() != null) {
             uploadTagging.put(uploadId, request.tagging());
         }
+        uploadMetadata.put(uploadId, Map.copyOf(request.metadata()));
         return CreateMultipartUploadResponse.builder().uploadId(uploadId).build();
     }
 
@@ -190,6 +197,7 @@ public final class FakeS3 {
                                     return out;
                                 });
         objects.put(upload.key, combined);
+        metadata.put(upload.key, uploadMetadata.remove(request.uploadId()));
         completedKeys.add(upload.key);
         String version = "version-" + completedKeys.size();
         versions.put(upload.key, version);
@@ -198,6 +206,7 @@ public final class FakeS3 {
 
     private AbortMultipartUploadResponse abortMultipartUpload(AbortMultipartUploadRequest request) {
         uploads.remove(request.uploadId());
+        uploadMetadata.remove(request.uploadId());
         abortedUploads++;
         return AbortMultipartUploadResponse.builder().build();
     }
@@ -217,6 +226,8 @@ public final class FakeS3 {
                         || !request.ifMatch().equals(etag(objects.get(request.key())))))
             throw S3Exception.builder().statusCode(412).message("etag mismatch").build();
         objects.put(request.key(), read(body));
+        // A new object version has only the metadata of its own request.
+        metadata.put(request.key(), Map.copyOf(request.metadata()));
         return PutObjectResponse.builder().versionId("put-version").build();
     }
 

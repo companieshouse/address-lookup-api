@@ -53,6 +53,8 @@ public final class StreamingS3 {
     private static final String S3_VERSIONING_MESSAGE = "S3 versioning must be enabled";
     private static final String DEADLINE_MESSAGE =
             "Lambda deadline approaching; retry with a new object key";
+    /** User metadata key sent as x-amz-meta-md5. S3 returns it without the prefix. */
+    public static final String MD5_METADATA_KEY = "md5";
 
     public record Uploaded(String key, String version, String sha256, String md5, long bytes) {}
 
@@ -289,7 +291,11 @@ public final class StreamingS3 {
         return putOverwrite(in, bucket, key, expectedMd5, null, limit, tagging);
     }
 
-    /** As above, and the streamed size must equal {@code expectedSizeBytes}. Null skips the size check. */
+    /**
+     * As above, and the streamed size must equal {@code expectedSizeBytes}. Null skips the size check.
+     * A non-null {@code expectedMd5} is also set as x-amz-meta-md5 when the upload is created. S3
+     * accepts user metadata only at that point. The upload completes only if the MD5 matches.
+     */
     public Uploaded putOverwrite(
             InputStream in,
             String bucket,
@@ -314,7 +320,8 @@ public final class StreamingS3 {
                         expectedMd5 == null ? ChecksumVerifier.none() : ChecksumVerifier.md5(expectedMd5),
                         null,
                         tagging,
-                        expectedSizeBytes));
+                        expectedSizeBytes,
+                        expectedMd5 == null ? null : Map.of(MD5_METADATA_KEY, expectedMd5)));
     }
 
     public static String checksumKey(String key) {
@@ -340,9 +347,13 @@ public final class StreamingS3 {
     private record RecoveryExpectation(String sha256, long bytes) {}
 
     private record UploadOptions(
-            ChecksumVerifier supplier, RecoveryExpectation recovery, String tagging, Long expectedSizeBytes) {
+            ChecksumVerifier supplier,
+            RecoveryExpectation recovery,
+            String tagging,
+            Long expectedSizeBytes,
+            Map<String, String> metadata) {
         UploadOptions(ChecksumVerifier supplier, RecoveryExpectation recovery) {
-            this(supplier, recovery, null, null);
+            this(supplier, recovery, null, null, null);
         }
     }
 
@@ -360,7 +371,10 @@ public final class StreamingS3 {
             ExistingObjectVerificationException {
         String uploadId =
                 s3.createMultipartUpload(
-                        b -> b.bucket(target.bucket()).key(target.key()).tagging(options.tagging()))
+                        b -> b.bucket(target.bucket())
+                                .key(target.key())
+                                .tagging(options.tagging())
+                                .metadata(options.metadata()))
                         .uploadId();
         LOG.info("Multipart upload started", target.logFields());
 

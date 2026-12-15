@@ -27,6 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
+import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadPlan;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadResponse;
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DiscoveryService;
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DownloadService;
@@ -92,10 +93,10 @@ class HandlerTest {
 
     @Test
     void shouldReturnResponseForSuccessfulDownload() throws Exception {
-        Map<String, Object> downloadRequest = Map.of("manifest", testManifest);
+        DownloadPlan downloadPlan = new DownloadPlan(testManifest, Map.of());
 
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifest);
-        when(downloadService.download(downloadRequest, context)).thenReturn(TEST_RESPONSE);
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(downloadPlan);
+        when(downloadService.download(downloadPlan, context)).thenReturn(TEST_RESPONSE);
 
         DownloadResponse response = handler.handleRequest(TEST_FULL_UPDATE_CURSOR_JSON, context);
 
@@ -229,9 +230,9 @@ class HandlerTest {
 
     @Test
     void downloadFailureUsesModeAndVersionFromTheManifest() throws Exception {
-        Map<String, Object> downloadRequest = Map.of("manifest", testManifest);
-        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(testManifest);
-        when(downloadService.download(downloadRequest, context))
+        DownloadPlan downloadPlan = new DownloadPlan(testManifest, Map.of());
+        when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(downloadPlan);
+        when(downloadService.download(downloadPlan, context))
                 .thenThrow(new IllegalArgumentException("Missing manifest entry"));
         when(discoveryService.datasetCount()).thenReturn(6);
 

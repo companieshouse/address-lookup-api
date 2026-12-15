@@ -24,24 +24,25 @@ final class ExtractionPropertiesTest {
                 Map.of("extraction.feed", "MONTHLY", "extraction.os-package-id", "../other"))) {
             assertThrows(
                     RuntimeException.class,
-                    () -> new Binder(new MapConfigurationPropertySource(invalid))
-                            .bind("extraction", Bindable.of(ExtractionProperties.class))
-                            .orElseThrow(IllegalStateException::new),
+                    () -> bindExtractionProperties(invalid),
                     invalid.toString());
         }
         for (String feed : List.of("COU", "MONTHLY")) {
-            var bound =
-                    new Binder(new MapConfigurationPropertySource(
-                            Map.of(
-                                    "extraction.feed", feed,
-                                    "extraction.os-package-id", "24833")))
-                            .bind("extraction", Bindable.of(ExtractionProperties.class))
-                            .orElseThrow(IllegalStateException::new);
+            var bound = bindExtractionProperties(
+                    Map.of(
+                            "extraction.feed", feed,
+                            "extraction.os-package-id", "24833"));
             assertEquals(
                     feed.equals("COU") ? "landing/daily_cou/" : "landing/monthly_full/",
                     uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.feedManifestPrefix(
                             bound.feed().layout()));
         }
+    }
+
+    private static ExtractionProperties bindExtractionProperties(Map<String, String> properties) {
+        return new Binder(new MapConfigurationPropertySource(properties))
+                .bind("extraction", Bindable.of(ExtractionProperties.class))
+                .orElseThrow(IllegalStateException::new);
     }
 
     @Test

@@ -149,12 +149,11 @@ class AddressLookupControllerTest {
     }
 
     @Test
-    void postcode_shouldReturnTheFirstAddressInRepositoryOrder() throws Exception {
-        RoyalMailAddressLookup firstAddress = addressWithLocality("FIRST ROW");
-        RoyalMailAddressLookup secondAddress = addressWithLocality("SECOND ROW");
+    void postcode_shouldReturnTheAddressFoundByTheRepository() throws Exception {
+        RoyalMailAddressLookup address = addressWithLocality("FIRST ROW");
         RoyalMailAddressLookupRepository repository = mock(RoyalMailAddressLookupRepository.class);
         when(repository.findFirstByNormalizedPostcode("SY11EB", EXCLUDE_NOT_YET_BUILT))
-                .thenReturn(Optional.of(firstAddress));
+                .thenReturn(Optional.of(address));
         AddressLookupService realService =
                 new AddressLookupService(
                         repository,

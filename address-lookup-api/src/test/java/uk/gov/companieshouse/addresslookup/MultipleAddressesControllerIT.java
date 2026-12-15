@@ -2,6 +2,7 @@ package uk.gov.companieshouse.addresslookup;
 
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -105,6 +106,8 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                         get("/multiple-addresses/{postcode}", "JE23QF")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(5))
                 .andExpect(
                         jsonPath("$[*].premise")
                                 .value(contains("CLOTHES SENSE, 14", "CURIOSITY COFFEE, 14", "FLAT 1", "INDEX, 2ND FLOOR",
@@ -112,7 +115,12 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                 .andExpect(
                         jsonPath("$[*].addressLine1")
                                 .value(contains("SAND STREET", "SAND STREET", "20 SAND STREET", "24 SAND STREET",
-                                        "SAND STREET")));
+                                        "SAND STREET")))
+                .andExpect(jsonPath("$[?(@.premise == 'CLOTHES SENSE, 14')]").value(hasSize(1)))
+                .andExpect(jsonPath("$[?(@.premise == 'CURIOSITY COFFEE, 14')]").value(hasSize(1)))
+                .andExpect(jsonPath("$[?(@.premise == 'FLAT 1')]").value(hasSize(1)))
+                .andExpect(jsonPath("$[?(@.premise == 'INDEX, 2ND FLOOR')]").value(hasSize(1)))
+                .andExpect(jsonPath("$[?(@.premise == 'THE TASTE')]").value(hasSize(1)));
     }
 
     /**
@@ -126,13 +134,21 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                         get("/multiple-addresses/{postcode}", "CB39DA")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(
                         jsonPath("$[*].premise")
                                 .value(contains("UNIVERSITY OF CAMBRIDGE, FACULTY OF CLASSICS",
                                         "UNIVERSITY OF CAMBRIDGE, FACULTY OF PHILOSOPHY")))
                 .andExpect(
                         jsonPath("$[*].addressLine1")
-                                .value(contains("SIDGWICK AVENUE", "SIDGWICK AVENUE")));
+                                .value(contains("SIDGWICK AVENUE", "SIDGWICK AVENUE")))
+                .andExpect(
+                        jsonPath("$[?(@.premise == 'UNIVERSITY OF CAMBRIDGE, FACULTY OF CLASSICS')]")
+                                .value(hasSize(1)))
+                .andExpect(
+                        jsonPath("$[?(@.premise == 'UNIVERSITY OF CAMBRIDGE, FACULTY OF PHILOSOPHY')]")
+                                .value(hasSize(1)));
     }
 
     /**
@@ -146,12 +162,20 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                         get("/multiple-addresses/{postcode}", "DN209ED")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(
                         jsonPath("$[*].premise")
                                 .value(contains("4", "4")))
                 .andExpect(
                         jsonPath("$[*].addressLine1")
-                                .value(contains("DUNNS LANE, CHURCH STREET", "CHURCH STREET")));
+                                .value(contains("DUNNS LANE, CHURCH STREET", "CHURCH STREET")))
+                .andExpect(
+                        jsonPath("$[?(@.premise == '4' && @.addressLine1 == 'DUNNS LANE, CHURCH STREET')]")
+                                .value(hasSize(1)))
+                .andExpect(
+                        jsonPath("$[?(@.premise == '4' && @.addressLine1 == 'CHURCH STREET')]")
+                                .value(hasSize(1)));
     }
 
     @ParameterizedTest

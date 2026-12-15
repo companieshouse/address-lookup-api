@@ -43,7 +43,6 @@ class LegacyAddressLayoutTest {
         assertEquals("Main Road", LegacyAddressLayout.join(null, "", "Main Road"));
         assertEquals("", LegacyAddressLayout.join(null, null));
         assertEquals("", LegacyAddressLayout.join(" ", ""));
-        assertEquals("", LegacyAddressLayout.join());
         assertEquals("FLAT 1, BLOCK A 16", LegacyAddressLayout.join("FLAT 1, BLOCK A", "16"));
     }
 

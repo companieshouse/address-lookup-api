@@ -63,11 +63,17 @@ final class LegacyAddressLayout {
     /**
      * A single layout rule.
      *
+     * ALS - 158: Builds the premise by joining organisation, department and legacy premise with
+     * comma-spaces, excluding blanks. Formats address line 1 using dependent thoroughfare and
+     * thoroughfare, preserving existing building number rules.
+     *
      * @param description human-readable summary of the address shape, with example postcodes
      * @param presentParts the exact set of {@link #DECIDING_PARTS} an address must have for this
      *     rule to apply; deciding parts not listed must be absent or blank
-     * @param premise parts joined with spaces to form the legacy premise
-     * @param addressLine1 parts joined with spaces to form the legacy address line 1
+     * @param premise parts joined with organisation, department and legacy premise with comma-spaces,
+     *     excluding blanks.
+     * @param addressLine1 parts joined with spaces, and formats the street using dependent
+     *     thoroughfare and thoroughfare while preserving existing building number placement rules.
      */
     record Rule(
             String description,

@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -215,7 +214,7 @@ class LegacyAddressMapperTest {
                 () -> assertEquals("RIVERSIDE", legacy.addressLine2()),
                 () -> assertEquals("HIGH STREET", withoutPremise.addressLine1()),
                 () -> assertEquals("RIVERSIDE", withoutPremise.addressLine2()));
-        verify(address, times(1)).getDependentThoroughfare();
+        verify(address).getDependentThoroughfare();
         verify(address, never()).getDoubleDependentLocality();
     }
 

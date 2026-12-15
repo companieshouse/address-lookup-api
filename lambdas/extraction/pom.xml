@@ -13,10 +13,6 @@
     <name>address-lookup-lambda-extraction</name>
     <packaging>jar</packaging>
 
-    <properties>
-        <aws-sdk.version>2.54.2</aws-sdk.version>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>${project.groupId}</groupId>
@@ -56,7 +52,6 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>
-                <version>3.5.0</version>
                 <executions>
                     <execution>
                         <phase>package</phase>

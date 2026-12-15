@@ -42,6 +42,10 @@ module "lambda" {
     LOCK_TIMEOUT             = var.lock_timeout
     # Break-glass only: set to true by hand for a <env>-db-schema-repair run, then back.
     ALLOW_REPAIR = "false"
+    # The FULL load commands (full-import, full-build-indexes) refuse to run unless this is true.
+    # full-status is always allowed.
+    ALLOW_FULL_LOAD = tostring(var.allow_full_load)
+    LANDING_BUCKET  = local.landing_bucket_name
     # The SSM endpoint (terraform/groups/aurora) has private DNS off, so the
     # AWS SDK is pointed at it explicitly.
     AWS_ENDPOINT_URL_SSM = local.ssm_endpoint_url
@@ -73,7 +77,7 @@ module "lambda" {
 
 resource "aws_cloudwatch_metric_alarm" "errors" {
   alarm_name        = "${module.lambda.lambda_function_name}-errors"
-  alarm_description = "A ${module.lambda.lambda_function_name} invocation failed. Check the Concourse ${var.environment}-db-schema-migrate job and the function's logs."
+  alarm_description = "A ${module.lambda.lambda_function_name} invocation failed. Check the Concourse ${var.environment}-db-schema-migrate job, or the Supply Pipeline FULL load job when a full-* command failed, and the function's logs."
 
   namespace   = "AWS/Lambda"
   metric_name = "Errors"

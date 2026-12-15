@@ -2,11 +2,17 @@ package uk.gov.companieshouse.addresslookup.mapper;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +33,24 @@ class LegacyAddressMapperTest {
     private final LegacyAddressMapper mapper = Mappers.getMapper(LegacyAddressMapper.class);
 
     @Mock private RoyalMailAddressLookup address;
+
+    @Test
+    void mapperUsesNamedTypeSafeMethodsAndHasNoDuplicateJoin() throws IOException {
+        String source = Files.readString(
+                Path.of("src/main/java/uk/gov/companieshouse/addresslookup/mapper/LegacyAddressMapper.java"));
+
+        assertFalse(source.contains("expression = \"java("));
+        assertFalse(Pattern.compile("default\\s+String\\s+join\\s*\\(").matcher(source).find());
+        assertTrue(source.contains("qualifiedByName = \"premise\""));
+        assertTrue(source.contains("qualifiedByName = \"addressLine1\""));
+        assertTrue(source.contains("qualifiedByName = \"addressLine2\""));
+        assertTrue(source.contains("qualifiedByName = \"streetOrLocality\""));
+        assertTrue(source.contains("@Named(\"premise\")"));
+        assertTrue(source.contains("@Named(\"addressLine1\")"));
+        assertTrue(source.contains("@Named(\"addressLine2\")"));
+        assertTrue(source.contains("@Named(\"streetOrLocality\")"));
+        assertTrue(source.contains("@Mapping(target = \"premise\", ignore = true)"));
+    }
 
     static Stream<Arguments> layouts() {
         return Stream.of(
@@ -153,26 +177,6 @@ class LegacyAddressMapperTest {
                 () -> assertEquals("", legacy.addressLine2()),
                 () -> assertEquals("", withoutPremise.addressLine1()),
                 () -> assertEquals("", withoutPremise.addressLine2()));
-    }
-
-    @Test
-    void joinTrimsPartsAndOmitsBlankValues() {
-        assertEquals("Main Road High Street", mapper.join(" Main Road ", " ", "High Street"));
-    }
-
-    @Test
-    void joinHandlesSingleNullEmptyAndAllBlankInputs() {
-        assertAll(
-                () -> assertEquals("Main Road", mapper.join("Main Road", null)),
-                () -> assertEquals("Main Road", mapper.join(null, "", "Main Road")),
-                () -> assertEquals("", mapper.join(null, null)),
-                () -> assertEquals("", mapper.join(" ", "")),
-                () -> assertEquals("", mapper.join()));
-    }
-
-    @Test
-    void joinKeepsPunctuationInsideParts() {
-        assertEquals("FLAT 1, BLOCK A 16", mapper.join("FLAT 1, BLOCK A", "16"));
     }
 
     @Test

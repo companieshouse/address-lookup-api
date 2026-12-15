@@ -37,6 +37,17 @@ class LegacyAddressLayoutTest {
     }
 
     @Test
+    void joinTrimsPartsOmitsBlankValuesAndPreservesPunctuation() {
+        assertEquals("Main Road High Street", LegacyAddressLayout.join(" Main Road ", " ", "High Street"));
+        assertEquals("Main Road", LegacyAddressLayout.join("Main Road", null));
+        assertEquals("Main Road", LegacyAddressLayout.join(null, "", "Main Road"));
+        assertEquals("", LegacyAddressLayout.join(null, null));
+        assertEquals("", LegacyAddressLayout.join(" ", ""));
+        assertEquals("", LegacyAddressLayout.join());
+        assertEquals("FLAT 1, BLOCK A 16", LegacyAddressLayout.join("FLAT 1, BLOCK A", "16"));
+    }
+
+    @Test
     void ruleCountEqualsCombinationCount() {
         Set<Set<Part>> distinct =
                 LegacyAddressLayout.RULES.stream()

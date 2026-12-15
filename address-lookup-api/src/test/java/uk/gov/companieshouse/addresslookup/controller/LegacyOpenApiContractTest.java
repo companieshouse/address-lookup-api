@@ -69,9 +69,12 @@ class LegacyOpenApiContractTest {
     @Test
     void validatesSingleAndMultipleAddressResponses() throws Exception {
         RoyalMailAddressLookup address = new RoyalMailAddressLookup();
+        ReflectionTestUtils.setField(address, "organisationName", "COMPANIES HOUSE");
+        ReflectionTestUtils.setField(address, "departmentName", "TEAM ATLAS");
         ReflectionTestUtils.setField(address, "postcode", "SY1 1EB");
         ReflectionTestUtils.setField(address, "buildingNumber", 10);
         ReflectionTestUtils.setField(address, "thoroughfare", "ST. MARYS STREET");
+        ReflectionTestUtils.setField(address, "dependentThoroughfare", "THE MEWS");
         ReflectionTestUtils.setField(address, "postTown", "SHREWSBURY");
         when(repository.findFirstByNormalizedPostcode("SY11EB", true)).thenReturn(Optional.of(address));
         when(repository.findByNormalizedPostcode("SY11EB", true)).thenReturn(List.of(address));

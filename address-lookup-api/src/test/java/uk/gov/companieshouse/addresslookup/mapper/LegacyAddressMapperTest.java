@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.Mockito.lenient;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -54,26 +55,42 @@ class LegacyAddressMapperTest {
 
     static Stream<Arguments> layouts() {
         return Stream.of(
-                // sub, name, number, expected premise, expected line 1
-                Arguments.of(null, null, null, "", "HIGH STREET"),
-                Arguments.of(null, null, 14, "14", "HIGH STREET"),
-                Arguments.of(null, "UNIT R2", null, "UNIT R2", "HIGH STREET"),
-                Arguments.of(null, "UNIT R2", 33, "UNIT R2", "33 HIGH STREET"),
-                Arguments.of("FLAT 2", null, null, "FLAT 2", "HIGH STREET"),
-                Arguments.of("FLAT 2", null, 40, "FLAT 2", "40 HIGH STREET"),
-                Arguments.of("101", "GREEN COURT", null, "101 GREEN COURT", "HIGH STREET"),
-                Arguments.of(
+                // organization, department, sub, name, number, expected premise, expected line 1
+                Arguments.of(null, null, null, null, null, "", "HIGH STREET"),
+                Arguments.of(null, null, null, null, 14, "14", "HIGH STREET"),
+                Arguments.of(null, null, null, "UNIT R2", null, "UNIT R2", "HIGH STREET"),
+                Arguments.of(null, null, null, "UNIT R2", 33, "UNIT R2", "33 HIGH STREET"),
+                Arguments.of(null, null, "FLAT 2", null, null, "FLAT 2", "HIGH STREET"),
+                Arguments.of(null, null, "FLAT 2", null, 40, "FLAT 2", "40 HIGH STREET"),
+                Arguments.of(null, null, "101", "GREEN COURT", null, "101 GREEN COURT", "HIGH STREET"),
+                Arguments.of(null, null,
                         "FLAT 1",
                         "SOVEREIGN HOUSE",
                         16,
                         "FLAT 1 SOVEREIGN HOUSE",
+                        "16 HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, null, null, null, "COMPANIES HOUSE", "HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, null, null, 14, "COMPANIES HOUSE, 14", "HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, null, "UNIT R2", null, "COMPANIES HOUSE, UNIT R2", "HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, null, "UNIT R2", 33, "COMPANIES HOUSE, UNIT R2", "33 HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, "FLAT 2", null, null, "COMPANIES HOUSE, FLAT 2", "HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, "FLAT 2", null, 40, "COMPANIES HOUSE, FLAT 2", "40 HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null, "101", "GREEN COURT", null, "COMPANIES HOUSE, 101 GREEN COURT",
+                        "HIGH STREET"),
+                Arguments.of("COMPANIES HOUSE", null,
+                        "FLAT 1",
+                        "SOVEREIGN HOUSE",
+                        16,
+                        "COMPANIES HOUSE, FLAT 1 SOVEREIGN HOUSE",
                         "16 HIGH STREET"));
     }
 
     @ParameterizedTest
     @MethodSource("layouts")
     void mapsPremiseAndAddressLine1ByComponentCombination(
-            String sub, String name, Integer number, String premise, String line1) {
+            String organization, String department, String sub, String name, Integer number, String premise, String line1) {
+        when(address.getOrganisationName()).thenReturn(organization);
+        when(address.getDepartmentName()).thenReturn(department);
         when(address.getSubBuildingName()).thenReturn(sub);
         when(address.getBuildingName()).thenReturn(name);
         when(address.getBuildingNumber()).thenReturn(number);
@@ -92,6 +109,24 @@ class LegacyAddressMapperTest {
         when(address.getBuildingNumber()).thenReturn(null);
 
         assertEquals("", mapper.toPremise(address));
+    }
+
+    static Stream<Arguments> organisationAndDepartmentPremises() {
+        return Stream.of(
+                Arguments.of("COMPANIES HOUSE", "LEGAL DEPARTMENT", "COMPANIES HOUSE, LEGAL DEPARTMENT"),
+                Arguments.of(null, "LEGAL DEPARTMENT", "LEGAL DEPARTMENT"),
+                Arguments.of("COMPANIES HOUSE", null, "COMPANIES HOUSE"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("organisationAndDepartmentPremises")
+    void legacyAddressMappingPremiseUsesOrganisationAndDepartment(
+            String organisation, String department, String expectedPremise) {
+        when(address.getOrganisationName()).thenReturn(organisation);
+        when(address.getDepartmentName()).thenReturn(department);
+        when(address.getBuildingNumber()).thenReturn(null);
+
+        assertEquals(expectedPremise, mapper.toLegacyAddress(address, ENGLAND).premise());
     }
 
     @Test
@@ -114,7 +149,84 @@ class LegacyAddressMapperTest {
     }
 
     @Test
-    void legacyAddressMappingIgnoresDependentThoroughfareAndDoubleDependentLocality() {
+    void addressLine1IncludesDependentThoroughfareWithThoroughfare() {
+        when(address.getThoroughfare()).thenReturn("HIGH STREET");
+        when(address.getDependentThoroughfare()).thenReturn("UPPER");
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+
+        assertEquals("UPPER, HIGH STREET", legacy.addressLine1());
+
+    }
+
+    @Test
+    void addressLine1IncludesDependentThoroughfareWithThoroughfareAndDependentLocality() {
+        when(address.getThoroughfare()).thenReturn("HIGH STREET");
+        when(address.getDependentThoroughfare()).thenReturn("UPPER");
+        when(address.getDependentLocality()).thenReturn("RIVERSIDE");
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+
+        assertEquals("UPPER, HIGH STREET", legacy.addressLine1());
+
+    }
+
+    @Test
+    void addressLine1WithOnlyDependentThoroughfareResultsBlank() {
+        lenient().when(address.getDependentThoroughfare()).thenReturn("UPPER");
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+
+        assertEquals("", legacy.addressLine1());
+
+    }
+
+    @Test
+    void addressLine1IncludesDependentThoroughfareWithoutThoroughfare() {
+        when(address.getThoroughfare()).thenReturn(null);
+        lenient().when(address.getDependentThoroughfare()).thenReturn("UPPER");
+        when(address.getDependentLocality()).thenReturn("RIVERSIDE");
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+
+        assertEquals("RIVERSIDE", legacy.addressLine1());
+        assertEquals("", legacy.addressLine2());
+
+    }
+
+    @Test
+    void addressLine1IncludesDependentThoroughfareWithThoroughfareAndNumberInPremise() {
+
+        when(address.getSubBuildingName()).thenReturn("101");
+        when(address.getBuildingName()).thenReturn("GREEN COURT");
+        when(address.getBuildingNumber()).thenReturn(null);
+        when(address.getThoroughfare()).thenReturn("HIGH STREET");
+        when(address.getDependentThoroughfare()).thenReturn("UPPER");
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+
+        assertEquals("101 GREEN COURT", legacy.premise());
+        assertEquals("UPPER, HIGH STREET", legacy.addressLine1());
+
+    }
+
+    @Test
+    void addressLine1IncludesDependentThoroughfareWithThoroughfareAndBuildingNumber() {
+
+        when(address.getBuildingName()).thenReturn("UNIT R2");
+        when(address.getBuildingNumber()).thenReturn(33);
+        when(address.getThoroughfare()).thenReturn("HIGH STREET");
+        when(address.getDependentThoroughfare()).thenReturn("UPPER");
+
+        LegacyAddress legacy = mapper.toLegacyAddress(address, ENGLAND);
+
+        assertEquals("UNIT R2", legacy.premise());
+        assertEquals("33 UPPER, HIGH STREET", legacy.addressLine1());
+
+    }
+
+    @Test
+    void legacyAddressMappingIncludesDependentThoroughfareAndIgnoresDoubleDependentLocality() {
         when(address.getThoroughfare()).thenReturn("HIGH STREET");
         when(address.getDependentLocality()).thenReturn("RIVERSIDE");
 
@@ -126,7 +238,7 @@ class LegacyAddressMapperTest {
                 () -> assertEquals("RIVERSIDE", legacy.addressLine2()),
                 () -> assertEquals("HIGH STREET", withoutPremise.addressLine1()),
                 () -> assertEquals("RIVERSIDE", withoutPremise.addressLine2()));
-        verify(address, never()).getDependentThoroughfare();
+        verify(address).getDependentThoroughfare();
         verify(address, never()).getDoubleDependentLocality();
     }
 

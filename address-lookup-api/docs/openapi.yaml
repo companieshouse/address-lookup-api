@@ -77,6 +77,12 @@ paths:
         an empty array. Results are ordered by building number, building
         name, organisation name and UDPRN, then GB before the islands.
         Border-area country values are empty strings on this route.
+
+        Where an address contains a dependant thoroughfare, this will be
+        included in the first line of the address (in contrast to the /postcode/
+        endpoint which never includes this). Results also include the premise,
+        which contains the organisation name and department if present as well
+        as building name or number.
       parameters:
         - $ref: '#/components/parameters/Postcode'
       responses:
@@ -115,6 +121,21 @@ paths:
                       addressLine2: null
                       postTown: GATESHEAD
                       country: ''
+                dependantThoroughfare:
+                  summary: Illustrative addresses distinguished by dependant thoroughfare
+                  value:
+                    - postcode: DN20 9ED
+                      premise: '4'
+                      addressLine1: DUNNS LANE, CHURCH STREET
+                      addressLine2: HIBALDSTOW
+                      postTown: BRIGG
+                      country: GB-ENG
+                    - postcode: DN20 9ED
+                      premise: '4'
+                      addressLine1: CHURCH STREET
+                      addressLine2: HIBALDSTOW
+                      postTown: BRIGG
+                      country: GB-ENG
                 noMatches:
                   summary: No matching addresses
                   value: []

@@ -1230,7 +1230,7 @@ class DatabaseFeedIT {
 
     private static void assertLocalFixtures() throws SQLException {
         assertEquals(694, rowCount(TABLES.get(0), "local"));
-        assertEquals(273, rowCount(TABLES.get(1), "local"));
+        assertEquals(282, rowCount(TABLES.get(1), "local"));
         assertEquals(30, scenarioPostcodeRowCount());
         assertEquals("d1122a3868c28205a5716d5c2b99a02b", contentHash(TABLES.get(0)));
         assertEquals("7f9f3d38d5c7a3ae5e4637efce7e8456", contentHash(TABLES.get(1)));

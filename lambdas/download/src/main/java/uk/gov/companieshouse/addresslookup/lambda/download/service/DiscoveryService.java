@@ -217,15 +217,17 @@ public final class DiscoveryService {
                 "Generated release manifest",
                 Map.of(RELEASE_ID_FIELD, releaseManifest.id().toString()));
 
-        saveManifest(releaseManifest, packageVersion);
+        // The manifest is kept in memory. DownloadService writes it when every file is present.
+        // FULL never reads or writes a cursor. The COU cursor is not changed here (ALS-153).
+        if (mode != FULL) {
+            cursor =
+                    new VersionCursor(
+                            packageId,
+                            packageVersionData.id(),
+                            targetDate.format(DateTimeFormatter.ISO_LOCAL_DATE));
 
-        cursor =
-                new VersionCursor(
-                        packageId,
-                        packageVersionData.id(),
-                        targetDate.format(DateTimeFormatter.ISO_LOCAL_DATE));
-
-        saveOrUpdateCursorToS3Bucket(cursor, packageId);
+            saveOrUpdateCursorToS3Bucket(cursor, packageId);
+        }
 
         LOG.info("Discovery completed successfully", Map.of(RELEASE_ID_FIELD, releaseManifest.id().toString()));
 
@@ -270,7 +272,6 @@ public final class DiscoveryService {
     private void saveToS3Bucket(Object payload, String bucket, String key)
             throws PermanentFailureException, TransientFailureException {
         try {
-            payload = payload instanceof ReleaseManifest manifest ? manifest.json() : payload;
             s3Client.putObject(
                     PutObjectRequest.builder()
                             .bucket(bucket)
@@ -511,12 +512,6 @@ public final class DiscoveryService {
         return UUID.nameUUIDFromBytes(json.getBytes(StandardCharsets.UTF_8));
     }
 
-    private void saveManifest(
-            ReleaseManifest releaseManifest, KeyLayout.PackageVersion packageVersion)
-            throws PermanentFailureException, TransientFailureException {
-        String pathKey = KeyLayout.dataPackageManifestKey(packageVersion);
-        saveToS3Bucket(releaseManifest, properties.landingBucket(), pathKey);
-    }
 
     private void saveOrderSummaries(
             Map<String, OrderSummary> orderSummaries, KeyLayout.PackageVersion packageVersion)

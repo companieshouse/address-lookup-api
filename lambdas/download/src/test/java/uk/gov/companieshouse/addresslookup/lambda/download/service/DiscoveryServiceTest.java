@@ -14,6 +14,8 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -96,15 +98,6 @@ class DiscoveryServiceTest {
                         "dataPackageId": "20780",
                         "lastProcessedVersionId": "150104",
                         "lastProcessedDate": "2026-10-06"
-                      }
-                    """;
-
-    private static final String TEST_FULL_UPDATE_CURSOR_JSON =
-            """
-                      {
-                        "dataPackageId": "20780",
-                        "lastProcessedVersionId": "130989",
-                        "lastProcessedDate": "2026-05-01"
                       }
                     """;
 
@@ -217,21 +210,13 @@ class DiscoveryServiceTest {
                         .key(CURSOR_KEY)
                         .contentType("application/json")
                         .build();
-        PutObjectRequest saveManifestRequest =
-                PutObjectRequest.builder()
-                        .bucket(LANDING_BUCKET)
-                        .key("landing/daily_cou/20780/150104/manifest/data_package_manifest.json")
-                        .contentType("application/json")
-                        .build();
 
         S3PutRequestBodyMatcher<VersionCursor> cursorUpdateMatcher =
                 new S3PutRequestBodyMatcher<>(TEST_COU_UPDATE_CURSOR_JSON, VersionCursor.class);
 
-        S3PutReleaseManifestRequestBodyMatcher manifestMatcher =
-                new S3PutReleaseManifestRequestBodyMatcher(
-                        ReleaseManifest.read(
-                                JSON.readTree(
-                                        readFileFromClasspath("output/output-manifest-COU.json"))));
+        ReleaseManifest expectedManifest =
+                ReleaseManifest.read(
+                        JSON.readTree(readFileFromClasspath("output/output-manifest-COU.json")));
 
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
         when(properties.landingBucket()).thenReturn(LANDING_BUCKET);
@@ -277,9 +262,10 @@ class DiscoveryServiceTest {
 
         verify(s3Client).getObject(request);
         verify(s3Client).putObject(eq(updateCursorRequest), argThat(cursorUpdateMatcher));
-        verify(s3Client).putObject(eq(saveManifestRequest), argThat(manifestMatcher));
         verifyOrderSummarySaved("landing/daily_cou/20780/150104", "add_gb_royalmailaddress");
         verifyOrderSummarySaved("landing/daily_cou/20780/150104", "add_isl_royalmailaddress");
+        // The cursor and the 2 order summaries only. Discovery does not write the manifest.
+        verify(s3Client, times(3)).putObject(any(PutObjectRequest.class), any(RequestBody.class));
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150035");
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104");
         verify(osClient)
@@ -291,6 +277,7 @@ class DiscoveryServiceTest {
 
         assertNotNull(releaseManifest);
         assertEquals(TEST_RELEASE_ID, releaseManifest.id().toString());
+        assertEquals(expectedManifest.json(), releaseManifest.json());
         assertEquals(471, releaseManifest.json().path("add_gb_royalmailaddress")
                 .path("zip").path("size").asLong());
         assertEquals(473, releaseManifest.json().path("add_isl_royalmailaddress")
@@ -300,31 +287,10 @@ class DiscoveryServiceTest {
 
     @Test
     void shouldReturnReleaseIdForFULLRequestValidDatasetAndSuccessfullySent() throws Exception {
-        PutObjectRequest updateCursorRequest =
-                PutObjectRequest.builder()
-                        .bucket(CONTROL_BUCKET)
-                        .key(CURSOR_KEY)
-                        .contentType("application/json")
-                        .build();
-        PutObjectRequest saveManifestRequest =
-                PutObjectRequest.builder()
-                        .bucket(LANDING_BUCKET)
-                        .key("landing/monthly_full/20780/130989/manifest/data_package_manifest.json")
-                        .contentType("application/json")
-                        .build();
+        ReleaseManifest expectedManifest =
+                ReleaseManifest.read(
+                        JSON.readTree(readFileFromClasspath("output/output-manifest-Full.json")));
 
-
-        S3PutRequestBodyMatcher<VersionCursor> cursorUpdateMatcher =
-                new S3PutRequestBodyMatcher<>(TEST_FULL_UPDATE_CURSOR_JSON, VersionCursor.class);
-
-        S3PutReleaseManifestRequestBodyMatcher manifestMatcher =
-                new S3PutReleaseManifestRequestBodyMatcher(
-                        ReleaseManifest.read(
-                                JSON.readTree(
-                                        readFileFromClasspath(
-                                                "output/output-manifest-Full.json"))));
-
-        when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
         when(properties.landingBucket()).thenReturn(LANDING_BUCKET);
         when(properties.osHttpURLTemplate())
                 .thenReturn(
@@ -371,13 +337,16 @@ class DiscoveryServiceTest {
                 .json(
                         "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_isl_royalmailaddress_orderSummary.json");
 
-        verify(s3Client).putObject(eq(updateCursorRequest), argThat(cursorUpdateMatcher));
-        verify(s3Client).putObject(eq(saveManifestRequest), argThat(manifestMatcher));
+        verify(s3Client, never()).getObject(any(GetObjectRequest.class));
         verifyOrderSummarySaved("landing/monthly_full/20780/130989", "add_gb_royalmailaddress");
         verifyOrderSummarySaved("landing/monthly_full/20780/130989", "add_isl_royalmailaddress");
+        // The 2 order summaries only. FULL writes no cursor and Discovery does not write the
+        // manifest.
+        verify(s3Client, times(2)).putObject(any(PutObjectRequest.class), any(RequestBody.class));
 
         assertNotNull(releaseManifest);
         assertEquals(TEST_RELEASE_ID, releaseManifest.id().toString());
+        assertEquals(expectedManifest.json(), releaseManifest.json());
         assertEquals(1512259626L, releaseManifest.json().path("add_gb_royalmailaddress")
                 .path("zip").path("size").asLong());
         assertEquals(49131595L, releaseManifest.json().path("add_isl_royalmailaddress")
@@ -911,32 +880,6 @@ class DiscoveryServiceTest {
                 } catch (Exception exception) {
                     exception.printStackTrace();
                     return false;
-                }
-                return valid;
-            }
-
-            @Override
-            public Class<RequestBody> type() {
-                return RequestBody.class;
-            }
-        }
-
-    private record S3PutReleaseManifestRequestBodyMatcher(ReleaseManifest expectedManifest)
-                implements ArgumentMatcher<RequestBody> {
-
-        @Override
-            public boolean matches(RequestBody requestBody) {
-                boolean valid = false;
-                try {
-                    ReleaseManifest test =
-                            ReleaseManifest.read(
-                                    JSON.readTree(requestBody.contentStreamProvider().newStream()));
-                    if (expectedManifest != null) {
-                        assertEquals(expectedManifest.json(), test.json());
-                    }
-                    valid = true;
-                } catch (Exception exception) {
-                    exception.printStackTrace();
                 }
                 return valid;
             }

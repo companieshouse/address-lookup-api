@@ -312,7 +312,7 @@ final class DownloadServiceTest {
         supplierFixed.set(true);
         assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
                 "159159", 1, 0, List.of()), service.download(downloadEvent, context()));
-        assertEquals(new DownloadResponse(DownloadResponse.Status.NOTHING_NEW, SupplyType.FULL,
+        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
                 "159159", 1, 0, List.of()), service.download(downloadEvent, context()));
         verify(os, times(5)).download(anyString());
         assertEquals(1, s3.completedKeys.size());
@@ -597,12 +597,54 @@ final class DownloadServiceTest {
         when(context.getRemainingTimeInMillis()).thenReturn(900000);
         assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
                 "159159", 1, 0, List.of()), service.download(event(manifest), context));
-        assertEquals(new DownloadResponse(DownloadResponse.Status.NOTHING_NEW, SupplyType.FULL,
+        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
                 "159159", 1, 0, List.of()), service.download(event(manifest), context));
         assertEquals(List.of(zipKey), s3.completedKeys);
         verify(os).download(anyString());
         assertArrayEquals(zip, s3.objects.get(zipKey));
         assertTrue(s3.objects.keySet().stream().noneMatch(k -> k.endsWith(".receipt.json")));
+    }
+
+    @Test
+    void manifestIsWrittenOnlyWhenEveryFileIsPresent() throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        JsonNode manifest = manifestWithSelectedMd5(md5(zip));
+        var s3 = new FakeS3();
+        when(os.download(anyString()))
+                .thenThrow(new OsHttpStatusException(500))
+                .thenReturn(new ByteArrayInputStream(zip));
+        var service = new DownloadService(s3.client(), os, properties());
+        var downloadEvent = event(manifest);
+
+        assertEquals(failedResponse(DownloadResponse.Status.IN_PROGRESS),
+                service.download(downloadEvent, context()));
+        assertFalse(s3.objects.containsKey(PLAN_KEY), "no manifest while a file is missing");
+
+        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
+                "159159", 1, 0, List.of()), service.download(downloadEvent, context()));
+        assertEquals(
+                ReleaseManifest.read(manifest).json(), JSON.readTree(s3.objects.get(PLAN_KEY)));
+    }
+
+    @Test
+    void presentFilesAndManifestReturnCompleteWithoutRewritingTheManifest() throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        JsonNode manifest = manifestWithSelectedMd5(md5(zip));
+        var s3 = new FakeS3();
+        when(os.download(anyString())).thenReturn(new ByteArrayInputStream(zip));
+        var service = new DownloadService(s3.client(), os, properties());
+        service.download(event(manifest), context());
+        byte[] storedManifest = s3.objects.get(PLAN_KEY);
+        // A later run builds the manifest from a new version response, for example with a new URL.
+        JsonNode laterManifest = manifest.deepCopy();
+        ((ObjectNode) laterManifest.path(DATASET).path("zip"))
+                .put("url", "https://api.os.uk/downloads/v1/later-url");
+
+        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
+                "159159", 1, 0, List.of()), service.download(event(laterManifest), context()));
+
+        verify(os).download(anyString());
+        assertArrayEquals(storedManifest, s3.objects.get(PLAN_KEY));
     }
 
     @ParameterizedTest

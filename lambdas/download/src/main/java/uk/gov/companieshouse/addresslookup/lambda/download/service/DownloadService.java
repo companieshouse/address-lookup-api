@@ -77,16 +77,14 @@ public final class DownloadService {
         String landingBucket = properties.landingBucket();
 
         int filesDone = 0;
-        boolean anyFileDownloaded = false;
         List<String> filesFailed = new ArrayList<>();
         DownloadResponse.Status failureStatus = null;
 
         for (DatasetDefault dataset : properties.datasets()) {
             try {
-                String result = processDataSet(dataset.name(), manifestReleaseId, packageVersion,
+                processDataSet(dataset.name(), manifestReleaseId, packageVersion,
                         landingBucket, manifestNode, context);
                 filesDone++;
-                anyFileDownloaded |= "ZIP_SCAN".equals(result);
             } catch (Exception failure) {
                 // A failed file does not stop the run. It is downloaded again on the next run.
                 RunFailure runFailure = RunFailure.from(failure);
@@ -117,10 +115,15 @@ public final class DownloadService {
         DownloadResponse.Status status;
         if (failureStatus != null) {
             status = failureStatus;
-        } else if (anyFileDownloaded) {
-            status = DownloadResponse.Status.COMPLETE;
         } else {
-            status = DownloadResponse.Status.NOTHING_NEW;
+            // Every file is present, so write the manifest last. An existing manifest is never
+            // replaced (ifNoneMatch). The result is COMPLETE even if nothing was downloaded.
+            String manifestKey = KeyLayout.dataPackageManifestKey(packageVersion);
+            store.immutable(landingBucket, manifestKey, manifestNode);
+            LOG.info(
+                    "Manifest in place",
+                    Map.of(LOG_RELEASE_ID, manifestReleaseId, "s3_key", manifestKey));
+            status = DownloadResponse.Status.COMPLETE;
         }
 
         return new DownloadResponse(status, releaseManifest.type(),
@@ -128,7 +131,7 @@ public final class DownloadService {
                 filesFailed);
     }
 
-    private String processDataSet(String dataset, String manifestReleaseId, KeyLayout.PackageVersion packageVersion,
+    private void processDataSet(String dataset, String manifestReleaseId, KeyLayout.PackageVersion packageVersion,
                                 String landingBucket, JsonNode manifest, Context context
                                 ) throws PermanentFailureException, TransientFailureException {
         LOG.info(
@@ -174,7 +177,7 @@ public final class DownloadService {
                 && store.version(landingBucket, zipUploadS3Path)
                 .equals(evidence.path("versionId").asText())) {
             LOG.info("Download already present", Map.of("s3_key", zipUploadS3Path));
-            return "SKIPPED";
+            return;
         }
 
         String sanitizedDatasetUrl = sanitizeUrl(datasetUrl);
@@ -211,8 +214,6 @@ public final class DownloadService {
                         Objects.toString(dataset),
                         "s3_key",
                         Objects.toString(upload.key())));
-
-        return "ZIP_SCAN";
     }
 
     private static ReleaseManifest validateEvent(Map<String, Object> event) {

@@ -5,7 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.amazonaws.services.lambda.runtime.Context;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -29,6 +32,7 @@ import uk.gov.companieshouse.addresslookup.lambda.extraction.exception.Transient
 import uk.gov.companieshouse.addresslookup.lambda.extraction.service.ExtractionComponent;
 import uk.gov.companieshouse.addresslookup.lambda.extraction.service.ExtractionResult;
 import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AcquisitionApplication;
+import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport;
 
 @ExtendWith(MockitoExtension.class)
 class HandlerTest {
@@ -65,9 +69,39 @@ class HandlerTest {
     void returnsFullExtractionResult() throws Exception {
         Mockito.when(service.extract(TEST_EVENT, context)).thenReturn(TEST_RESPONSE);
 
-        ExtractionResult response = handler.handleRequest(TEST_EVENT, context);
+        assertEquals(
+                RuntimeSupport.JSON.readTree(
+                        """
+                                {"status":"COMPLETE","mode":"FULL","feed":"MONTHLY","reason":null,
+                                 "version":{"data_package":"24833","version_id":"150450"},
+                                 "filesDone":2,"filesRemaining":0,"failed":[]}
+                                """),
+                RuntimeSupport.JSON.readTree(invoke()));
+    }
 
-        assertEquals(TEST_RESPONSE, response);
+    @Test
+    void serializesNeedsAttentionResultAtResponseBoundary() throws Exception {
+        Mockito.when(service.extract(TEST_EVENT, context))
+                .thenReturn(new ExtractionResult(
+                        ExtractionResult.Status.NEEDS_ATTENTION,
+                        "FULL",
+                        "MONTHLY",
+                        "THREATS_FOUND",
+                        new ExtractionResult.Version("24833", "150450"),
+                        0,
+                        1,
+                        List.of(new ExtractionResult.Failure("file.zip", true, "THREATS_FOUND"))));
+
+        assertEquals(
+                RuntimeSupport.JSON.readTree(
+                        """
+                                {"status":"NEEDS_ATTENTION","mode":"FULL","feed":"MONTHLY",
+                                 "reason":"THREATS_FOUND",
+                                 "version":{"data_package":"24833","version_id":"150450"},
+                                 "filesDone":0,"filesRemaining":1,
+                                 "failed":[{"file":"file.zip","needsAttention":true,"lastError":"THREATS_FOUND"}]}
+                                """),
+                RuntimeSupport.JSON.readTree(invoke()));
     }
 
     @Test
@@ -78,7 +112,7 @@ class HandlerTest {
         var thrown =
                 assertThrows(
                         PermanentExtractionException.class,
-                        () -> handler.handleRequest(TEST_EVENT, context));
+                        this::invoke);
         assertSame(failure, thrown.getCause());
     }
 
@@ -89,7 +123,7 @@ class HandlerTest {
 
         assertThrows(
                 TransientExtractionException.class,
-                () -> handler.handleRequest(TEST_EVENT, context));
+                this::invoke);
     }
 
     @Test
@@ -100,10 +134,10 @@ class HandlerTest {
 
         assertThrows(
                 TransientExtractionException.class,
-                () -> handler.handleRequest(TEST_EVENT, context));
+                this::invoke);
         assertThrows(
                 PermanentExtractionException.class,
-                () -> handler.handleRequest(TEST_EVENT, context));
+                this::invoke);
     }
 
     @ParameterizedTest
@@ -114,7 +148,7 @@ class HandlerTest {
         var thrown =
                 assertThrows(
                         PermanentExtractionException.class,
-                        () -> handler.handleRequest(TEST_EVENT, context));
+                        this::invoke);
         assertSame(failure, thrown.getCause());
     }
 
@@ -133,7 +167,7 @@ class HandlerTest {
         var thrown =
                 assertThrows(
                         ExtractionFailureException.class,
-                        () -> handler.handleRequest(TEST_EVENT, context));
+                        this::invoke);
         assertEquals("extraction failed {IllegalStateException}", thrown.getMessage());
     }
 
@@ -145,8 +179,16 @@ class HandlerTest {
         var thrown =
                 assertThrows(
                         TransientExtractionException.class,
-                        () -> handler.handleRequest(TEST_EVENT, context));
+                        this::invoke);
         assertEquals("extraction failed {Something went wrong!!}", thrown.getMessage());
         assertSame(failure, thrown.getCause());
+    }
+
+    private String invoke() throws IOException {
+        var input =
+                new ByteArrayInputStream(RuntimeSupport.JSON.writeValueAsBytes(TEST_EVENT));
+        var output = new ByteArrayOutputStream();
+        handler.handleRequest(input, output, context);
+        return output.toString(StandardCharsets.UTF_8);
     }
 }

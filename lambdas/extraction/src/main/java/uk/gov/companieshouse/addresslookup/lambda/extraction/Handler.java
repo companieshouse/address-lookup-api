@@ -1,7 +1,13 @@
 package uk.gov.companieshouse.addresslookup.lambda.extraction;
 
+import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
+
 import com.amazonaws.services.lambda.runtime.Context;
-import com.amazonaws.services.lambda.runtime.RequestHandler;
+import com.amazonaws.services.lambda.runtime.RequestStreamHandler;
+import com.fasterxml.jackson.core.type.TypeReference;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.Map;
 import uk.gov.companieshouse.addresslookup.lambda.extraction.exception.ExtractionFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.extraction.exception.TransientExtractionException;
@@ -11,13 +17,20 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.AcquisitionAppl
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
 
-public final class Handler implements RequestHandler<Map<String, Object>, ExtractionResult> {
+public final class Handler implements RequestStreamHandler {
     private static final Logger LOG = LoggerFactory.getLogger(Handler.class.getName());
 
     private final ExtractionComponent service =
             AcquisitionApplication.start(ExtractionComponent.class);
 
-    public ExtractionResult handleRequest(Map<String, Object> event, Context context) {
+    @Override
+    public void handleRequest(InputStream input, OutputStream output, Context context)
+            throws IOException {
+        Map<String, Object> event = JSON.readValue(input, new TypeReference<>() {});
+        JSON.writeValue(output, extract(event, context));
+    }
+
+    private ExtractionResult extract(Map<String, Object> event, Context context) {
         try {
             return service.extract(event, context);
         } catch (Exception e) {

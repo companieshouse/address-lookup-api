@@ -86,7 +86,7 @@ class AddressLookupServiceTest {
     }
 
     @Test
-    void lookupLegacyAddressesPassesOneCountryFromTheUpperCasedRequestPostcode() {
+    void lookupLegacyAddressesUsesPostcodeFallbackForEachAddress() {
         RoyalMailAddressLookup firstAddress = mock(RoyalMailAddressLookup.class);
         RoyalMailAddressLookup secondAddress = mock(RoyalMailAddressLookup.class);
         LegacyAddress legacyAddress = new LegacyAddress("DG8 9JA", "1", "Street", "", "Town", "");
@@ -99,6 +99,29 @@ class AddressLookupServiceTest {
 
         verify(legacyAddressMapper).toLegacyAddress(firstAddress, "");
         verify(legacyAddressMapper).toLegacyAddress(secondAddress, "");
+    }
+
+    @Test
+    void lookupLegacyAddressesResolvesCountrySeparatelyForEachAddress() {
+        RoyalMailAddressLookup englishAddress = mock(RoyalMailAddressLookup.class);
+        RoyalMailAddressLookup scottishAddress = mock(RoyalMailAddressLookup.class);
+        RoyalMailAddressLookup unmatchedAddress = mock(RoyalMailAddressLookup.class);
+        LegacyAddress english =
+                new LegacyAddress("TD15 1UY", "BOUNDARY HOUSE", null, null, null, "GB-ENG");
+        LegacyAddress scottish =
+                new LegacyAddress("TD15 1UY", "BORDER COTTAGE", null, null, null, "GB-SCT");
+        LegacyAddress unmatched = new LegacyAddress("TD15 1UY", "OTHER", null, null, null, "");
+        when(englishAddress.getCountry()).thenReturn("England");
+        when(scottishAddress.getCountry()).thenReturn("Scotland");
+        when(repository.findByNormalizedPostcode("TD151UY", EXCLUDE_NOT_YET_BUILT))
+                .thenReturn(List.of(englishAddress, scottishAddress, unmatchedAddress));
+        when(legacyAddressMapper.toLegacyAddress(englishAddress, "GB-ENG")).thenReturn(english);
+        when(legacyAddressMapper.toLegacyAddress(scottishAddress, "GB-SCT")).thenReturn(scottish);
+        when(legacyAddressMapper.toLegacyAddress(unmatchedAddress, "")).thenReturn(unmatched);
+
+        assertEquals(
+                List.of(english, scottish, unmatched),
+                service.lookupLegacyAddressesByPostcode("TD151UY"));
     }
 
     @Test
@@ -135,11 +158,24 @@ class AddressLookupServiceTest {
     @Test
     void lookupLegacyAddressPassesNullCountryForABorderAreaPostcode() {
         RoyalMailAddressLookup address = mock(RoyalMailAddressLookup.class);
-        when(repository.findByNormalizedPostcode("DG89JA", EXCLUDE_NOT_YET_BUILT)).thenReturn(List.of(address));
+        when(repository.findByNormalizedPostcode("DG89JA", EXCLUDE_NOT_YET_BUILT))
+                .thenReturn(List.of(address));
 
         service.lookupLegacyAddressByPostcode("dg89ja");
 
         verify(legacyAddressMapper).toLegacyAddressWithoutPremise(address, null);
+    }
+
+    @Test
+    void lookupLegacyAddressPrefersOsCountryForBorderPostcode() {
+        RoyalMailAddressLookup address = mock(RoyalMailAddressLookup.class);
+        when(address.getCountry()).thenReturn("Scotland");
+        when(repository.findByNormalizedPostcode("DG89JA", EXCLUDE_NOT_YET_BUILT))
+                .thenReturn(List.of(address));
+
+        service.lookupLegacyAddressByPostcode("dg89ja");
+
+        verify(legacyAddressMapper).toLegacyAddressWithoutPremise(address, "GB-SCT");
     }
 
     @Test

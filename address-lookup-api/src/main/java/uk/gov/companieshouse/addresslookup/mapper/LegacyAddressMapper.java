@@ -15,7 +15,7 @@ public interface LegacyAddressMapper {
      * Maps an address for /multiple-addresses.
      *
      * @param address address to map
-     * @param country country worked out once from the request postcode, see {@link LegacyCountry}
+     * @param country country resolved from the address and request postcode, see {@link LegacyCountry}
      * @return the legacy address with a premise
      */
     @Mapping(target = "premise", expression = "java(toPremise(address))")
@@ -28,7 +28,7 @@ public interface LegacyAddressMapper {
      * Maps an address for /postcode.
      *
      * @param address address to map
-     * @param country country worked out once from the request postcode, see {@link LegacyCountry}
+     * @param country country resolved from the address and request postcode, see {@link LegacyCountry}
      * @return the legacy address without a premise
      */
     @Mapping(target = "premise", expression = "java((String) null)")

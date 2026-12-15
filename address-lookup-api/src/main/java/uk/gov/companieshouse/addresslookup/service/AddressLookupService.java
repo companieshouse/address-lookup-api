@@ -39,19 +39,24 @@ public class AddressLookupService {
     }
 
     public List<LegacyAddress> lookupLegacyAddressesByPostcode(String postcode) {
-        String country = LegacyCountry.forMultipleAddresses(normalizePostcode(postcode));
+        String normalizedPostcode = normalizePostcode(postcode);
         return findByPostcode(postcode).stream()
-                .map(address -> legacyAddressMapper.toLegacyAddress(address, country))
+                .map(address -> legacyAddressMapper.toLegacyAddress(
+                        address,
+                        LegacyCountry.forMultipleAddresses(
+                                address.getCountry(), normalizedPostcode)))
                 // Legacy /multiple-addresses leaves out addresses with no premise.
                 .filter(address -> address.premise() != null && !address.premise().isBlank())
                 .toList();
     }
 
     public Optional<LegacyAddress> lookupLegacyAddressByPostcode(String postcode) {
-        String country = LegacyCountry.forPostcode(normalizePostcode(postcode));
+        String normalizedPostcode = normalizePostcode(postcode);
         return findByPostcode(postcode).stream()
                 .findFirst()
-                .map(address -> legacyAddressMapper.toLegacyAddressWithoutPremise(address, country));
+                .map(address -> legacyAddressMapper.toLegacyAddressWithoutPremise(
+                        address,
+                        LegacyCountry.forPostcode(address.getCountry(), normalizedPostcode)));
     }
 
     /**

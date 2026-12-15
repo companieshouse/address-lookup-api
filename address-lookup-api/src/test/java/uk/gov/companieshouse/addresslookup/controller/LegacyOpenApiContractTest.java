@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
@@ -72,6 +73,7 @@ class LegacyOpenApiContractTest {
         ReflectionTestUtils.setField(address, "buildingNumber", 10);
         ReflectionTestUtils.setField(address, "thoroughfare", "ST. MARYS STREET");
         ReflectionTestUtils.setField(address, "postTown", "SHREWSBURY");
+        when(repository.findFirstByNormalizedPostcode("SY11EB", true)).thenReturn(Optional.of(address));
         when(repository.findByNormalizedPostcode("SY11EB", true)).thenReturn(List.of(address));
 
         MvcResult single = mockMvc.perform(get(SINGLE_PATH, "SY11EB")).andReturn();
@@ -97,8 +99,10 @@ class LegacyOpenApiContractTest {
         assertResponseMatchesContract(
                 SINGLE_PATH, 404, mockMvc.perform(get(SINGLE_PATH, "ZZ11ZZ")).andReturn());
 
-        when(repository.findByNormalizedPostcode("SY11EB", true))
-                .thenThrow(new DataAccessResourceFailureException("database is down"));
+        DataAccessResourceFailureException databaseError =
+                new DataAccessResourceFailureException("database is down");
+        when(repository.findFirstByNormalizedPostcode("SY11EB", true)).thenThrow(databaseError);
+        when(repository.findByNormalizedPostcode("SY11EB", true)).thenThrow(databaseError);
         assertResponseMatchesContract(
                 SINGLE_PATH, 404, mockMvc.perform(get(SINGLE_PATH, "SY11EB")).andReturn());
         assertResponseMatchesContract(
@@ -121,7 +125,7 @@ class LegacyOpenApiContractTest {
         ReflectionTestUtils.setField(address, "postcode", "SY1 1EB");
         ReflectionTestUtils.setField(address, "thoroughfare", "ST. MARYS STREET");
         ReflectionTestUtils.setField(address, "postTown", "SHREWSBURY");
-        when(repository.findByNormalizedPostcode("SY11EB", true)).thenReturn(List.of(address));
+        when(repository.findFirstByNormalizedPostcode("SY11EB", true)).thenReturn(Optional.of(address));
 
         MvcResult actual = mockMvc.perform(get(SINGLE_PATH, "SY11EB")).andReturn();
         assertResponseMatchesContract(SINGLE_PATH, 200, actual);
@@ -220,11 +224,16 @@ class LegacyOpenApiContractTest {
         try (InputStream input =
                 LegacyOpenApiContractTest.class.getResourceAsStream("/contract/openapi.yaml")) {
             if (input == null) {
-                throw new IllegalStateException("docs/openapi.yaml is missing from test resources");
+                throw new IllegalStateException(
+                        "/contract/openapi.yaml is missing from test resources "
+                                + "(copied from address-lookup-api/docs/openapi.yaml by the pom testResource)");
             }
             return YAML_MAPPER.readTree(input);
         } catch (IOException exception) {
-            throw new UncheckedIOException("Cannot read docs/openapi.yaml", exception);
+            throw new UncheckedIOException(
+                    "Cannot read /contract/openapi.yaml from test resources "
+                            + "(copied from address-lookup-api/docs/openapi.yaml by the pom testResource)",
+                    exception);
         }
     }
 }

@@ -318,6 +318,8 @@ class DatabaseFeedIT {
                             statement,
                             "SELECT count(*) FROM os_control.schema_contract WHERE NOT enabled"));
             assertEquals(12, activeIndexSnapshot(statement).size());
+            // Before any FULL: full-status without IDs has nothing to report (NO_FULL_LOADED).
+            assertLatestFull(statement);
 
             assertImportFails(
                     landing, statement, "rel-1", gbRows + 1, islRows, "27700", "2.0",
@@ -391,6 +393,8 @@ class DatabaseFeedIT {
 
             // Re-running both replaces the release in place.
             importAll(statement);
+            // Imported but not yet recorded: full-status without IDs already reports this FULL.
+            assertLatestFull(statement, "rel-1", "p1", "v1", "2026-05-01");
             assertEquals(0, activeIndexSnapshot(statement).size());
             assertEquals(
                     0,
@@ -403,6 +407,8 @@ class DatabaseFeedIT {
             assertEquals(12, activeIndexSnapshot(statement).size());
 
             assertFullLoadResult(statement, gbRows, islRows);
+            // After the FULL: full-status without IDs reports that release, with its target.
+            assertLatestFull(statement, "rel-1", "p1", "v1", "2026-05-01");
 
             assertEquals(
                     "AL003",
@@ -446,6 +452,30 @@ class DatabaseFeedIT {
                             "SELECT count(*) FROM os_stage.data_package_manifest WHERE release_id"
                                     + " = 'rel-2'"));
             buildIndexes(statement, "rel-2");
+            // Of two recorded FULLs, full-status without IDs reports the later one.
+            assertLatestFull(statement, "rel-2", "p1", "v1", "2026-06-01");
+        }
+    }
+
+    /** Mirrors JdbcFullLoadDatabase.latestFull(), which runs this lookup for full-status without IDs. */
+    private static final String LATEST_FULL_SQL = """
+            SELECT release_id, package_id, version_id, target
+            FROM os_stage.data_package_manifest
+            WHERE mode = 'FULL'
+            ORDER BY target::date DESC NULLS LAST, created_at DESC
+            LIMIT 1""";
+
+    /** Asserts what full-status without IDs would report; no expected columns means NO_FULL_LOADED. */
+    private static void assertLatestFull(Statement statement, String... expected) throws SQLException {
+        try (ResultSet rs = statement.executeQuery(LATEST_FULL_SQL)) {
+            if (expected.length == 0) {
+                assertFalse(rs.next(), "no FULL has been recorded, so full-status reports NO_FULL_LOADED");
+                return;
+            }
+            assertTrue(rs.next(), "full-status should report " + String.join("/", expected));
+            for (int i = 0; i < expected.length; i++)
+                assertEquals(expected[i], rs.getString(i + 1));
+            assertFalse(rs.next(), "only the latest FULL is reported");
         }
     }
 
@@ -580,7 +610,7 @@ class DatabaseFeedIT {
 
     private static void copyToLanding(Path file, String name) {
         POSTGRES.copyFileToContainer(
-                MountableFile.forHostPath(file), LANDING_DIRECTORY + "downloads/" + name);
+                MountableFile.forHostPath(file, 0644), LANDING_DIRECTORY + "downloads/" + name);
     }
 
     private static void writeAndCopyManifest(
@@ -615,7 +645,7 @@ class DatabaseFeedIT {
                         + ngdV3Manifest("add_isl_prebuildaddress", "4258")
                         + "}");
         POSTGRES.copyFileToContainer(
-                MountableFile.forHostPath(landing.resolve("manifest.json")),
+                MountableFile.forHostPath(landing.resolve("manifest.json"), 0644),
                 LANDING_DIRECTORY + "manifest/data_package_manifest.json");
     }
 

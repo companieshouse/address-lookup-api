@@ -119,6 +119,23 @@ class HandlerTest {
     }
 
     @Test
+    void statusWithoutIdsIsRoutedToTheFullLoadServiceWithNullIds() {
+        // Regression: the log fields are built with Map.of, which rejects null values, so a
+        // {"command":"full-status"} without IDs used to fail before reaching the service.
+        var fullLoadService = org.mockito.Mockito.mock(FullLoadService.class);
+        var routed = new Handler(migrationService, () -> fullLoadService);
+        var request = new FullLoadRequest(FullLoadCommand.FULL_STATUS, null, null);
+        var outcome = org.mockito.Mockito.mock(FullLoadOutcome.class);
+        Map<String, Object> result = Map.of("status", "NEEDS_ATTENTION", "reason", "NO_FULL_LOADED");
+        when(outcome.status()).thenReturn(FullLoadStatus.NEEDS_ATTENTION);
+        when(outcome.toMap()).thenReturn(result);
+        when(fullLoadService.handle(org.mockito.ArgumentMatchers.eq(request), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(outcome);
+
+        assertSame(result, routed.handleRequest(Map.of("command", "full-status"), lambdaContext));
+    }
+
+    @Test
     void validEventIsParsedAndTheServiceResultIsReturned() {
         var expectedRequest =
                 new MigrationRequest(Command.INFO, SNAPSHOT_KEY, VERSION_ID, SHA256_HEX);

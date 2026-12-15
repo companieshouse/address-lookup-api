@@ -81,17 +81,21 @@ public final class Handler implements RequestHandler<Map<String, Object>, Map<St
     private Map<String, Object> handleFullLoad(Map<String, Object> event, Context context) {
         FullLoadRequest request = FullLoadRequest.parse(event);
         String command = request.command().wireName();
+        // full-status may be invoked without IDs, and Map.of rejects null values, so the IDs are
+        // stringified and logged as "null" when the request leaves them out.
+        String dataPackage = String.valueOf(request.dataPackage());
+        String versionId = String.valueOf(request.versionId());
         LOG.info(
                 "db-migration-lambda full load start",
-                Map.of(COMMAND, command, "dataPackage", request.dataPackage(), VERSION_ID, request.versionId()));
+                Map.of(COMMAND, command, "dataPackage", dataPackage, VERSION_ID, versionId));
         try {
             FullLoadOutcome result = fullLoadService.get().handle(request, context::getRemainingTimeInMillis);
             LOG.info(
                     "db-migration-lambda full load finished",
                     Map.of(
                             COMMAND, command,
-                            "dataPackage", request.dataPackage(),
-                            VERSION_ID, request.versionId(),
+                            "dataPackage", dataPackage,
+                            VERSION_ID, versionId,
                             STATUS, result.status().name(),
                             "unit", result.unit().orElse("null"),
                             "reason", result.reason().orElse("null"),

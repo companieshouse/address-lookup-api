@@ -8,6 +8,7 @@ import com.amazonaws.services.lambda.runtime.Context;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -102,6 +104,54 @@ class HandlerTest {
                                  "failed":[{"file":"file.zip","needsAttention":true,"lastError":"THREATS_FOUND"}]}
                                 """),
                 RuntimeSupport.JSON.readTree(invoke()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "[]", "true", "\"not an object\"", "{broken"})
+    void rejectsMalformedOrNonObjectInputAsPermanent(String input) {
+        var event = new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8));
+        var output = new ByteArrayOutputStream();
+        var thrown =
+                assertThrows(
+                        PermanentExtractionException.class,
+                        () -> handler.handleRequest(event, output, context));
+
+        assertEquals("extraction failed {Invalid extraction request}", thrown.getMessage());
+        Mockito.verifyNoInteractions(service);
+    }
+
+    @Test
+    void rejectsNullInputAsPermanent() {
+        var event = new ByteArrayInputStream("null".getBytes(StandardCharsets.UTF_8));
+        var output = new ByteArrayOutputStream();
+        var thrown =
+                assertThrows(
+                        PermanentExtractionException.class,
+                        () -> handler.handleRequest(event, output, context));
+
+        assertEquals("extraction failed {Invalid extraction request}", thrown.getMessage());
+        Mockito.verifyNoInteractions(service);
+    }
+
+    @Test
+    void leavesResponseWriteFailureAsIOException() throws Exception {
+        Mockito.when(service.extract(TEST_EVENT, context)).thenReturn(TEST_RESPONSE);
+        var writeFailure = new IOException("Response stream closed");
+        OutputStream output =
+                new OutputStream() {
+                    @Override
+                    public void write(int value) throws IOException {
+                        throw writeFailure;
+                    }
+                };
+        var input = new ByteArrayInputStream(RuntimeSupport.JSON.writeValueAsBytes(TEST_EVENT));
+
+        var thrown =
+                assertThrows(
+                        IOException.class,
+                        () -> handler.handleRequest(input, output, context));
+
+        assertSame(writeFailure, thrown);
     }
 
     @Test

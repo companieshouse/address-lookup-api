@@ -47,20 +47,23 @@ public final class Handler implements RequestHandler<Map<String, Object>, Downlo
     }
 
     // Mode and version come from the manifest when discovery has finished. Otherwise they come
-    // from the request. The version is only in the request for FULL mode.
+    // from the request. The version is only in the request for FULL mode. No file of the version
+    // is counted here, because a failure here is not tied to one file download.
     private DownloadResponse failureResponse(
             Map<String, Object> request, ReleaseManifest releaseManifest, Exception failure) {
         SupplyType mode;
-        String versionId;
+        DownloadResponse.Version version;
         if (releaseManifest != null) {
             mode = releaseManifest.type();
-            versionId = releaseManifest.versionId();
+            version =
+                    new DownloadResponse.Version(
+                            releaseManifest.dataPackageId(), releaseManifest.versionId());
         } else {
             JsonNode requestDetail = requestDetailOrEmpty(request);
             mode = modeOrNull(requestDetail.path("mode").asText());
-            JsonNode versionIdNode = requestDetail.path("versions").path("version_id");
-            versionId = versionIdNode.isTextual() ? versionIdNode.asText() : null;
+            version = requestVersionOrNull(requestDetail.path("versions"));
         }
+        String versionId = version == null ? null : version.version_id();
         RunFailure runFailure = RunFailure.from(failure);
         String failedFileName =
                 failure instanceof NeedsAttentionException needsAttention
@@ -72,13 +75,32 @@ public final class Handler implements RequestHandler<Map<String, Object>, Downlo
                 failure,
                 failureLogFields(failure, runFailure, mode, versionId, failedFileName));
 
+        // reason is set only for NEEDS_ATTENTION. It keeps the code of the failure, for example
+        // FEED_MISMATCH.
+        String reason =
+                runFailure.status() == DownloadResponse.Status.NEEDS_ATTENTION
+                        ? runFailure.reasonCode()
+                        : null;
         return new DownloadResponse(
                 runFailure.status(),
                 mode,
-                versionId,
+                discoveryService.feed(),
+                reason,
+                version,
                 0,
-                discoveryService.datasetCount(),
-                failedFileName == null ? List.of() : List.of(failedFileName));
+                0,
+                List.of());
+    }
+
+    private static DownloadResponse.Version requestVersionOrNull(JsonNode versionsNode) {
+        JsonNode dataPackageNode = versionsNode.path("data_package");
+        JsonNode versionIdNode = versionsNode.path("version_id");
+        if (!dataPackageNode.isTextual() && !versionIdNode.isTextual()) {
+            return null;
+        }
+        return new DownloadResponse.Version(
+                dataPackageNode.isTextual() ? dataPackageNode.asText() : null,
+                versionIdNode.isTextual() ? versionIdNode.asText() : null);
     }
 
     private static JsonNode requestDetailOrEmpty(Map<String, Object> request) {

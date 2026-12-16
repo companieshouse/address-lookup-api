@@ -104,8 +104,8 @@ public final class DiscoveryService {
         check(osPackageId.matches("\\d+"), "Invalid OS_PACKAGE_ID: expected digits only");
     }
 
-    public int datasetCount() {
-        return datasets.size();
+    public String feed() {
+        return configuredFeed;
     }
 
     public DownloadPlan discover(Map<String, Object> event) throws PermanentFailureException,

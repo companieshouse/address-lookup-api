@@ -78,6 +78,13 @@ final class DownloadServiceTest {
             "landing/monthly_full/12345/159159/manifest/data_package_manifest.json";
     private static final String RELEASE_ID = "4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56";
     private static final String DATASET = "add_gb_royalmailaddress";
+    private static final String FEED = "MONTHLY";
+    private static final DownloadResponse.Version VERSION =
+            new DownloadResponse.Version("12345", "159159");
+    private static final String NOT_STARTED = "Not started";
+    private static final String BUILT_ADDRESS = "add_gb_builtaddress";
+    private static final String BUILT_ADDRESS_ORDER_SUMMARY_FILE_NAME =
+            BUILT_ADDRESS + "_orderSummary.json";
     private static final String ZIP_KEY =
             "landing/monthly_full/12345/159159/downloads/" + DATASET + ".zip";
     private static final String ORDER_SUMMARY_FILE_NAME = DATASET + "_orderSummary.json";
@@ -108,8 +115,7 @@ final class DownloadServiceTest {
 
         var service = new DownloadService(s3.client(), os, properties());
 
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), service.download(plan(manifest), context));
+        assertEquals(completeResponse(), service.download(plan(manifest), context));
 
         String expectedZipKey = "landing/monthly_full/12345/159159/downloads/" + DATASET + ".zip";
         verify(os).download(expectedUrl);
@@ -160,8 +166,7 @@ final class DownloadServiceTest {
 
         var service = new DownloadService(s3.client(), os, properties());
 
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), service.download(plan(manifest), context));
+        assertEquals(completeResponse(), service.download(plan(manifest), context));
 
         assertEquals(1, s3.completedKeys.size());
     }
@@ -180,7 +185,7 @@ final class DownloadServiceTest {
         var service = new DownloadService(s3.client(), os, properties());
 
         assertEquals(
-                needsAttentionResponse(), service.download(plan(), context));
+                needsAttentionResponse("CHECKSUM_MISMATCH"), service.download(plan(), context));
         assertTrue(s3.objects.keySet().stream().noneMatch(k -> k.endsWith(".receipt.json")));
     }
 
@@ -220,7 +225,7 @@ final class DownloadServiceTest {
             stopCapturingStructuredLogs(appender);
         }
 
-        assertEquals(needsAttentionResponse(), response);
+        assertEquals(needsAttentionResponse("CHECKSUM_MISMATCH"), response);
         verify(os, times(2)).download(anyString());
         assertEquals(2, s3.abortedUploads, "each mismatched upload should be aborted");
         assertTrue(s3.completedKeys.isEmpty(), "checksum mismatch must not complete a ZIP object");
@@ -245,8 +250,7 @@ final class DownloadServiceTest {
         var service = new DownloadService(s3.client(), os, properties());
 
         assertEquals(
-                new DownloadResponse(
-                        DownloadResponse.Status.COMPLETE, SupplyType.FULL, "159159", 1, 0, List.of()),
+                completeResponse(),
                 service.download(plan(), context));
         verify(os, times(2)).download(anyString());
         assertEquals(1, s3.completedKeys.size());
@@ -264,7 +268,8 @@ final class DownloadServiceTest {
         var service = new DownloadService(s3.client(), os, properties());
 
         ILoggingEvent failureLog =
-                downloadAndCaptureFailureLog(service, plan(manifest), needsAttentionResponse());
+                downloadAndCaptureFailureLog(
+                        service, plan(manifest), needsAttentionResponse("SIZE_MISMATCH"));
 
         assertEquals(Level.ERROR, failureLog.getLevel());
         assertEquals("SIZE_MISMATCH", structuredField(failureLog, "reason_code"));
@@ -288,8 +293,7 @@ final class DownloadServiceTest {
 
         var response = service.download(plan(manifest), context());
 
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), response);
+        assertEquals(completeResponse(), response);
         verify(os, times(2)).download(anyString());
         assertEquals(1, s3.abortedUploads);
         assertEquals(1, s3.completedKeys.size());
@@ -310,11 +314,11 @@ final class DownloadServiceTest {
         var service = new DownloadService(s3.client(), os, properties());
         var downloadEvent = plan(manifest);
 
+        String expectedReasonCode = checkSize ? "SIZE_MISMATCH" : "CHECKSUM_MISMATCH";
         for (int run = 1; run <= 2; run++) {
             ILoggingEvent failureLog = downloadAndCaptureFailureLog(
-                    service, downloadEvent, needsAttentionResponse());
-            assertEquals(checkSize ? "SIZE_MISMATCH" : "CHECKSUM_MISMATCH",
-                    structuredField(failureLog, "reason_code"));
+                    service, downloadEvent, needsAttentionResponse(expectedReasonCode));
+            assertEquals(expectedReasonCode, structuredField(failureLog, "reason_code"));
             assertEquals(run * 2, s3.abortedUploads);
             assertTrue(s3.completedKeys.isEmpty());
             assertTrue(s3.objects.isEmpty());
@@ -322,10 +326,8 @@ final class DownloadServiceTest {
 
         supplierFixed.set(true);
         presentOrderSummary(s3);
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), service.download(downloadEvent, context()));
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), service.download(downloadEvent, context()));
+        assertEquals(completeResponse(), service.download(downloadEvent, context()));
+        assertEquals(completeResponse(), service.download(downloadEvent, context()));
         verify(os, times(5)).download(anyString());
         assertEquals(1, s3.completedKeys.size());
     }
@@ -338,7 +340,9 @@ final class DownloadServiceTest {
         var s3 = new FakeS3();
         var service = new DownloadService(s3.client(), os, properties());
 
-        assertEquals(needsAttentionResponse(), service.download(plan(manifest), context));
+        assertEquals(
+                needsAttentionResponse("PERMANENT_FAILURE"),
+                service.download(plan(manifest), context));
 
         verifyNoInteractions(os);
         assertTrue(s3.objects.isEmpty());
@@ -367,7 +371,7 @@ final class DownloadServiceTest {
             stopCapturingStructuredLogs(appender);
         }
 
-        assertEquals(needsAttentionResponse(), firstResponse);
+        assertEquals(needsAttentionResponse("HTTP " + statusCode), firstResponse);
         assertEquals(
                 expectedReasonCode,
                 structuredField(needsAttentionLog(appender), "reason_code"));
@@ -375,8 +379,7 @@ final class DownloadServiceTest {
 
         // The cause is fixed, so the next run downloads the file again and completes.
         assertEquals(
-                new DownloadResponse(
-                        DownloadResponse.Status.COMPLETE, SupplyType.FULL, "159159", 1, 0, List.of()),
+                completeResponse(),
                 service.download(downloadEvent, context));
         assertEquals(1, s3.completedKeys.size());
     }
@@ -395,18 +398,49 @@ final class DownloadServiceTest {
         var service = new DownloadService(s3.client(), os, properties());
 
         ILoggingEvent failureLog =
-                downloadAndCaptureFailureLog(service, plan(), failedResponse(expectedStatus));
+                downloadAndCaptureFailureLog(
+                        service, plan(), failedResponse(expectedStatus, "HTTP " + statusCode));
 
         assertEquals(expectedReasonCode, structuredField(failureLog, "reason_code"));
     }
 
-    private static DownloadResponse needsAttentionResponse() {
-        return failedResponse(DownloadResponse.Status.NEEDS_ATTENTION);
+    private static DownloadResponse needsAttentionResponse(String lastError) {
+        return failedResponse(DownloadResponse.Status.NEEDS_ATTENTION, lastError);
     }
 
-    private static DownloadResponse failedResponse(DownloadResponse.Status status) {
+    // The ZIP failed, so its order summary was not started.
+    private static DownloadResponse failedResponse(DownloadResponse.Status status, String lastError) {
+        boolean needsAttention = status == DownloadResponse.Status.NEEDS_ATTENTION;
         return new DownloadResponse(
-                status, SupplyType.FULL, "159159", 0, 1, List.of(DATASET + ".zip"));
+                status,
+                SupplyType.FULL,
+                FEED,
+                needsAttention ? DownloadService.DOWNLOAD_FAILED : null,
+                VERSION,
+                0,
+                2,
+                List.of(
+                        new DownloadResponse.FailedFile(DATASET + ".zip", needsAttention, lastError),
+                        new DownloadResponse.FailedFile(ORDER_SUMMARY_FILE_NAME, false, NOT_STARTED)));
+    }
+
+    // The ZIP and the order summary are both present.
+    private static DownloadResponse completeResponse() {
+        return new DownloadResponse(
+                DownloadResponse.Status.COMPLETE, SupplyType.FULL, FEED, null, VERSION, 2, 0, List.of());
+    }
+
+    // The ZIP is present and the order summary failed.
+    private static DownloadResponse orderSummaryFailedResponse(String lastError) {
+        return new DownloadResponse(
+                DownloadResponse.Status.NEEDS_ATTENTION,
+                SupplyType.FULL,
+                FEED,
+                DownloadService.DOWNLOAD_FAILED,
+                VERSION,
+                1,
+                1,
+                List.of(new DownloadResponse.FailedFile(ORDER_SUMMARY_FILE_NAME, true, lastError)));
     }
 
     private static ILoggingEvent downloadAndCaptureFailureLog(
@@ -474,7 +508,10 @@ final class DownloadServiceTest {
         try {
             ILoggingEvent failureLog =
                     downloadAndCaptureFailureLog(
-                            service, plan(), failedResponse(DownloadResponse.Status.IN_PROGRESS));
+                            service,
+                            plan(),
+                            failedResponse(
+                                    DownloadResponse.Status.IN_PROGRESS, "ZIP_FILE_UPLOAD_FAILURE"));
             assertEquals("ZIP_FILE_UPLOAD_FAILURE", structuredField(failureLog, "reason_code"));
             assertEquals(
                     exceptionClass == InterruptedException.class,
@@ -511,7 +548,9 @@ final class DownloadServiceTest {
 
             ILoggingEvent failureLog =
                     downloadAndCaptureFailureLog(
-                            service, plan(manifest), failedResponse(expectedStatus));
+                            service,
+                            plan(manifest),
+                            failedResponse(expectedStatus, "ZIP_FILE_UPLOAD_FAILURE"));
 
             assertEquals("ZIP_FILE_UPLOAD_FAILURE", structuredField(failureLog, "reason_code"));
             assertEquals(RELEASE_ID, structuredField(failureLog, "release_id"));
@@ -542,7 +581,9 @@ final class DownloadServiceTest {
 
         ILoggingEvent failureLog =
                 downloadAndCaptureFailureLog(
-                        service, plan(), failedResponse(DownloadResponse.Status.IN_PROGRESS));
+                        service,
+                        plan(),
+                        failedResponse(DownloadResponse.Status.IN_PROGRESS, "TRANSIENT_FAILURE"));
 
         assertEquals("TRANSIENT_FAILURE", structuredField(failureLog, "reason_code"));
         verifyNoInteractions(os);
@@ -562,8 +603,7 @@ final class DownloadServiceTest {
                 .thenReturn(new ByteArrayInputStream(ORDER_SUMMARY_BYTES));
         var service = new DownloadService(s3Client, os, properties());
 
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), service.download(plan(), context()));
+        assertEquals(completeResponse(), service.download(plan(), context()));
 
         assertEquals(List.of(ZIP_KEY, ORDER_SUMMARY_KEY), s3.completedKeys);
     }
@@ -591,7 +631,10 @@ final class DownloadServiceTest {
             var service = new DownloadService(s3.client(), os, properties());
 
             ILoggingEvent failureLog =
-                    downloadAndCaptureFailureLog(service, downloadEvent, needsAttentionResponse());
+                    downloadAndCaptureFailureLog(
+                            service,
+                            downloadEvent,
+                            needsAttentionResponse("UNRECOGNISED_DIGEST_SCHEME"));
 
             assertEquals("UNRECOGNISED_DIGEST_SCHEME", structuredField(failureLog, "reason_code"));
             assertEquals(RELEASE_ID, structuredField(failureLog, "release_id"));
@@ -612,10 +655,8 @@ final class DownloadServiceTest {
         var service = new DownloadService(s3.client(), os, properties());
 
         when(context.getRemainingTimeInMillis()).thenReturn(900000);
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), service.download(plan(manifest), context));
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), service.download(plan(manifest), context));
+        assertEquals(completeResponse(), service.download(plan(manifest), context));
+        assertEquals(completeResponse(), service.download(plan(manifest), context));
         assertEquals(List.of(zipKey), s3.completedKeys);
         verify(os).download(anyString());
         assertArrayEquals(zip, s3.objects.get(zipKey));
@@ -634,12 +675,11 @@ final class DownloadServiceTest {
         var service = new DownloadService(s3.client(), os, properties());
         var downloadEvent = plan(manifest);
 
-        assertEquals(failedResponse(DownloadResponse.Status.IN_PROGRESS),
+        assertEquals(failedResponse(DownloadResponse.Status.IN_PROGRESS, "HTTP 500"),
                 service.download(downloadEvent, context()));
         assertFalse(s3.objects.containsKey(PLAN_KEY), "no manifest while a file is missing");
 
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), service.download(downloadEvent, context()));
+        assertEquals(completeResponse(), service.download(downloadEvent, context()));
         assertEquals(
                 ReleaseManifest.read(manifest).json(), JSON.readTree(s3.objects.get(PLAN_KEY)));
     }
@@ -659,8 +699,7 @@ final class DownloadServiceTest {
         ((ObjectNode) laterManifest.path(DATASET).path("zip"))
                 .put("url", "https://api.os.uk/downloads/v1/later-url");
 
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), service.download(plan(laterManifest), context()));
+        assertEquals(completeResponse(), service.download(plan(laterManifest), context()));
 
         verify(os).download(anyString());
         assertArrayEquals(storedManifest, s3.objects.get(PLAN_KEY));
@@ -679,8 +718,7 @@ final class DownloadServiceTest {
         when(context.getRemainingTimeInMillis()).thenReturn(900000);
         var service = new DownloadService(s3.client(), os, properties());
         DownloadPlan downloadPlan = plan(manifest);
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()),
+        assertEquals(completeResponse(),
                 service.download(downloadPlan, context));
         assertEquals(Map.of(StreamingS3.MD5_METADATA_KEY, md5(zip)), s3.metadata.get(ZIP_KEY));
         switch (reason) {
@@ -694,8 +732,7 @@ final class DownloadServiceTest {
             default -> throw new IllegalArgumentException(reason);
         }
 
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), service.download(downloadPlan, context));
+        assertEquals(completeResponse(), service.download(downloadPlan, context));
         assertEquals(List.of(ZIP_KEY, ZIP_KEY), s3.completedKeys);
         assertArrayEquals(zip, s3.objects.get(ZIP_KEY));
     }
@@ -711,8 +748,7 @@ final class DownloadServiceTest {
                 .thenReturn(new ByteArrayInputStream(ORDER_SUMMARY_BYTES));
         var service = new DownloadService(s3.client(), os, properties());
 
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), service.download(plan(manifest), context()));
+        assertEquals(completeResponse(), service.download(plan(manifest), context()));
 
         assertEquals(List.of(ZIP_KEY, ORDER_SUMMARY_KEY), s3.completedKeys);
         assertArrayEquals(ORDER_SUMMARY_BYTES, s3.objects.get(ORDER_SUMMARY_KEY));
@@ -732,8 +768,7 @@ final class DownloadServiceTest {
         presentOrderSummary(s3);
         var service = new DownloadService(s3.client(), os, properties());
 
-        assertEquals(new DownloadResponse(DownloadResponse.Status.COMPLETE, SupplyType.FULL,
-                "159159", 1, 0, List.of()), service.download(plan(manifest), context()));
+        assertEquals(completeResponse(), service.download(plan(manifest), context()));
 
         verifyNoInteractions(os);
         assertTrue(s3.completedKeys.isEmpty());
@@ -752,15 +787,7 @@ final class DownloadServiceTest {
 
         ILoggingEvent failureLog =
                 downloadAndCaptureFailureLog(
-                        service,
-                        plan(manifest),
-                        new DownloadResponse(
-                                DownloadResponse.Status.NEEDS_ATTENTION,
-                                SupplyType.FULL,
-                                "159159",
-                                0,
-                                1,
-                                List.of(ORDER_SUMMARY_FILE_NAME)));
+                        service, plan(manifest), orderSummaryFailedResponse("SIZE_MISMATCH"));
 
         assertEquals(ORDER_SUMMARY_FILE_NAME, structuredField(failureLog, "file_name"));
         verify(os, times(2)).download(ORDER_SUMMARY_URL);
@@ -780,20 +807,85 @@ final class DownloadServiceTest {
                 downloadAndCaptureFailureLog(
                         service,
                         new DownloadPlan(ReleaseManifest.read(manifest), Map.of()),
-                        new DownloadResponse(
-                                DownloadResponse.Status.NEEDS_ATTENTION,
-                                SupplyType.FULL,
-                                "159159",
-                                0,
-                                1,
-                                List.of(ORDER_SUMMARY_FILE_NAME)));
+                        orderSummaryFailedResponse("PERMANENT_FAILURE"));
 
         assertEquals("PERMANENT_FAILURE", structuredField(failureLog, "reason_code"));
         verifyNoInteractions(os);
         assertFalse(s3.objects.containsKey(PLAN_KEY));
     }
 
+    @Test
+    void zipFailureListsItsOrderSummaryAsNotStartedAndCountsFiles() throws Exception {
+        JsonNode manifest =
+                manifestWithSelectedMd5(md5("local test zip bytes".getBytes(StandardCharsets.UTF_8)));
+        var s3 = new FakeS3();
+        presentBuiltAddressFiles(s3, manifest);
+        when(os.download(anyString())).thenThrow(new OsHttpStatusException(404));
+        var service = new DownloadService(s3.client(), os, twoDatasetProperties());
+
+        assertEquals(
+                new DownloadResponse(
+                        DownloadResponse.Status.NEEDS_ATTENTION,
+                        SupplyType.FULL,
+                        FEED,
+                        DownloadService.DOWNLOAD_FAILED,
+                        VERSION,
+                        2,
+                        2,
+                        List.of(
+                                new DownloadResponse.FailedFile(DATASET + ".zip", true, "HTTP 404"),
+                                new DownloadResponse.FailedFile(
+                                        ORDER_SUMMARY_FILE_NAME, false, NOT_STARTED))),
+                service.download(planWithBuiltAddress(manifest), context()));
+        verify(os).download(anyString());
+        assertFalse(s3.objects.containsKey(PLAN_KEY), "no manifest while a file is missing");
+    }
+
+    @Test
+    void stoppedRunListsEveryFileAfterTheStopAsNotStarted() throws Exception {
+        JsonNode manifest =
+                manifestWithSelectedMd5(md5("local test zip bytes".getBytes(StandardCharsets.UTF_8)));
+        var s3 = new FakeS3();
+        when(os.download(anyString())).thenThrow(new InterruptedException("run stopped"));
+        var service = new DownloadService(s3.client(), os, twoDatasetProperties());
+
+        try {
+            assertEquals(
+                    new DownloadResponse(
+                            DownloadResponse.Status.IN_PROGRESS,
+                            SupplyType.FULL,
+                            FEED,
+                            null,
+                            VERSION,
+                            0,
+                            4,
+                            List.of(
+                                    new DownloadResponse.FailedFile(
+                                            DATASET + ".zip", false, "ZIP_FILE_UPLOAD_FAILURE"),
+                                    new DownloadResponse.FailedFile(
+                                            ORDER_SUMMARY_FILE_NAME, false, NOT_STARTED),
+                                    new DownloadResponse.FailedFile(
+                                            BUILT_ADDRESS + ".zip", false, NOT_STARTED),
+                                    new DownloadResponse.FailedFile(
+                                            BUILT_ADDRESS_ORDER_SUMMARY_FILE_NAME, false, NOT_STARTED))),
+                    service.download(planWithBuiltAddress(manifest), context()));
+        } finally {
+            Thread.interrupted();
+        }
+        verify(os).download(anyString());
+        assertTrue(s3.completedKeys.isEmpty());
+    }
+
     private static AcquisitionProperties properties() {
+        return properties(List.of(new DatasetDefault(DATASET, "1.0")));
+    }
+
+    private static AcquisitionProperties twoDatasetProperties() {
+        return properties(
+                List.of(new DatasetDefault(DATASET, "1.0"), new DatasetDefault(BUILT_ADDRESS, "1.0")));
+    }
+
+    private static AcquisitionProperties properties(List<DatasetDefault> datasets) {
         return new AcquisitionProperties(
                 "control-bucket",
                 BUCKET,
@@ -801,14 +893,47 @@ final class DownloadServiceTest {
                 "redacted",
                 "{}",
                 512L * 1024L * 1024L,
-                List.of(new DatasetDefault("add_gb_royalmailaddress","1.0")),
+                datasets,
                 null,
                 1024L * 1024L * 1024L,
                 20,
                 Duration.ofSeconds(20),
                 Duration.ofSeconds(840),
-                null,
+                FEED,
                 null);
+    }
+
+    // A plan with the royal mail and the built address datasets of the fixture.
+    private static DownloadPlan planWithBuiltAddress(JsonNode manifest) throws Exception {
+        return new DownloadPlan(
+                ReleaseManifest.read(manifest),
+                Map.of(
+                        DATASET,
+                        plan(manifest).orderSummaryDownloads().get(DATASET),
+                        BUILT_ADDRESS,
+                        new Download(
+                                BUILT_ADDRESS_ORDER_SUMMARY_FILE_NAME,
+                                "https://api.os.uk/downloads/v1/dataPackages/12345/versions/159159"
+                                        + "/downloads?fileName="
+                                        + BUILT_ADDRESS_ORDER_SUMMARY_FILE_NAME,
+                                ORDER_SUMMARY_BYTES.length,
+                                md5(ORDER_SUMMARY_BYTES))));
+    }
+
+    // Puts the built address ZIP and order summary in Landing as completed downloads would.
+    private static void presentBuiltAddressFiles(FakeS3 s3, JsonNode manifest) throws Exception {
+        String zipKey = "landing/monthly_full/12345/159159/downloads/" + BUILT_ADDRESS + ".zip";
+        s3.objects.put(zipKey, "built address zip".getBytes(StandardCharsets.UTF_8));
+        s3.metadata.put(
+                zipKey,
+                Map.of(
+                        StreamingS3.MD5_METADATA_KEY,
+                        manifest.path(BUILT_ADDRESS).path("zip").path("md5").asText()));
+        String orderSummaryKey =
+                "landing/monthly_full/12345/159159/downloads/" + BUILT_ADDRESS_ORDER_SUMMARY_FILE_NAME;
+        s3.objects.put(orderSummaryKey, ORDER_SUMMARY_BYTES);
+        s3.metadata.put(
+                orderSummaryKey, Map.of(StreamingS3.MD5_METADATA_KEY, md5(ORDER_SUMMARY_BYTES)));
     }
 
     private static DownloadPlan plan() throws Exception {

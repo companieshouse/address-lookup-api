@@ -45,6 +45,10 @@ public final class DownloadService {
     private static final String ORDER_SUMMARY_SUFFIX = "_orderSummary.json";
     private static final String LOG_RELEASE_ID = "release_id";
     static final String DOWNLOAD_FILE_FAILED_MESSAGE = "Download file failed";
+    // Result reason for a failure tied to one file download. The log keeps the specific code.
+    static final String DOWNLOAD_FAILED = "DOWNLOAD_FAILED";
+    // A ZIP and an order summary.
+    private static final int FILES_PER_DATASET = 2;
 
     private static final String ZIP_FILE_UPLOAD_ERROR_MESSAGE =
             "Error occurred whilst attempting to verify if the ZIP file has previously been stored"
@@ -86,16 +90,24 @@ public final class DownloadService {
         String landingBucket = properties.landingBucket();
 
         int filesDone = 0;
-        List<String> filesFailed = new ArrayList<>();
+        List<DownloadResponse.FailedFile> failedFiles = new ArrayList<>();
         DownloadResponse.Status failureStatus = null;
+        boolean runStopped = false;
 
         for (DatasetDefault dataset : properties.datasets()) {
-            // A dataset is done when its ZIP and its order summary are both present.
-            String currentFileName = dataset.name() + ".zip";
+            String zipFileName = dataset.name() + ".zip";
+            String orderSummaryFileName = dataset.name() + ORDER_SUMMARY_SUFFIX;
+            if (runStopped) {
+                failedFiles.add(notStarted(zipFileName));
+                failedFiles.add(notStarted(orderSummaryFileName));
+                continue;
+            }
+            String currentFileName = zipFileName;
             try {
                 processDataSet(dataset.name(), manifestReleaseId, packageVersion,
                         landingBucket, manifestNode, context);
-                currentFileName = dataset.name() + ORDER_SUMMARY_SUFFIX;
+                filesDone++;
+                currentFileName = orderSummaryFileName;
                 processOrderSummary(
                         dataset.name(),
                         downloadPlan.orderSummaryDownloads().get(dataset.name()),
@@ -121,19 +133,30 @@ public final class DownloadService {
                                 LOG_RELEASE_ID, manifestReleaseId,
                                 DOWNLOAD_COMMAND_DATASET, dataset.name(),
                                 "file_name", failedFileName));
-                filesFailed.add(failedFileName);
-                failureStatus = RunFailure.moreUrgent(failureStatus, runFailure.status());
-                if (Thread.currentThread().isInterrupted()) {
-                    // The run is being stopped. The other files stay for the next run.
-                    break;
+                failedFiles.add(
+                        new DownloadResponse.FailedFile(
+                                failedFileName,
+                                runFailure.status() == DownloadResponse.Status.NEEDS_ATTENTION,
+                                lastError(failure, runFailure)));
+                if (currentFileName.equals(zipFileName)) {
+                    // The order summary of this dataset is downloaded after its ZIP.
+                    failedFiles.add(notStarted(orderSummaryFileName));
                 }
+                failureStatus = RunFailure.moreUrgent(failureStatus, runFailure.status());
+                // The run is being stopped. The other files stay for the next run.
+                runStopped = Thread.currentThread().isInterrupted();
             }
         }
 
-        int filesRemaining = properties.datasets().size() - filesDone;
+        int filesRemaining = properties.datasets().size() * FILES_PER_DATASET - filesDone;
         DownloadResponse.Status status;
+        String reason = null;
         if (failureStatus != null) {
             status = failureStatus;
+            if (status == DownloadResponse.Status.NEEDS_ATTENTION) {
+                // Every failure here is tied to one file download (ALS-142 code in the log).
+                reason = DOWNLOAD_FAILED;
+            }
         } else {
             // Every file is present, so write the manifest last. An existing manifest is never
             // replaced (ifNoneMatch). The result is COMPLETE even if nothing was downloaded.
@@ -145,9 +168,31 @@ public final class DownloadService {
             status = DownloadResponse.Status.COMPLETE;
         }
 
-        return new DownloadResponse(status, releaseManifest.type(),
-                releaseManifest.versionId(), filesDone, filesRemaining,
-                filesFailed);
+        return new DownloadResponse(
+                status,
+                releaseManifest.type(),
+                properties.feed(),
+                reason,
+                new DownloadResponse.Version(
+                        releaseManifest.dataPackageId(), releaseManifest.versionId()),
+                filesDone,
+                filesRemaining,
+                failedFiles);
+    }
+
+    private static DownloadResponse.FailedFile notStarted(String fileName) {
+        return new DownloadResponse.FailedFile(fileName, false, "Not started");
+    }
+
+    // An OS HTTP status gives "HTTP <status>", for example "HTTP 404". Any other failure gives
+    // its reason code.
+    private static String lastError(Exception failure, RunFailure runFailure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof OsHttpStatusException osStatusFailure) {
+                return "HTTP " + osStatusFailure.statusCode();
+            }
+        }
+        return runFailure.reasonCode();
     }
 
     private void processDataSet(String dataset, String manifestReleaseId, KeyLayout.PackageVersion packageVersion,

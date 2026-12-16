@@ -70,11 +70,15 @@ class HandlerTest {
             "lastProcessedVersionId", "130989",
             "lastProcessedDate", "2026-05-01");
 
+    private static final String FEED = "MONTHLY";
+
     private static final DownloadResponse TEST_RESPONSE = new DownloadResponse(DownloadResponse.Status.COMPLETE,
-            SupplyType.FULL, "130989", 6, 0, List.of());
+            SupplyType.FULL, FEED, null, new DownloadResponse.Version("20780", "130989"), 12, 0, List.of());
 
     private static final String TEST_RESPONSE_JSON = """
-            {"status":"COMPLETE","mode":"FULL","version":"130989","filesDone":6,"filesRemaining":0,"failed":[]}""";
+            {"status":"COMPLETE","mode":"FULL","feed":"MONTHLY","reason":null,\
+            "version":{"data_package":"20780","version_id":"130989"},\
+            "filesDone":12,"filesRemaining":0,"failed":[]}""";
 
     private static ReleaseManifest testManifest;
     @BeforeEach
@@ -104,8 +108,38 @@ class HandlerTest {
         JsonNode serialisedResponse =
                 RuntimeSupport.JSON.readTree(RuntimeSupport.JSON.writeValueAsBytes(response));
         assertTrue(serialisedResponse.isObject());
-        assertEquals(6, serialisedResponse.size());
+        assertEquals(8, serialisedResponse.size());
         assertEquals(TEST_RESPONSE_JSON, serialisedResponse.toString());
+    }
+
+    @Test
+    void feedMismatchReturnsTheRequestVersionAndCountsNoFile() throws Exception {
+        Map<String, Object> fullRequest =
+                Map.of(
+                        "mode", "FULL",
+                        "versions", Map.of("data_package", "26088", "version_id", "158759"));
+        when(discoveryService.discover(fullRequest))
+                .thenThrow(
+                        new NeedsAttentionException(
+                                NeedsAttentionException.FEED_MISMATCH,
+                                null,
+                                "FULL for package [26088] is not valid",
+                                null));
+        when(discoveryService.feed()).thenReturn(FEED);
+
+        JsonNode response =
+                RuntimeSupport.JSON.valueToTree(handler.handleRequest(fullRequest, context));
+
+        // The v3 FEED_MISMATCH sample.
+        assertEquals(
+                RuntimeSupport.JSON.readTree(
+                        """
+                        {"status":"NEEDS_ATTENTION","mode":"FULL","feed":"MONTHLY",\
+                        "reason":"FEED_MISMATCH",\
+                        "version":{"data_package":"26088","version_id":"158759"},\
+                        "filesDone":0,"filesRemaining":0,"failed":[]}"""),
+                response);
+        verifyNoInteractions(downloadService);
     }
 
     @Test
@@ -121,7 +155,7 @@ class HandlerTest {
                                 "add_gb_royalmailaddress_orderSummary.json",
                                 "Order summary version wrong",
                                 null));
-        when(discoveryService.datasetCount()).thenReturn(6);
+        when(discoveryService.feed()).thenReturn(FEED);
         var appender = captureStructuredLogs();
 
         DownloadResponse response;
@@ -135,15 +169,20 @@ class HandlerTest {
                 new DownloadResponse(
                         DownloadResponse.Status.NEEDS_ATTENTION,
                         SupplyType.FULL,
-                        "130989",
+                        FEED,
+                        NeedsAttentionException.UNSUPPORTED_SCHEMA_VERSION,
+                        new DownloadResponse.Version("20780", "130989"),
                         0,
-                        6,
-                        List.of("add_gb_royalmailaddress_orderSummary.json")),
+                        0,
+                        List.of()),
                 response);
         ILoggingEvent needsAttentionLog = appender.list.getFirst();
         assertEquals(Level.ERROR, needsAttentionLog.getLevel());
         assertEquals(
                 "UNSUPPORTED_SCHEMA_VERSION", structuredField(needsAttentionLog, "reason_code"));
+        assertEquals(
+                "add_gb_royalmailaddress_orderSummary.json",
+                structuredField(needsAttentionLog, "file_name"));
         verifyNoInteractions(downloadService);
     }
 
@@ -157,15 +196,17 @@ class HandlerTest {
                                 null,
                                 "OS HTTP status 403",
                                 null));
-        when(discoveryService.datasetCount()).thenReturn(6);
+        when(discoveryService.feed()).thenReturn(FEED);
 
         JsonNode response =
                 RuntimeSupport.JSON.valueToTree(handler.handleRequest(couRequest, context));
 
         assertEquals("NEEDS_ATTENTION", response.path("status").asText());
         assertEquals("COU", response.path("mode").asText());
-        assertTrue(response.path("version").isMissingNode() || response.path("version").isNull());
-        assertEquals(6, response.path("filesRemaining").asInt());
+        assertEquals(FEED, response.path("feed").asText());
+        assertEquals("OS_ACCESS_DENIED", response.path("reason").asText());
+        assertTrue(response.path("version").isNull());
+        assertEquals(0, response.path("filesRemaining").asInt());
         assertTrue(response.path("failed").isEmpty());
     }
 
@@ -204,7 +245,7 @@ class HandlerTest {
                         "mode", "FULL",
                         "versions", Map.of("data_package", "20780", "version_id", "130989"));
         when(discoveryService.discover(fullRequest)).thenThrow(failure);
-        when(discoveryService.datasetCount()).thenReturn(6);
+        when(discoveryService.feed()).thenReturn(FEED);
         var appender = captureStructuredLogs();
 
         JsonNode response;
@@ -216,9 +257,15 @@ class HandlerTest {
 
         assertEquals(expectedStatus, response.path("status").asText());
         assertEquals("FULL", response.path("mode").asText());
-        assertEquals("130989", response.path("version").asText());
+        assertEquals(FEED, response.path("feed").asText());
+        // reason is set only for NEEDS_ATTENTION.
+        assertEquals(
+                "NEEDS_ATTENTION".equals(expectedStatus) ? expectedReasonCode : null,
+                response.path("reason").textValue());
+        assertEquals("20780", response.path("version").path("data_package").asText());
+        assertEquals("130989", response.path("version").path("version_id").asText());
         assertEquals(0, response.path("filesDone").asInt());
-        assertEquals(6, response.path("filesRemaining").asInt());
+        assertEquals(0, response.path("filesRemaining").asInt());
         assertTrue(response.path("failed").isEmpty());
         ILoggingEvent failureLog = appender.list.getFirst();
         assertEquals(Handler.RUN_FAILED_MESSAGE, failureLog.getMessage());
@@ -234,7 +281,7 @@ class HandlerTest {
         when(discoveryService.discover(TEST_FULL_UPDATE_CURSOR_JSON)).thenReturn(downloadPlan);
         when(downloadService.download(downloadPlan, context))
                 .thenThrow(new IllegalArgumentException("Missing manifest entry"));
-        when(discoveryService.datasetCount()).thenReturn(6);
+        when(discoveryService.feed()).thenReturn(FEED);
 
         JsonNode response =
                 RuntimeSupport.JSON.valueToTree(
@@ -242,7 +289,11 @@ class HandlerTest {
 
         assertEquals("NEEDS_ATTENTION", response.path("status").asText());
         assertEquals(testManifest.type().name(), response.path("mode").asText());
-        assertEquals(testManifest.versionId(), response.path("version").asText());
+        assertEquals(
+                testManifest.dataPackageId(),
+                response.path("version").path("data_package").asText());
+        assertEquals(
+                testManifest.versionId(), response.path("version").path("version_id").asText());
     }
 
     @Test

@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -65,6 +66,18 @@ public final class DownloadService {
     // A 429, a 5xx or an I/O error is retried once in the same run, after this wait.
     static final Duration TRANSIENT_RETRY_WAIT = Duration.ofSeconds(5);
 
+    // Time guard. Before each file except the first file started in the run, the time left must
+    // be more than size / throughput + TIME_GUARD_MARGIN. The start throughput is used until a
+    // file is downloaded in the run. Then the measured rate of the run is used.
+    private static final long START_THROUGHPUT_BYTES_PER_SECOND = 10_000_000L;
+    // 30 s for StreamingS3 to stop and abort, plus 30 s to complete the upload, write the
+    // manifest and return the result.
+    private static final Duration TIME_GUARD_MARGIN = Duration.ofSeconds(60);
+    static final String TIME_GUARD_LAST_ERROR = "Time guard: not enough time left";
+
+    // The largest file (about 10 GB). It is downloaded first, so it begins at the start of a run.
+    private static final String FIRST_DATASET = "add_gb_builtaddress";
+
     // terraform/groups/s3 expires Landing objects with this tag after landing_retention_days.
     static final String RETENTION_TAGGING = "retention=download";
 
@@ -114,8 +127,10 @@ public final class DownloadService {
         List<DownloadResponse.FailedFile> failedFiles = new ArrayList<>();
         DownloadResponse.Status failureStatus = null;
         boolean runStopped = false;
+        RunTimeGuard timeGuard = new RunTimeGuard(context);
 
-        for (DatasetDefault dataset : properties.datasets()) {
+        // One file at a time, in this order.
+        for (DatasetDefault dataset : downloadOrder(properties.datasets())) {
             String zipFileName = dataset.name() + ".zip";
             String orderSummaryFileName = dataset.name() + ORDER_SUMMARY_SUFFIX;
             if (runStopped) {
@@ -126,7 +141,7 @@ public final class DownloadService {
             String currentFileName = zipFileName;
             try {
                 processDataSet(dataset.name(), manifestReleaseId, packageVersion,
-                        landingBucket, manifestNode, context);
+                        landingBucket, manifestNode, timeGuard);
                 filesDone++;
                 currentFileName = orderSummaryFileName;
                 processOrderSummary(
@@ -135,8 +150,27 @@ public final class DownloadService {
                         manifestReleaseId,
                         packageVersion,
                         landingBucket,
-                        context);
+                        timeGuard);
                 filesDone++;
+            } catch (TimeGuardStop timeGuardStop) {
+                // Not a failure. The run stops and the other files stay for the next run.
+                LOG.info(
+                        "Time guard stopped the run",
+                        Map.of(
+                                LOG_RELEASE_ID, manifestReleaseId,
+                                DOWNLOAD_COMMAND_DATASET, dataset.name(),
+                                "file_name", currentFileName,
+                                "remaining_millis", timeGuardStop.remainingMillis,
+                                "required_millis", timeGuardStop.requiredMillis));
+                failedFiles.add(
+                        new DownloadResponse.FailedFile(
+                                currentFileName, false, TIME_GUARD_LAST_ERROR));
+                if (currentFileName.equals(zipFileName)) {
+                    failedFiles.add(notStarted(orderSummaryFileName));
+                }
+                failureStatus =
+                        RunFailure.moreUrgent(failureStatus, DownloadResponse.Status.IN_PROGRESS);
+                runStopped = true;
             } catch (Exception failure) {
                 // A failed file does not stop the run. It is downloaded again on the next run.
                 RunFailure runFailure = RunFailure.from(failure);
@@ -205,6 +239,15 @@ public final class DownloadService {
         return new DownloadResponse.FailedFile(fileName, false, "Not started");
     }
 
+    // FIRST_DATASET first. The other datasets keep their configured order (the sort is stable).
+    private static List<DatasetDefault> downloadOrder(List<DatasetDefault> datasets) {
+        List<DatasetDefault> orderedDatasets = new ArrayList<>(datasets);
+        orderedDatasets.sort(
+                Comparator.comparing(
+                        (DatasetDefault dataset) -> !FIRST_DATASET.equals(dataset.name())));
+        return orderedDatasets;
+    }
+
     // An OS HTTP status gives "HTTP <status>", for example "HTTP 404". Any other failure gives
     // its reason code.
     private static String lastError(Exception failure, RunFailure runFailure) {
@@ -217,7 +260,7 @@ public final class DownloadService {
     }
 
     private void processDataSet(String dataset, String manifestReleaseId, KeyLayout.PackageVersion packageVersion,
-                                String landingBucket, JsonNode manifest, Context context
+                                String landingBucket, JsonNode manifest, RunTimeGuard timeGuard
                                 ) throws PermanentFailureException, TransientFailureException {
         LOG.info(
                 "Download command accepted",
@@ -262,7 +305,7 @@ public final class DownloadService {
                         zipUploadS3Path),
                 manifestReleaseId,
                 landingBucket,
-                context);
+                timeGuard);
     }
 
     // The order summary is a file like the ZIP. Its name, URL, size and MD5 come from the
@@ -273,7 +316,7 @@ public final class DownloadService {
             String manifestReleaseId,
             KeyLayout.PackageVersion packageVersion,
             String landingBucket,
-            Context context)
+            RunTimeGuard timeGuard)
             throws PermanentFailureException, TransientFailureException {
         check(orderSummaryDownload != null, "Missing order summary in download plan");
         String orderSummaryFileName = dataset + ORDER_SUMMARY_SUFFIX;
@@ -299,16 +342,17 @@ public final class DownloadService {
                         KeyLayout.orderSummaryKey(packageVersion, Dataset.named(dataset))),
                 manifestReleaseId,
                 landingBucket,
-                context);
+                timeGuard);
     }
 
     private void downloadIfMissing(
-            ListedFile file, String manifestReleaseId, String landingBucket, Context context)
+            ListedFile file, String manifestReleaseId, String landingBucket, RunTimeGuard timeGuard)
             throws PermanentFailureException, TransientFailureException {
         if (isPresent(landingBucket, file)) {
             LOG.info("Download already present", Map.of("s3_key", file.s3Key()));
             return;
         }
+        timeGuard.checkBeforeStart(file, Duration.ZERO);
 
         String sanitizedDatasetUrl = sanitizeUrl(file.url());
         LOG.info(
@@ -324,7 +368,11 @@ public final class DownloadService {
                         sanitizedDatasetUrl));
 
         // StreamingS3 validates the size and MD5 before completing the multipart upload.
-        StreamingS3.Uploaded upload = getUpload(file, context, landingBucket, manifestReleaseId);
+        long startRemainingMillis = timeGuard.remainingMillis();
+        StreamingS3.Uploaded upload =
+                getUpload(file, timeGuard, landingBucket, manifestReleaseId);
+        timeGuard.recordDownload(
+                upload.bytes(), startRemainingMillis - timeGuard.remainingMillis());
 
         LOG.info(
                 "Download completed",
@@ -364,7 +412,7 @@ public final class DownloadService {
     }
 
     private StreamingS3.Uploaded getUpload(
-            ListedFile file, Context context, String landingBucket, String manifestReleaseId)
+            ListedFile file, RunTimeGuard timeGuard, String landingBucket, String manifestReleaseId)
             throws TransientFailureException, PermanentFailureException {
 
         String downloadCommandDataset = file.dataset();
@@ -378,7 +426,7 @@ public final class DownloadService {
         // an I/O error is retried once in the same run, after TRANSIENT_RETRY_WAIT.
         while (integrityAttempts < MAX_INTEGRITY_ATTEMPTS) {
             try (var inputStream = openDownload(file.url(), waitBeforeDownload)) {
-                return new StreamingS3(s3, context::getRemainingTimeInMillis)
+                return new StreamingS3(s3, timeGuard::remainingMillis)
                         .putOverwrite(
                                 inputStream,
                                 landingBucket,
@@ -407,6 +455,7 @@ public final class DownloadService {
                         || !RunFailure.isRetryableStatus(exception.statusCode())) {
                     throw exception;
                 }
+                timeGuard.checkBeforeStart(file, TRANSIENT_RETRY_WAIT);
                 transientFailureRetried = true;
                 waitBeforeDownload = true;
                 logTransientRetry(downloadCommandDataset, uploadS3Key);
@@ -431,6 +480,7 @@ public final class DownloadService {
                             .releaseId(manifestReleaseId)
                             .build();
                 }
+                timeGuard.checkBeforeStart(file, TRANSIENT_RETRY_WAIT);
                 transientFailureRetried = true;
                 waitBeforeDownload = true;
                 logTransientRetry(downloadCommandDataset, uploadS3Key);
@@ -481,6 +531,71 @@ public final class DownloadService {
         return failure instanceof StreamingS3.DeadlineApproachingException
                 || failure.getCause() instanceof TimeoutException
                 || Thread.currentThread().isInterrupted();
+    }
+
+    // The time guard of one run. The first file started in the run, and its in-run retry, has no
+    // check, so add_gb_builtaddress.zip can always begin. At the start throughput it needs more
+    // than a 15-minute run. A hard timeout is finished by the next run.
+    private static final class RunTimeGuard {
+        private final Context context;
+        private String firstFileS3Key;
+        private long downloadedBytes;
+        private long downloadMillis;
+
+        private RunTimeGuard(Context context) {
+            this.context = context;
+        }
+
+        private long remainingMillis() {
+            return context.getRemainingTimeInMillis();
+        }
+
+        // Stops the run when the wait and the file cannot finish in the time left.
+        private void checkBeforeStart(ListedFile file, Duration waitBeforeStart) {
+            if (firstFileS3Key == null) {
+                firstFileS3Key = file.s3Key();
+            }
+            if (firstFileS3Key.equals(file.s3Key())) {
+                return;
+            }
+            long requiredMillis =
+                    waitBeforeStart.toMillis()
+                            + estimatedDownloadMillis(file.sizeBytes())
+                            + TIME_GUARD_MARGIN.toMillis();
+            long remainingMillis = remainingMillis();
+            if (remainingMillis <= requiredMillis) {
+                throw new TimeGuardStop(remainingMillis, requiredMillis);
+            }
+        }
+
+        private void recordDownload(long bytes, long elapsedMillis) {
+            downloadedBytes += bytes;
+            downloadMillis += Math.max(0, elapsedMillis);
+        }
+
+        // The measured rate is all bytes downloaded in this run / all download time in this run.
+        // A historical manifest ZIP has no size, so only the margin is used for it.
+        private long estimatedDownloadMillis(Long sizeBytes) {
+            if (sizeBytes == null) {
+                return 0;
+            }
+            if (downloadedBytes == 0) {
+                return sizeBytes * 1000 / START_THROUGHPUT_BYTES_PER_SECOND;
+            }
+            return sizeBytes * downloadMillis / downloadedBytes;
+        }
+    }
+
+    // Not a failure. The file and the files after it are left for the next run.
+    private static final class TimeGuardStop extends RuntimeException {
+        private final long remainingMillis;
+        private final long requiredMillis;
+
+        private TimeGuardStop(long remainingMillis, long requiredMillis) {
+            super(TIME_GUARD_LAST_ERROR, null, false, false);
+            this.remainingMillis = remainingMillis;
+            this.requiredMillis = requiredMillis;
+        }
     }
 
 

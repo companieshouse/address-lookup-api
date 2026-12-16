@@ -41,6 +41,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -86,6 +87,10 @@ final class DownloadServiceTest {
     private static final String BUILT_ADDRESS = "add_gb_builtaddress";
     private static final String BUILT_ADDRESS_ORDER_SUMMARY_FILE_NAME =
             BUILT_ADDRESS + "_orderSummary.json";
+    private static final String BUILT_ADDRESS_ZIP_KEY =
+            "landing/monthly_full/12345/159159/downloads/" + BUILT_ADDRESS + ".zip";
+    private static final String BUILT_ADDRESS_ORDER_SUMMARY_KEY =
+            "landing/monthly_full/12345/159159/downloads/" + BUILT_ADDRESS_ORDER_SUMMARY_FILE_NAME;
     private static final String ZIP_KEY =
             "landing/monthly_full/12345/159159/downloads/" + DATASET + ".zip";
     private static final String ORDER_SUMMARY_FILE_NAME = DATASET + "_orderSummary.json";
@@ -970,19 +975,245 @@ final class DownloadServiceTest {
                             4,
                             List.of(
                                     new DownloadResponse.FailedFile(
-                                            DATASET + ".zip", false, "ZIP_FILE_UPLOAD_FAILURE"),
+                                            BUILT_ADDRESS + ".zip", false, "ZIP_FILE_UPLOAD_FAILURE"),
                                     new DownloadResponse.FailedFile(
-                                            ORDER_SUMMARY_FILE_NAME, false, NOT_STARTED),
+                                            BUILT_ADDRESS_ORDER_SUMMARY_FILE_NAME, false, NOT_STARTED),
                                     new DownloadResponse.FailedFile(
-                                            BUILT_ADDRESS + ".zip", false, NOT_STARTED),
+                                            DATASET + ".zip", false, NOT_STARTED),
                                     new DownloadResponse.FailedFile(
-                                            BUILT_ADDRESS_ORDER_SUMMARY_FILE_NAME, false, NOT_STARTED))),
+                                            ORDER_SUMMARY_FILE_NAME, false, NOT_STARTED))),
                     service.download(planWithBuiltAddress(manifest), context()));
         } finally {
             Thread.interrupted();
         }
         verify(os).download(anyString());
         assertTrue(s3.completedKeys.isEmpty());
+    }
+
+    @Test
+    void builtAddressIsDownloadedFirstAndFilesOneAtATime() throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        var s3 = new FakeS3();
+        when(os.download(anyString()))
+                .thenAnswer(
+                        invocation -> {
+                            // No other upload is open when a download starts.
+                            assertTrue(s3.uploads.isEmpty());
+                            return osFile(invocation.getArgument(0), zip);
+                        });
+        // The royal mail dataset is configured first.
+        var service = new DownloadService(s3.client(), os, twoDatasetProperties());
+
+        assertEquals(
+                new DownloadResponse(
+                        DownloadResponse.Status.COMPLETE,
+                        SupplyType.FULL,
+                        FEED,
+                        null,
+                        VERSION,
+                        4,
+                        0,
+                        List.of()),
+                service.download(planWithBuiltAddress(twoDatasetManifest(zip)), context()));
+        assertEquals(
+                List.of(BUILT_ADDRESS_ZIP_KEY, BUILT_ADDRESS_ORDER_SUMMARY_KEY, ZIP_KEY, ORDER_SUMMARY_KEY),
+                s3.completedKeys);
+    }
+
+    @Test
+    void firstFileOfARunStartsWithoutTheTimeGuard() throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        var s3 = new FakeS3();
+        when(os.download(anyString())).thenAnswer(invocation -> osFile(invocation.getArgument(0), zip));
+        var service = new DownloadService(s3.client(), os, properties());
+
+        // 50 s is less than the 60 s margin, so only the first file of the run starts.
+        assertEquals(
+                timeGuardStoppedOrderSummaryResponse(),
+                service.download(plan(), contextWithRemainingMillis(new AtomicLong(50_000))));
+        assertEquals(List.of(ZIP_KEY), s3.completedKeys);
+        verify(os).download(anyString());
+        assertFalse(s3.objects.containsKey(PLAN_KEY), "no manifest while a file is missing");
+    }
+
+    @Test
+    void timeGuardStopsBeforeAFileAndNextRunDownloadsOnlyMissingFiles() throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        var s3 = new FakeS3();
+        when(os.download(anyString())).thenAnswer(invocation -> osFile(invocation.getArgument(0), zip));
+        var service = new DownloadService(s3.client(), os, twoDatasetProperties());
+        DownloadPlan downloadPlan = planWithBuiltAddress(twoDatasetManifest(zip));
+
+        assertEquals(
+                new DownloadResponse(
+                        DownloadResponse.Status.IN_PROGRESS,
+                        SupplyType.FULL,
+                        FEED,
+                        null,
+                        VERSION,
+                        1,
+                        3,
+                        List.of(
+                                new DownloadResponse.FailedFile(
+                                        BUILT_ADDRESS_ORDER_SUMMARY_FILE_NAME,
+                                        false,
+                                        DownloadService.TIME_GUARD_LAST_ERROR),
+                                new DownloadResponse.FailedFile(DATASET + ".zip", false, NOT_STARTED),
+                                new DownloadResponse.FailedFile(
+                                        ORDER_SUMMARY_FILE_NAME, false, NOT_STARTED))),
+                service.download(downloadPlan, contextWithRemainingMillis(new AtomicLong(50_000))));
+        assertEquals(List.of(BUILT_ADDRESS_ZIP_KEY), s3.completedKeys);
+        assertFalse(s3.objects.containsKey(PLAN_KEY), "no manifest while a file is missing");
+
+        assertEquals(
+                new DownloadResponse(
+                        DownloadResponse.Status.COMPLETE,
+                        SupplyType.FULL,
+                        FEED,
+                        null,
+                        VERSION,
+                        4,
+                        0,
+                        List.of()),
+                service.download(downloadPlan, context()));
+        assertEquals(
+                List.of(BUILT_ADDRESS_ZIP_KEY, BUILT_ADDRESS_ORDER_SUMMARY_KEY, ZIP_KEY, ORDER_SUMMARY_KEY),
+                s3.completedKeys);
+        verify(os, times(4)).download(anyString());
+        assertTrue(s3.objects.containsKey(PLAN_KEY));
+    }
+
+    @Test
+    void timeGuardUsesTheMeasuredThroughputAfterAFileIsDownloaded() throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        var s3 = new FakeS3();
+        var remainingMillis = new AtomicLong(900_000);
+        when(os.download(anyString()))
+                .thenAnswer(
+                        invocation -> {
+                            // The ZIP takes 600 s, so the order summary needs far more than the
+                            // 300 s left. At the start throughput it would need only the margin.
+                            remainingMillis.set(300_000);
+                            return osFile(invocation.getArgument(0), zip);
+                        });
+        var service = new DownloadService(s3.client(), os, properties());
+
+        assertEquals(
+                timeGuardStoppedOrderSummaryResponse(),
+                service.download(plan(), contextWithRemainingMillis(remainingMillis)));
+        verify(os).download(anyString());
+    }
+
+    @Test
+    void timeGuardUsesTheStartThroughputUntilAFileIsDownloaded() throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        JsonNode manifest = twoDatasetManifest(zip);
+        // 3 GB at 10 MB/s is 300 s. With the 60 s margin this is more than the 300 s left.
+        ((ObjectNode) manifest.path(DATASET).path("zip")).put("size", 3_000_000_000L);
+        var s3 = new FakeS3();
+        when(os.download(anyString())).thenThrow(new OsHttpStatusException(404));
+        var service = new DownloadService(s3.client(), os, twoDatasetProperties());
+
+        assertEquals(
+                new DownloadResponse(
+                        DownloadResponse.Status.NEEDS_ATTENTION,
+                        SupplyType.FULL,
+                        FEED,
+                        DownloadService.DOWNLOAD_FAILED,
+                        VERSION,
+                        0,
+                        4,
+                        List.of(
+                                new DownloadResponse.FailedFile(
+                                        BUILT_ADDRESS + ".zip", true, "HTTP 404"),
+                                new DownloadResponse.FailedFile(
+                                        BUILT_ADDRESS_ORDER_SUMMARY_FILE_NAME, false, NOT_STARTED),
+                                new DownloadResponse.FailedFile(
+                                        DATASET + ".zip", false, DownloadService.TIME_GUARD_LAST_ERROR),
+                                new DownloadResponse.FailedFile(
+                                        ORDER_SUMMARY_FILE_NAME, false, NOT_STARTED))),
+                service.download(
+                        planWithBuiltAddress(manifest),
+                        contextWithRemainingMillis(new AtomicLong(300_000))));
+        verify(os).download(anyString());
+    }
+
+    @Test
+    void timeGuardStopsBeforeTheInRunRetryOfALaterFile() throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        var s3 = new FakeS3();
+        when(os.download(anyString()))
+                .thenAnswer(
+                        invocation -> {
+                            String url = invocation.getArgument(0);
+                            if (url.equals(ORDER_SUMMARY_URL)) {
+                                throw new OsHttpStatusException(429);
+                            }
+                            return osFile(url, zip);
+                        });
+        List<Duration> retryWaits = new ArrayList<>();
+        var service = new DownloadService(s3.client(), os, properties(), retryWaits::add);
+
+        // 64 s is enough for the order summary (60 s margin), but not for the 5 s wait as well.
+        assertEquals(
+                timeGuardStoppedOrderSummaryResponse(),
+                service.download(plan(), contextWithRemainingMillis(new AtomicLong(64_000))));
+        assertTrue(retryWaits.isEmpty());
+        verify(os).download(ORDER_SUMMARY_URL);
+        assertEquals(List.of(ZIP_KEY), s3.completedKeys);
+    }
+
+    @Test
+    void inRunRetryOfTheFirstFileHasNoTimeGuard() throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        var s3 = new FakeS3();
+        when(os.download(anyString()))
+                .thenThrow(new OsHttpStatusException(429))
+                .thenReturn(new ByteArrayInputStream(zip));
+        List<Duration> retryWaits = new ArrayList<>();
+        var service = new DownloadService(s3.client(), os, properties(), retryWaits::add);
+
+        assertEquals(
+                timeGuardStoppedOrderSummaryResponse(),
+                service.download(plan(), contextWithRemainingMillis(new AtomicLong(50_000))));
+        assertEquals(List.of(Duration.ofSeconds(5)), retryWaits);
+        verify(os, times(2)).download(anyString());
+        assertEquals(List.of(ZIP_KEY), s3.completedKeys);
+    }
+
+    // The ZIP is present and the time guard stopped the run before the order summary.
+    private static DownloadResponse timeGuardStoppedOrderSummaryResponse() {
+        return new DownloadResponse(
+                DownloadResponse.Status.IN_PROGRESS,
+                SupplyType.FULL,
+                FEED,
+                null,
+                VERSION,
+                1,
+                1,
+                List.of(
+                        new DownloadResponse.FailedFile(
+                                ORDER_SUMMARY_FILE_NAME, false, DownloadService.TIME_GUARD_LAST_ERROR)));
+    }
+
+    // The bytes OS returns for a URL: the ZIP or the order summary.
+    private static InputStream osFile(String url, byte[] zip) {
+        return new ByteArrayInputStream(url.endsWith(".zip") ? zip : ORDER_SUMMARY_BYTES);
+    }
+
+    private static Context contextWithRemainingMillis(AtomicLong remainingMillis) {
+        Context lambdaContext = mock(Context.class);
+        lenient()
+                .when(lambdaContext.getRemainingTimeInMillis())
+                .thenAnswer(_ -> (int) remainingMillis.get());
+        return lambdaContext;
+    }
+
+    // Both ZIPs of the fixture have the MD5 of these bytes.
+    private static JsonNode twoDatasetManifest(byte[] zip) throws Exception {
+        JsonNode manifest = manifestWithSelectedMd5(md5(zip));
+        ((ObjectNode) manifest.path(BUILT_ADDRESS).path("zip")).put("md5", md5(zip));
+        return manifest;
     }
 
     private static AcquisitionProperties properties() {
@@ -1031,18 +1262,16 @@ final class DownloadServiceTest {
 
     // Puts the built address ZIP and order summary in Landing as completed downloads would.
     private static void presentBuiltAddressFiles(FakeS3 s3, JsonNode manifest) throws Exception {
-        String zipKey = "landing/monthly_full/12345/159159/downloads/" + BUILT_ADDRESS + ".zip";
-        s3.objects.put(zipKey, "built address zip".getBytes(StandardCharsets.UTF_8));
+        s3.objects.put(BUILT_ADDRESS_ZIP_KEY, "built address zip".getBytes(StandardCharsets.UTF_8));
         s3.metadata.put(
-                zipKey,
+                BUILT_ADDRESS_ZIP_KEY,
                 Map.of(
                         StreamingS3.MD5_METADATA_KEY,
                         manifest.path(BUILT_ADDRESS).path("zip").path("md5").asText()));
-        String orderSummaryKey =
-                "landing/monthly_full/12345/159159/downloads/" + BUILT_ADDRESS_ORDER_SUMMARY_FILE_NAME;
-        s3.objects.put(orderSummaryKey, ORDER_SUMMARY_BYTES);
+        s3.objects.put(BUILT_ADDRESS_ORDER_SUMMARY_KEY, ORDER_SUMMARY_BYTES);
         s3.metadata.put(
-                orderSummaryKey, Map.of(StreamingS3.MD5_METADATA_KEY, md5(ORDER_SUMMARY_BYTES)));
+                BUILT_ADDRESS_ORDER_SUMMARY_KEY,
+                Map.of(StreamingS3.MD5_METADATA_KEY, md5(ORDER_SUMMARY_BYTES)));
     }
 
     private static DownloadPlan plan() throws Exception {

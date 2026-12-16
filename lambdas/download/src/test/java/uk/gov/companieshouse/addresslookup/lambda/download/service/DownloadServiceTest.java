@@ -36,6 +36,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -386,22 +387,123 @@ final class DownloadServiceTest {
 
     @ParameterizedTest
     @CsvSource({
-        "429, IN_PROGRESS, TRANSIENT_FAILURE",
-        "500, IN_PROGRESS, TRANSIENT_FAILURE",
-        "400, NEEDS_ATTENTION, PERMANENT_FAILURE"
+        "429, IN_PROGRESS, TRANSIENT_FAILURE, 2",
+        "500, IN_PROGRESS, TRANSIENT_FAILURE, 2",
+        "400, NEEDS_ATTENTION, PERMANENT_FAILURE, 1"
     })
     void otherOsStatusReturnsJsonInsteadOfFailing(
-            int statusCode, DownloadResponse.Status expectedStatus, String expectedReasonCode)
+            int statusCode,
+            DownloadResponse.Status expectedStatus,
+            String expectedReasonCode,
+            int expectedDownloads)
             throws Exception {
         var s3 = new FakeS3();
         when(os.download(anyString())).thenThrow(new OsHttpStatusException(statusCode));
-        var service = new DownloadService(s3.client(), os, properties());
+        List<Duration> retryWaits = new ArrayList<>();
+        var service = new DownloadService(s3.client(), os, properties(), retryWaits::add);
 
         ILoggingEvent failureLog =
                 downloadAndCaptureFailureLog(
                         service, plan(), failedResponse(expectedStatus, "HTTP " + statusCode));
 
         assertEquals(expectedReasonCode, structuredField(failureLog, "reason_code"));
+        verify(os, times(expectedDownloads)).download(anyString());
+        assertEquals(expectedDownloads - 1, retryWaits.size());
+    }
+
+    private static Stream<Exception> transientDownloadFailures() {
+        return Stream.of(
+                new OsHttpStatusException(429),
+                new OsHttpStatusException(500),
+                new OsHttpStatusException(503),
+                new IOException("connection reset"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("transientDownloadFailures")
+    void tooManyRequestsServerErrorsAndIoErrorsAreRetriedOnceAfterFiveSeconds(
+            Exception transientFailure) throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        var s3 = new FakeS3();
+        presentOrderSummary(s3);
+        when(os.download(anyString()))
+                .thenThrow(transientFailure)
+                .thenReturn(new ByteArrayInputStream(zip));
+        List<Duration> retryWaits = new ArrayList<>();
+        var service = new DownloadService(s3.client(), os, properties(), retryWaits::add);
+
+        assertEquals(completeResponse(), service.download(plan(), context()));
+
+        assertEquals(List.of(Duration.ofSeconds(5)), retryWaits);
+        verify(os, times(2)).download(anyString());
+        assertEquals(List.of(ZIP_KEY), s3.completedKeys);
+    }
+
+    @Test
+    void retryThatFailsAgainReturnsInProgressAndTheNextRunDownloadsTheFile() throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        var s3 = new FakeS3();
+        presentOrderSummary(s3);
+        when(os.download(anyString()))
+                .thenThrow(new OsHttpStatusException(429))
+                .thenThrow(new OsHttpStatusException(429))
+                .thenReturn(new ByteArrayInputStream(zip));
+        List<Duration> retryWaits = new ArrayList<>();
+        var service = new DownloadService(s3.client(), os, properties(), retryWaits::add);
+        var downloadPlan = plan();
+
+        assertEquals(
+                failedResponse(DownloadResponse.Status.IN_PROGRESS, "HTTP 429"),
+                service.download(downloadPlan, context()));
+        assertEquals(List.of(Duration.ofSeconds(5)), retryWaits);
+        assertTrue(s3.completedKeys.isEmpty());
+
+        assertEquals(completeResponse(), service.download(downloadPlan, context()));
+        verify(os, times(3)).download(anyString());
+        assertEquals(List.of(ZIP_KEY), s3.completedKeys);
+    }
+
+    @Test
+    void deadlineApproachingIsNotRetried() throws Exception {
+        byte[] zip = "local test zip bytes".getBytes(StandardCharsets.UTF_8);
+        var s3 = new FakeS3();
+        when(os.download(anyString())).thenReturn(new ByteArrayInputStream(zip));
+        // Less than the StreamingS3 deadline margin of 30 s is left.
+        when(context.getRemainingTimeInMillis()).thenReturn(10_000);
+        List<Duration> retryWaits = new ArrayList<>();
+        var service = new DownloadService(s3.client(), os, properties(), retryWaits::add);
+
+        assertEquals(
+                failedResponse(DownloadResponse.Status.IN_PROGRESS, "ZIP_FILE_UPLOAD_FAILURE"),
+                service.download(plan(), context));
+
+        verify(os).download(anyString());
+        assertTrue(retryWaits.isEmpty());
+        assertTrue(s3.completedKeys.isEmpty());
+    }
+
+    @Test
+    void interruptDuringTheRetryWaitReturnsInProgressWithoutASecondDownload() throws Exception {
+        var s3 = new FakeS3();
+        when(os.download(anyString())).thenThrow(new OsHttpStatusException(503));
+        var service =
+                new DownloadService(
+                        s3.client(),
+                        os,
+                        properties(),
+                        _ -> {
+                            throw new InterruptedException("run stopped");
+                        });
+
+        try {
+            assertEquals(
+                    failedResponse(DownloadResponse.Status.IN_PROGRESS, "ZIP_FILE_UPLOAD_FAILURE"),
+                    service.download(plan(), context()));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+        verify(os).download(anyString());
     }
 
     private static DownloadResponse needsAttentionResponse(String lastError) {
@@ -503,7 +605,8 @@ final class DownloadServiceTest {
                 exceptionClass.getConstructor(String.class).newInstance("exception message");
         var s3 = new FakeS3();
         when(os.download(anyString())).thenThrow(thrownException);
-        var service = new DownloadService(s3.client(), os, properties());
+        List<Duration> retryWaits = new ArrayList<>();
+        var service = new DownloadService(s3.client(), os, properties(), retryWaits::add);
 
         try {
             ILoggingEvent failureLog =
@@ -519,6 +622,10 @@ final class DownloadServiceTest {
         } finally {
             Thread.interrupted();
         }
+        // An I/O error is retried once. An interrupt stops the run, so it is not retried.
+        int expectedDownloads = exceptionClass == IOException.class ? 2 : 1;
+        verify(os, times(expectedDownloads)).download(anyString());
+        assertEquals(expectedDownloads - 1, retryWaits.size());
     }
 
     @ParameterizedTest
@@ -669,10 +776,12 @@ final class DownloadServiceTest {
         JsonNode manifest = manifestWithSelectedMd5(md5(zip));
         var s3 = new FakeS3();
         presentOrderSummary(s3);
+        // The first run fails on the download and on its in-run retry.
         when(os.download(anyString()))
                 .thenThrow(new OsHttpStatusException(500))
+                .thenThrow(new OsHttpStatusException(500))
                 .thenReturn(new ByteArrayInputStream(zip));
-        var service = new DownloadService(s3.client(), os, properties());
+        var service = new DownloadService(s3.client(), os, properties(), _ -> {});
         var downloadEvent = plan(manifest);
 
         assertEquals(failedResponse(DownloadResponse.Status.IN_PROGRESS, "HTTP 500"),

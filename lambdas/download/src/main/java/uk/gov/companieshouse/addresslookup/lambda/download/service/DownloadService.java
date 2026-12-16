@@ -8,11 +8,15 @@ import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeS
 import com.amazonaws.services.lambda.runtime.Context;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
+import java.io.InputStream;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeoutException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
@@ -58,12 +62,16 @@ public final class DownloadService {
 
     private static final int MAX_INTEGRITY_ATTEMPTS = 2;
 
+    // A 429, a 5xx or an I/O error is retried once in the same run, after this wait.
+    static final Duration TRANSIENT_RETRY_WAIT = Duration.ofSeconds(5);
+
     // terraform/groups/s3 expires Landing objects with this tag after landing_retention_days.
     static final String RETENTION_TAGGING = "retention=download";
 
     private final S3Client s3;
     private final OsClient os;
     private final AcquisitionProperties properties;
+    private final RetryWait retryWait;
 
     private final ReleaseStore store;
 
@@ -72,10 +80,23 @@ public final class DownloadService {
     private record ListedFile(
             String dataset, String fileName, String url, String md5, Long sizeBytes, String s3Key) {}
 
+    // Tests replace the wait, so they do not really sleep.
+    @FunctionalInterface
+    interface RetryWait {
+        void pause(Duration waitDuration) throws InterruptedException;
+    }
+
+    @Autowired
     public DownloadService(S3Client s3, OsClient os, AcquisitionProperties properties) {
+        this(s3, os, properties, Thread::sleep);
+    }
+
+    DownloadService(
+            S3Client s3, OsClient os, AcquisitionProperties properties, RetryWait retryWait) {
         this.s3 = s3;
         this.os = os;
         this.properties = properties;
+        this.retryWait = retryWait;
         store = new ReleaseStore(s3);
         AcquisitionProperties.required(properties.landingBucket(), "LANDING_BUCKET");
     }
@@ -350,9 +371,13 @@ public final class DownloadService {
         String datasetFileName = file.fileName();
         String uploadS3Key = file.s3Key();
         Exception lastIntegrityMismatch = null;
-        // A size or MD5 mismatch is retried once in the same run.
-        for (int attempt = 1; attempt <= MAX_INTEGRITY_ATTEMPTS; attempt++) {
-            try (var inputStream = os.download(file.url())) {
+        int integrityAttempts = 0;
+        boolean transientFailureRetried = false;
+        boolean waitBeforeDownload = false;
+        // A size or MD5 mismatch is retried once in the same run, with no wait. A 429, a 5xx or
+        // an I/O error is retried once in the same run, after TRANSIENT_RETRY_WAIT.
+        while (integrityAttempts < MAX_INTEGRITY_ATTEMPTS) {
+            try (var inputStream = openDownload(file.url(), waitBeforeDownload)) {
                 return new StreamingS3(s3, context::getRemainingTimeInMillis)
                         .putOverwrite(
                                 inputStream,
@@ -364,11 +389,13 @@ public final class DownloadService {
                                 RETENTION_TAGGING);
             } catch (StreamingS3.ChecksumMismatchException | StreamingS3.SizeMismatchException e) {
                 lastIntegrityMismatch = e;
+                integrityAttempts++;
+                waitBeforeDownload = false;
                 LOG.info(
                         "Integrity mismatch on download attempt",
                         Map.of(
                                 DOWNLOAD_COMMAND_DATASET, downloadCommandDataset,
-                                "attempt", attempt,
+                                "attempt", integrityAttempts,
                                 "s3_key", uploadS3Key));
             } catch (OsHttpStatusException exception) {
                 NeedsAttentionException needsAttention =
@@ -376,7 +403,13 @@ public final class DownloadService {
                 if (needsAttention != null) {
                     throw needsAttention;
                 }
-                throw exception;
+                if (transientFailureRetried
+                        || !RunFailure.isRetryableStatus(exception.statusCode())) {
+                    throw exception;
+                }
+                transientFailureRetried = true;
+                waitBeforeDownload = true;
+                logTransientRetry(downloadCommandDataset, uploadS3Key);
             } catch (StreamingS3.ExistingObjectVerificationException exception) {
                 throw handleExistingObjectVerificationException(
                         exception, downloadCommandDataset, manifestReleaseId);
@@ -389,13 +422,18 @@ public final class DownloadService {
                         .releaseId(manifestReleaseId)
                         .build();
             } catch (IOException exception) {
-                throw TransientFailureException.builder()
-                        .description(exception.getMessage())
-                        .cause(exception)
-                        .dataset(Dataset.named(downloadCommandDataset))
-                        .reasonCode(REASON_CODE_ZIP_FILE_UPLOAD_FAILURE)
-                        .releaseId(manifestReleaseId)
-                        .build();
+                if (transientFailureRetried || isRunStopping(exception)) {
+                    throw TransientFailureException.builder()
+                            .description(exception.getMessage())
+                            .cause(exception)
+                            .dataset(Dataset.named(downloadCommandDataset))
+                            .reasonCode(REASON_CODE_ZIP_FILE_UPLOAD_FAILURE)
+                            .releaseId(manifestReleaseId)
+                            .build();
+                }
+                transientFailureRetried = true;
+                waitBeforeDownload = true;
+                logTransientRetry(downloadCommandDataset, uploadS3Key);
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
                 throw TransientFailureException.builder()
@@ -417,6 +455,32 @@ public final class DownloadService {
                         + " s3Key="
                         + uploadS3Key,
                 lastIntegrityMismatch);
+    }
+
+    // The wait is inside the download call, so an interrupt during the wait is handled like an
+    // interrupt during the download.
+    private InputStream openDownload(String url, boolean waitBeforeDownload)
+            throws IOException, InterruptedException {
+        if (waitBeforeDownload) {
+            retryWait.pause(TRANSIENT_RETRY_WAIT);
+        }
+        return os.download(url);
+    }
+
+    private static void logTransientRetry(String dataset, String s3Key) {
+        LOG.info(
+                "Transient failure on download attempt, retrying after a wait",
+                Map.of(
+                        DOWNLOAD_COMMAND_DATASET, dataset,
+                        "s3_key", s3Key,
+                        "wait_millis", TRANSIENT_RETRY_WAIT.toMillis()));
+    }
+
+    // The run is out of time or is being stopped, so a retry cannot finish in this run.
+    private static boolean isRunStopping(IOException failure) {
+        return failure instanceof StreamingS3.DeadlineApproachingException
+                || failure.getCause() instanceof TimeoutException
+                || Thread.currentThread().isInterrupted();
     }
 
 

@@ -50,7 +50,8 @@ public record RunFailure(Status status, String reasonCode) {
         };
     }
 
-    private static boolean isRetryableStatus(int statusCode) {
+    /** A 429 or a 5xx may pass on its own. */
+    public static boolean isRetryableStatus(int statusCode) {
         return statusCode == 429 || statusCode >= 500;
     }
 }

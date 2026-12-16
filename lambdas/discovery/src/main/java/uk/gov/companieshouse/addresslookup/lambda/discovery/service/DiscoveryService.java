@@ -150,8 +150,8 @@ public final class DiscoveryService {
             packageId = required(versionsNode, DATA_PACKAGE_FIELD);
             feed = properties.feedForPackage(packageId);
             check(
-                    feed == KeyLayout.Feed.INITIAL_FULL || feed == KeyLayout.Feed.MONTHLY_FULL,
-                    "FULL package must be configured as initial_full or monthly_full");
+                    feed == KeyLayout.Feed.MONTHLY_FULL,
+                    "FULL package must be configured as monthly_full");
 
             urlPackageVersionData =
                     properties

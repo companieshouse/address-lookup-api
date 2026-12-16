@@ -65,7 +65,7 @@ final class DownloadServiceTest {
             (Logger) LoggerFactory.getLogger(StructuredLogger.class);
     private static final String BUCKET = "landing-bucket";
     private static final String PLAN_KEY =
-            "landing/initial_full/12345/159159/manifest/data_package_manifest.json";
+            "landing/monthly_full/12345/159159/manifest/data_package_manifest.json";
     private static final String RELEASE_ID = "4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56";
     private static final String DATASET = "add_gb_royalmailaddress";
 
@@ -87,12 +87,12 @@ final class DownloadServiceTest {
 
         assertEquals("ZIP_SCAN", service.download(event(), context));
 
-        String expectedZipKey = "landing/initial_full/12345/159159/downloads/" + DATASET + ".zip";
+        String expectedZipKey = "landing/monthly_full/12345/159159/downloads/" + DATASET + ".zip";
         verify(os).download(expectedUrl);
         assertEquals(List.of(expectedZipKey), s3.completedKeys);
         assertEquals("retention=download", s3.tagging.get(expectedZipKey));
         var extractionInput = KeyLayout.parseLandingObject(s3.completedKeys.getFirst());
-        assertEquals(KeyLayout.Feed.INITIAL_FULL, extractionInput.packageVersion().feed());
+        assertEquals(KeyLayout.Feed.MONTHLY_FULL, extractionInput.packageVersion().feed());
         assertEquals("12345", extractionInput.packageVersion().packageId());
         assertEquals("159159", extractionInput.packageVersion().versionId());
         assertEquals(Dataset.named(DATASET), extractionInput.dataset());
@@ -250,7 +250,7 @@ final class DownloadServiceTest {
 
         assertEquals("ZIP_SCAN", service.download(event, context));
         assertEquals(
-                List.of("landing/initial_full/12345/159159/downloads/" + DATASET + ".zip"),
+                List.of("landing/monthly_full/12345/159159/downloads/" + DATASET + ".zip"),
                 s3.completedKeys);
     }
 
@@ -342,7 +342,7 @@ final class DownloadServiceTest {
 
         assertEquals("ZIP_SCAN", service.download(event, context));
         assertEquals(
-                List.of("landing/initial_full/12345/159159/downloads/" + dataset + ".zip"),
+                List.of("landing/monthly_full/12345/159159/downloads/" + dataset + ".zip"),
                 s3.completedKeys);
         assertTrue(s3.objects.keySet().stream().noneMatch(k -> k.endsWith(".receipt.json")));
         assertTrue(
@@ -370,7 +370,7 @@ final class DownloadServiceTest {
                 "mismatch must include both MD5 values");
         assertTrue(
                 failureMessage.contains(
-                        "s3Key=landing/initial_full/12345/159159/downloads/" + DATASET + ".zip"),
+                        "s3Key=landing/monthly_full/12345/159159/downloads/" + DATASET + ".zip"),
                 "mismatch must include the S3 key");
         assertEquals("CHECKSUM_MISMATCH", failure.reasonCode());
         assertEquals(RELEASE_ID, failure.releaseId());
@@ -582,7 +582,7 @@ final class DownloadServiceTest {
         var s3 = new FakeS3();
         s3.objects.put(PLAN_KEY, fixtureBytes("4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56.json"));
         s3.objects.put(
-                KeyLayout.checksumKey("landing/initial_full/12345/159159/downloads/" + DATASET + ".zip"),
+                KeyLayout.checksumKey("landing/monthly_full/12345/159159/downloads/" + DATASET + ".zip"),
                 "{not json".getBytes(StandardCharsets.UTF_8));
         var service = new DownloadService(s3.client(), os, properties());
         var downloadEvent = event();
@@ -650,7 +650,7 @@ final class DownloadServiceTest {
     void repeatedDownloadSkipsCurrentVersionWithMatchingEvidence() throws Exception {
         var s3 = new FakeS3();
         byte[] zip = "repeat download".getBytes(StandardCharsets.UTF_8);
-        String zipKey = "landing/initial_full/12345/159159/downloads/" + DATASET + ".zip";
+        String zipKey = "landing/monthly_full/12345/159159/downloads/" + DATASET + ".zip";
         s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifestWithSelectedMd5(md5(zip))));
         s3.objects.put(zipKey, "old content".getBytes(StandardCharsets.UTF_8));
         when(os.download(anyString())).thenReturn(new ByteArrayInputStream(zip));
@@ -670,7 +670,7 @@ final class DownloadServiceTest {
     void downloadsAgainWhenExistingZipEvidenceIsStale(String reason) throws Exception {
         var s3 = new FakeS3();
         byte[] zip = "repeat download".getBytes(StandardCharsets.UTF_8);
-        String zipKey = "landing/initial_full/12345/159159/downloads/" + DATASET + ".zip";
+        String zipKey = "landing/monthly_full/12345/159159/downloads/" + DATASET + ".zip";
         s3.objects.put(PLAN_KEY, JSON.writeValueAsBytes(manifestWithSelectedMd5(md5(zip))));
         when(os.download(anyString())).thenAnswer(call -> new ByteArrayInputStream(zip));
         when(context.getRemainingTimeInMillis()).thenReturn(900000);

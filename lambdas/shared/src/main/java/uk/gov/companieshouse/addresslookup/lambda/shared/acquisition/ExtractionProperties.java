@@ -1,13 +1,36 @@
 package uk.gov.companieshouse.addresslookup.lambda.shared.acquisition;
 
+import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.check;
+
 import java.util.HashSet;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
 
 @ConfigurationProperties("extraction")
-public record ExtractionProperties(Feed full, Feed cou) {
-    public record Feed(String packageId, String controlPrefix,
-            String landingPrefix, List<DatasetPolicy> datasetPolicies) {}
+public record ExtractionProperties(FeedType feed, String osPackageId, Feed monthly) {
+    public ExtractionProperties {
+        check(feed != null, "Missing or invalid FEED (expected COU or MONTHLY)");
+        AcquisitionProperties.required(osPackageId, "OS_PACKAGE_ID");
+        KeyLayout.downloadCursorKey(osPackageId);
+    }
+
+    public enum FeedType {
+        COU(KeyLayout.Feed.DAILY_COU),
+        MONTHLY(KeyLayout.Feed.MONTHLY_FULL);
+
+        private final KeyLayout.Feed layout;
+
+        FeedType(KeyLayout.Feed layout) {
+            this.layout = layout;
+        }
+
+        public KeyLayout.Feed layout() {
+            return layout;
+        }
+    }
+
+    public record Feed(List<DatasetPolicy> datasetPolicies) {}
 
     public record DatasetPolicy(String dataset, List<String> extractOnly,
             List<String> skip, long maxExtractedBytes, int maxEntries,

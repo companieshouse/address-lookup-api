@@ -54,7 +54,7 @@ data "aws_iam_policy_document" "db_bootstrap" {
 }
 
 # What may pass through the SSM endpoint: the bootstrap Lambda may read both parameters, the
-# db-migrate Lambda (terraform/groups/db-migrate) only the schema owner's.
+# db-operation Lambda (terraform/groups/db-operation) only the schema owner's.
 data "aws_iam_policy_document" "ssm_endpoint" {
   statement {
     sid       = "BootstrapReadsDatabaseCredentials"
@@ -75,7 +75,7 @@ data "aws_iam_policy_document" "ssm_endpoint" {
   }
 
   statement {
-    sid       = "DbMigrateReadsSchemaOwnerCredentials"
+    sid       = "DbOperationReadsSchemaOwnerCredentials"
     effect    = "Allow"
     actions   = ["ssm:GetParameter"]
     resources = [local.schema_owner_parameter_arn]
@@ -88,7 +88,7 @@ data "aws_iam_policy_document" "ssm_endpoint" {
     condition {
       test     = "ArnEquals"
       variable = "aws:PrincipalArn"
-      values   = [local.db_migrate_role_arn]
+      values   = [local.db_operation_role_arn]
     }
   }
 }

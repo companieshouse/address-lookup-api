@@ -4,7 +4,7 @@
 # keep them off the internet: no CIDR egress, only Aurora, this endpoint and DNS to the VPC resolvers. Private DNS is off,
 # because turning it on would send every SSM call in the shared VPC to an endpoint that only admits
 # these two functions; the Lambdas are pointed at it with AWS_ENDPOINT_URL_SSM instead.
-# terraform/groups/db-migrate looks the endpoint and its security group up by their Name tags and
+# terraform/groups/db-operation looks the endpoint and its security group up by their Name tags and
 # adds its own ingress rule.
 
 resource "aws_security_group" "ssm_endpoint" {

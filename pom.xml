@@ -23,7 +23,7 @@
         <module>lambdas/scan</module>
         <module>lambdas/import</module>
         <module>lambdas/db-bootstrap</module>
-        <module>lambdas/db-migrate</module>
+        <module>lambdas/db-operation</module>
     </modules>
 
     <properties>

@@ -41,9 +41,9 @@ active tables.
 
 ### FULL load (ALS-189, ALS-195)
 
-The FULL load is a list of units, each one procedure call in its own transaction. The db-migrate
+The FULL load is a list of units, each one procedure call in its own transaction. The db-operation
 Lambda runs one unit per invocation (`full-import`, `full-build-indexes`; see
-`lambdas/db-migrate/README.md`) and works out the next unit from the database alone. The Lambda
+`lambdas/db-operation/README.md`) and works out the next unit from the database alone. The Lambda
 builds the Landing keys and checks the GuardDuty scan tags before calling the procedures.
 
 ```sql
@@ -74,14 +74,14 @@ CALL os_ingest.full_record_release('<release id>');
   Re-importing a release already in `release_history` removes its history row until
   `full_record_release` records it again; it is refused when a later release builds on it.
 - Each unit takes `pg_try_advisory_xact_lock(release_lock_key())` and fails with SQLSTATE `AL002` if
-  it is held; the db-migrate Lambda reports that as `IN_PROGRESS`, so it is invoked again. The lock
+  it is held; the db-operation Lambda reports that as `IN_PROGRESS`, so it is invoked again. The lock
   is released when the unit's transaction ends, so a failure never leaves it
   held. No unit commits itself; the caller owns the transaction.
 - The procedures keep the `os_ingest` schema; renaming them (for example to `ngd_full`) is to be
   agreed in review.
 
 Environments that ran the earlier 18-migration history cannot validate against this baseline. Drop and
-recreate the database, run `db-bootstrap`, then `db-migrate`. Locally run
+recreate the database, run `db-bootstrap`, then `db-operation`. Locally run
 `make db-reset CONFIRM=address_lookup`. Branches that add migrations must rebase onto the latest main branch
 and use the next sequential migration version.
 

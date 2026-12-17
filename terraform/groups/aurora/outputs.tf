@@ -34,7 +34,7 @@ output "master_credentials_parameter_name" {
 }
 
 output "schema_owner_credentials_parameter_name" {
-  description = "SecureString with the schema owner's username, password and jdbcUrl; read by the db-bootstrap and db-migrate Lambdas"
+  description = "SecureString with the schema owner's username, password and jdbcUrl; read by the db-bootstrap and db-operation Lambdas"
   value       = local.schema_owner_parameter_name
 }
 
@@ -49,7 +49,7 @@ output "ssm_endpoint_dns_name" {
 }
 
 output "ssm_endpoint_security_group_id" {
-  description = "The SSM endpoint's security group; terraform/groups/db-migrate adds its ingress rule to it"
+  description = "The SSM endpoint's security group; terraform/groups/db-operation adds its ingress rule to it"
   value       = aws_security_group.ssm_endpoint.id
 }
 

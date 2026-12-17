@@ -15,6 +15,12 @@ locals {
   vpc_name            = local.stack_secrets["vpc_name"]
   data_subnet_pattern = local.database_secrets["data_subnet_pattern"]
 
+  # The acquisition bucket is named by terraform/groups/s3. The FULL load commands read only the
+  # monthly packages under landing/monthly_full/ (the FULL is one version of a monthly package, any
+  # package ID); nothing under landing/daily_cou/ or other feeds.
+  landing_bucket_name      = "address-lookup-${var.environment}-acquisition"
+  landing_full_load_prefix = "landing/monthly_full/"
+
   parameters_kms_alias = "alias/${var.aws_profile}/environment-services-kms"
 
   alarm_topic_name = coalesce(var.alarm_topic_name, "${local.stack_name}-${var.environment}-cloudwatch-alarms-notify-topic")

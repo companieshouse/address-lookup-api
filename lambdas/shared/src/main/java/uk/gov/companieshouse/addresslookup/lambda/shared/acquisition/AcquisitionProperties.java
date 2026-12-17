@@ -16,7 +16,7 @@ public record AcquisitionProperties(
         String controlBucket,
         String landingBucket,
         String eventBus,
-        String osApiKey,
+        String osApiKeySecret,
         String packages,
         @DefaultValue("21474836480") long maxZipBytes,
         List<DatasetDefault> datasets,

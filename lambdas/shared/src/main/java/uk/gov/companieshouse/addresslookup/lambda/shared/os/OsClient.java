@@ -14,19 +14,23 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
+import java.util.function.Supplier;
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
 
-/** API key is sent only to api.os.uk, never forwarded to the signed download host. */
+/**
+ * API key is sent only to api.os.uk, never forwarded to the signed download host. The key is fetched per request so a
+ * refreshed key is used as soon as it is available.
+ */
 public final class OsClient {
     private static final Logger LOG = LoggerFactory.getLogger(OsClient.class.getName());
 
     private final HttpClient http;
-    private final String key;
+    private final Supplier<String> key;
     private final Duration requestTimeout;
     private final ObjectMapper json;
 
-    public OsClient(String key, Duration connectTimeout, Duration requestTimeout) {
+    public OsClient(Supplier<String> key, Duration connectTimeout, Duration requestTimeout) {
         this.key = key;
         this.requestTimeout = requestTimeout;
         this.json = JSON;
@@ -38,7 +42,7 @@ public final class OsClient {
     }
 
     OsClient(
-            String key,
+            Supplier<String> key,
             Duration requestTimeout,
             com.fasterxml.jackson.databind.ObjectMapper json,
             HttpClient http) {
@@ -57,7 +61,7 @@ public final class OsClient {
             check("https".equals(uri.getScheme()), "HTTPS required");
             var b = HttpRequest.newBuilder(uri).timeout(requestTimeout).GET();
             if ("api.os.uk".equals(uri.getHost()))
-                b.header("key", key);
+                b.header("key", key.get());
             var r = http.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
             if (r.statusCode() == 200)
                 return r.body();

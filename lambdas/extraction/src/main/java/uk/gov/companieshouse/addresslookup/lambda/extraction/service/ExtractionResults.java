@@ -12,6 +12,7 @@ import java.util.zip.ZipException;
 import uk.gov.companieshouse.addresslookup.lambda.extraction.exception.ArchiveValidationException;
 import uk.gov.companieshouse.addresslookup.lambda.extraction.exception.CsvHeaderException;
 import uk.gov.companieshouse.addresslookup.lambda.extraction.exception.MissingPrimaryCsvException;
+import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.ExtractionProperties.FeedType;
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
 
@@ -23,7 +24,8 @@ final class ExtractionResults {
 
     static ExtractionResult of(
             ExtractionResult.Status status,
-            String version,
+            FullExtractionRequest request,
+            FeedType feed,
             JsonNode entries,
             ExtractionResult.Failure failure) {
         int done = 0;
@@ -33,27 +35,31 @@ final class ExtractionResults {
         }
         return new ExtractionResult(
                 status,
-                "FULL",
-                version,
+                request.mode(),
+                feed.name(),
+                failure == null ? null : failure.lastError(),
+                request.version(),
                 done,
                 entries.size() - done,
                 failure == null ? List.of() : List.of(failure));
     }
 
     static ExtractionResult scanRejected(
-            String version, JsonNode entries, String key, String scan) {
+            FullExtractionRequest request, FeedType feed, JsonNode entries, String key, String scan) {
         String code = "THREATS_FOUND".equals(scan) ? "THREATS_FOUND" : "SCAN_INCONCLUSIVE";
         LOG.error(
                 "FULL file scan requires attention",
                 Map.of("key", key, "scan_status", scan, "reason_code", code));
-        return of(NEEDS_ATTENTION, version, entries, new ExtractionResult.Failure(key, code));
+        return of(NEEDS_ATTENTION, request, feed, entries,
+                new ExtractionResult.Failure(key, true, code));
     }
 
     static ExtractionResult rejected(
-            String version, JsonNode entries, String key, IOException cause) {
+            FullExtractionRequest request, FeedType feed, JsonNode entries, String key, IOException cause) {
         String code = rejectionCode(cause);
         LOG.error("FULL file rejected", cause, Map.of("key", key, "reason_code", code));
-        return of(NEEDS_ATTENTION, version, entries, new ExtractionResult.Failure(key, code));
+        return of(NEEDS_ATTENTION, request, feed, entries,
+                new ExtractionResult.Failure(key, true, code));
     }
 
     private static String rejectionCode(IOException cause) {

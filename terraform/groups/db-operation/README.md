@@ -1,19 +1,15 @@
 # db-operation
 
-Deploys the DB Operation Lambda `address-lookup-db-operation-<env>` for the
+Deploys the Flyway migration Lambda `address-lookup-db-operation-<env>` for the
 address-lookup Aurora cluster (`<env>-address-rds`) in cidev, staging and live.
 
-It replaces `terraform/groups/db-migrate` (`address-lookup-db-migrate-<env>`).
-The code is still the `lambdas/db-migrate` module. The
-`address-lookup-deploy-lambdas` pipeline deploys it, and these Concourse jobs
-invoke it synchronously:
+The `address-lookup-api` Concourse pipeline invokes the function
+synchronously:
 
-- `address-lookup-api-data` `<env>-db-operation-migrate` runs `info`, `migrate`
-  and `info` with the recorded `address-lookup/db-schema-snapshots/<tag>.zip`.
-- `address-lookup-api` `cidev-apply`, `staging-apply` and `live-apply` run
-  `info` (check-db-schema).
-- `address-lookup-api-data` `<env>-db-operation-repair` is break-glass only.
-- `address-lookup-supply` (ALS-150) will run the FULL load commands.
+- `<env>-db-operation-migrate` runs `info`, `migrate` and `info` with the recorded
+  `address-lookup/db-schema-snapshots/<tag>.zip`.
+- `cidev-apply`, `staging-apply` and `live-apply` run `info` (check-db-schema).
+- `<env>-db-operation-repair` is break-glass only.
 
 Nothing else triggers it.
 
@@ -36,24 +32,24 @@ Concourse (env AWS keys) ──────lambda:InvokeFunction──▶ addres
 
 | Requirement (ALS-87) | Implementation |
 |---|---|
-| Function, java25, handler, 1024 MB, 30 min | `module.lambda` (terraform-modules `aws/lambda` 1.0.442), artefact `address-lookup-api/address-lookup-db-operation-<version>.zip` from the release bucket, produced by `lambdas/db-migrate` and released by the `address-lookup-deploy-lambdas` pipeline's `db-operation-lambda-release` job |
+| Function, java25, handler, 1024 MB, 30 min | `module.lambda` (terraform-modules `aws/lambda` 1.0.442), artefact `address-lookup-api/address-lookup-db-operation-<version>.zip` from the release bucket, produced by `lambdas/db-operation` and released by the pipeline's `db-operation-lambda-release` job |
 | Reserved concurrency 1 | `lambda_reserved_concurrent_executions = 1`. Async retries are 0. |
-| Env `SNAPSHOT_BUCKET`, `DB_CREDENTIALS_PARAMETER`, `LOCK_TIMEOUT=10s`, `ALLOW_REPAIR=false` | `lambda_env_vars`, plus `AWS_ENDPOINT_URL_SSM` (see Network) |
+| Env `SNAPSHOT_BUCKET`, `DB_CREDENTIALS_PARAMETER`, `LOCK_TIMEOUT=10s`, `ALLOW_REPAIR=false`, `ALLOW_FULL_LOAD` (`allow_full_load`, default false), `LANDING_BUCKET` | `lambda_env_vars`, plus `AWS_ENDPOINT_URL_SSM` (see Network) |
 | No triggers | No event source mappings, EventBridge rules, schedules or SNS/SQS subscriptions are declared |
 | Invoke only by that environment's Concourse | No resource policy. Concourse invokes it in the same account with that environment's AWS keys, whose IAM permissions allow it. See "Anyone else → AccessDenied" below. |
 | Private subnets, own SG, no internet route | Data subnets (`data_subnet_pattern` from Vault). The SG has no internet egress. Its only egress rules go to Aurora 5432, the S3 gateway prefix list 443, the SSM endpoint SG 443 and DNS 53 (udp/tcp) to the VPC's DHCP resolvers (/32 each), which the SSM endpoint name needs. |
 | Aurora allows 5432 from it | `aws_vpc_security_group_ingress_rule.aurora_from_lambda` on `<env>-address-rds-rds-sg` |
 | Endpoints S3 gateway, SSM, KMS, Logs | S3 gateway: the VPC's existing one, looked up. SSM: created by `terraform/groups/aurora` (`address-lookup-<env>-ssm`) and looked up by Name tag; this group adds the ingress rule from the function's SG. KMS and Logs: not needed (see Network). |
-| IAM S3 Get on `address-lookup/db-schema-snapshots/*`, `ssm:GetParameter` on the one parameter, `kms:Decrypt` on the parameters key | `data.aws_iam_policy_document.db_operation` attached via `additional_policies` |
+| IAM S3 Get on `address-lookup/db-schema-snapshots/*`, Get, GetObjectTagging and List on the acquisition bucket's `landing/monthly_full/*` (FULL load), `ssm:GetParameter` on the one parameter, `kms:Decrypt` on the parameters key | `data.aws_iam_policy_document.db_operation` attached via `additional_policies` |
 | Credentials | SecureString `/address-lookup/<env>/db/schema-owner` = `{"username","password","jdbcUrl"}`, written from Vault by `terraform/groups/aurora` (`module.credentials`, terraform-modules `aws/parameter-store`) and encrypted with `alias/<aws_profile>/environment-services-kms`. See [Schema-owner credentials (ALS-88)](#schema-owner-credentials-als-88) |
 | Log group | Created by the module (`/aws/lambda/address-lookup-db-operation-<env>`), retention `lambda_logs_retention_days` (90) |
 | Errors > 0 alarm to the team channel | `aws_cloudwatch_metric_alarm.errors` → `common-services-<env>-cloudwatch-alarms-notify-topic` (override with `alarm_topic_name`) |
 
 ### Deviations from the ticket, and why
 
-- **Function name.** The LLD calls it the DB Operation Lambda. The org
-  `aws/lambda` module always names functions `<function_name>-<environment>`,
-  so it is `address-lookup-db-operation-<env>`. The pipelines use this name.
+- **Function name.** The ticket asks for `address-lookup-<env>-db-operation`.
+  The org `aws/lambda` module always names functions `<function_name>-<environment>`,
+  so it is `address-lookup-db-operation-<env>`. The pipeline uses this name.
 - **SSM permission from the module.** The module's base role grants
   `ssm:GetParameters` (plural) on `*` for `LAMBDA_GLOBAL_SSM_PREFIX`. The
   function calls `GetParameter` (singular), which this group grants on the one
@@ -102,7 +98,7 @@ Concourse (env AWS keys) ──────lambda:InvokeFunction──▶ addres
    tables. It is looked up; the plan fails if it is missing.
 4. The release `address-lookup-api/address-lookup-db-operation-<version>.zip`
    exists in the shared-services release bucket. To produce it, push a
-   `db-operation-lambda-X.Y.Z` release for `lambdas/db-migrate`
+   `db-operation-lambda-X.Y.Z` release for `lambdas/db-operation`
    (`make package-db-operation-lambda`). No CA bundle is needed: the jdbcUrl the
    aurora group writes uses `sslmode=require`.
 5. The shared-services configs bucket policy grants this function's role
@@ -117,14 +113,13 @@ Pipeline `address-lookup-deploy-lambdas`:
 
 | Environment | Jobs |
 |---|---|
-| cidev | `cidev-db-operation-plan`, then `cidev-db-operation-apply` |
+| cidev (plan automatic, apply manual) | `cidev-db-operation-plan`, then `cidev-db-operation-apply` |
 | staging (manual) | `staging-db-operation-plan`, then `staging-db-operation-apply` |
 | live (manual) | `live-db-operation-plan`, then `live-db-operation-apply` |
 
 - staging and live take the exact Lambda release and terraform that the
   previous environment applied.
-- Don't apply this group, or run `<env>-db-operation-migrate`, while a FULL
-  load is running (ALS-150 planned-outage steps).
+- `<env>-db-operation-migrate` will not run until its environment's apply has succeeded.
 
 Locally:
 
@@ -245,15 +240,15 @@ aws kms get-key-policy --key-id <key id> --policy-name default
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.3, < 2.0 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.0, < 7.0 |
-| <a name="requirement_vault"></a> [vault](#requirement\_vault) | >= 5.0, < 6.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | 6.75.0 |
+| <a name="requirement_vault"></a> [vault](#requirement\_vault) | 5.14.0 |
 
 ## Providers
 
 | Name | Version |
 |------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.0, < 7.0 |
-| <a name="provider_vault"></a> [vault](#provider\_vault) | >= 5.0, < 6.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.75.0 |
+| <a name="provider_vault"></a> [vault](#provider\_vault) | 5.14.0 |
 
 ## Modules
 
@@ -275,7 +270,7 @@ aws kms get-key-policy --key-id <key id> --policy-name default
 | [aws_vpc_security_group_ingress_rule.aurora_from_lambda](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_vpc_security_group_ingress_rule.ssm_endpoint_from_lambda](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
-| [aws_iam_policy_document.db_migrate](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.db_operation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_kms_key.parameters](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/kms_key) | data source |
 | [aws_rds_cluster.aurora](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/rds_cluster) | data source |
 | [aws_security_group.aurora](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/security_group) | data source |
@@ -293,13 +288,14 @@ aws kms get-key-policy --key-id <key id> --policy-name default
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
+| <a name="input_allow_full_load"></a> [allow\_full\_load](#input\_allow\_full\_load) | Whether the db-operation Lambda may run the data-changing FULL load commands (full-import, full-build-indexes). full-status is always allowed. Set per environment. | `bool` | `false` | no |
 | <a name="input_alarm_topic_name"></a> [alarm\_topic\_name](#input\_alarm\_topic\_name) | The SNS topic the Errors alarm notifies. Defaults to the stack's common-services-<environment>-cloudwatch-alarms-notify-topic | `string` | `null` | no |
 | <a name="input_aws_profile"></a> [aws\_profile](#input\_aws\_profile) | The AWS profile name; used as a prefix for Vault secrets | `string` | n/a | yes |
 | <a name="input_aws_region"></a> [aws\_region](#input\_aws\_region) | The AWS region in which resources will be created | `string` | `"eu-west-2"` | no |
 | <a name="input_environment"></a> [environment](#input\_environment) | The environment name to be used when creating AWS resources | `string` | n/a | yes |
 | <a name="input_hashicorp_vault_password"></a> [hashicorp\_vault\_password](#input\_hashicorp\_vault\_password) | The password used when retrieving configuration from Hashicorp Vault | `string` | n/a | yes |
 | <a name="input_hashicorp_vault_username"></a> [hashicorp\_vault\_username](#input\_hashicorp\_vault\_username) | The username used when retrieving configuration from Hashicorp Vault | `string` | n/a | yes |
-| <a name="input_lambda_handler_name"></a> [lambda\_handler\_name](#input\_lambda\_handler\_name) | The Lambda function entrypoint | `string` | `"uk.gov.companieshouse.addresslookup.dbmigrate.Handler::handleRequest"` | no |
+| <a name="input_lambda_handler_name"></a> [lambda\_handler\_name](#input\_lambda\_handler\_name) | The Lambda function entrypoint | `string` | `"uk.gov.companieshouse.addresslookup.dboperation.Handler::handleRequest"` | no |
 | <a name="input_lambda_logs_retention_days"></a> [lambda\_logs\_retention\_days](#input\_lambda\_logs\_retention\_days) | The number of days to retain the function's logs in CloudWatch | `number` | `90` | no |
 | <a name="input_lambda_memory_size"></a> [lambda\_memory\_size](#input\_lambda\_memory\_size) | The amount of memory made available to the Lambda function at runtime in megabytes | `number` | `1024` | no |
 | <a name="input_lambda_runtime"></a> [lambda\_runtime](#input\_lambda\_runtime) | The Lambda managed runtime | `string` | `"java25"` | no |
@@ -316,7 +312,7 @@ aws kms get-key-policy --key-id <key id> --policy-name default
 | Name | Description |
 |------|-------------|
 | <a name="output_credentials_parameter_name"></a> [credentials\_parameter\_name](#output\_credentials\_parameter\_name) | The SecureString holding the schema owner's username, password and jdbcUrl |
-| <a name="output_lambda_function_name"></a> [lambda\_function\_name](#output\_lambda\_function\_name) | The function the environment's Concourse update, repair and API check-db-schema jobs invoke |
+| <a name="output_lambda_function_name"></a> [lambda\_function\_name](#output\_lambda\_function\_name) | The function the environment's db-operation migrate, repair and API check-db-schema jobs invoke |
 | <a name="output_lambda_role_arn"></a> [lambda\_role\_arn](#output\_lambda\_role\_arn) | The function's execution role |
 | <a name="output_security_group_id"></a> [security\_group\_id](#output\_security\_group\_id) | The function's security group; Aurora admits it on the database port |
 | <a name="output_ssm_endpoint_dns_name"></a> [ssm\_endpoint\_dns\_name](#output\_ssm\_endpoint\_dns\_name) | The SSM interface endpoint the function uses (terraform/groups/aurora; private DNS is off) |

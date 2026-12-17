@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 import java.util.zip.CRC32;
@@ -44,7 +45,7 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.testsupport.TestContext
 import uk.gov.companieshouse.release.model.DatasetCatalog;
 
 final class FullVersionExtractionTest {
-    private static final String PREFIX = "landing/initial_full/24833/150450/";
+    private static final String PREFIX = "landing/monthly_full/26094/150450/";
     private static final String DATASET = "add_isl_royalmailaddress";
     private static final String ZIP = PREFIX + "downloads/" + DATASET + ".zip";
     private static final String SUMMARY = PREFIX + "downloads/" + DATASET + "_orderSummary.json";
@@ -54,7 +55,7 @@ final class FullVersionExtractionTest {
     private static final String OUTPUT_SUMMARY =
             PREFIX + "downloads/" + DATASET + "/" + DATASET + "_orderSummary.json";
     private static final Map<String, Object> REQUEST =
-            Map.of("mode", "FULL", "versions", Map.of("data_package", "24833", "version_id", "150450"));
+            Map.of("mode", "FULL", "versions", Map.of("data_package", "26094", "version_id", "150450"));
 
     private FakeS3 fake;
     private S3Client s3;
@@ -93,7 +94,7 @@ final class FullVersionExtractionTest {
                         "landing-bucket",
                         "events",
                         "key",
-                        "24833=initial_full",
+                        null,
                         1024 * 1024,
                         null,
                         null,
@@ -102,7 +103,9 @@ final class FullVersionExtractionTest {
                         Duration.ofSeconds(20),
                         Duration.ofSeconds(60)),
                 new ExtractionProperties(
-                        new ExtractionProperties.Feed("24833", "control/", "landing/", policies), null));
+                        ExtractionProperties.FeedType.MONTHLY,
+                        "26094",
+                        new ExtractionProperties.Feed(policies)));
     }
 
     private static ExtractionProperties.DatasetPolicy policy(String dataset, long max) {
@@ -167,17 +170,21 @@ final class FullVersionExtractionTest {
         var waiting = service.extract(REQUEST, fullContext);
         assertEquals(ExtractionResult.Status.IN_PROGRESS, waiting.status());
         assertEquals("FULL", waiting.mode());
-        assertEquals("150450", waiting.version());
-        assertNull(waiting.filesDone());
-        assertNull(waiting.filesRemaining());
+        assertEquals("MONTHLY", waiting.feed());
+        assertNull(waiting.reason());
+        assertEquals(new ExtractionResult.Version("26094", "150450"), waiting.version());
+        assertEquals(0, waiting.filesDone());
+        assertEquals(0, waiting.filesRemaining());
         assertEquals(List.of(), waiting.failed());
         JsonNode waitingJson = RuntimeSupport.JSON.valueToTree(waiting);
-        assertEquals("IN_PROGRESS", waitingJson.path("status").asText());
-        assertEquals("FULL", waitingJson.path("mode").asText());
-        assertEquals("150450", waitingJson.path("version").asText());
-        assertTrue(waitingJson.path("filesDone").isNull());
-        assertTrue(waitingJson.path("filesRemaining").isNull());
-        assertTrue(waitingJson.path("failed").isArray());
+        assertEquals(
+                RuntimeSupport.JSON.readTree(
+                        """
+                                {"status":"IN_PROGRESS","mode":"FULL","feed":"MONTHLY","reason":null,
+                                 "version":{"data_package":"26094","version_id":"150450"},
+                                 "filesDone":0,"filesRemaining":0,"failed":[]}
+                                """),
+                waitingJson);
         assertFalse(fake.objects.containsKey(STATE));
         assertFalse(fake.objects.containsKey(CSV));
 
@@ -200,9 +207,20 @@ final class FullVersionExtractionTest {
         fake.scanStatus.put(ZIP, "THREATS_FOUND");
         var complete = service.extract(REQUEST, TestContext.withRemainingMillis(900_000));
         assertEquals(ExtractionResult.Status.COMPLETE, complete.status());
+        assertEquals("MONTHLY", complete.feed());
+        assertNull(complete.reason());
+        assertEquals(new ExtractionResult.Version("26094", "150450"), complete.version());
         assertEquals(2, complete.filesDone());
         assertEquals(0, complete.filesRemaining());
         assertEquals(List.of(), complete.failed());
+        assertEquals(
+                RuntimeSupport.JSON.readTree(
+                        """
+                                {"status":"COMPLETE","mode":"FULL","feed":"MONTHLY","reason":null,
+                                 "version":{"data_package":"26094","version_id":"150450"},
+                                 "filesDone":2,"filesRemaining":0,"failed":[]}
+                                """),
+                RuntimeSupport.JSON.valueToTree(complete));
         assertArrayEquals("{}".getBytes(StandardCharsets.UTF_8), fake.objects.get(OUTPUT_SUMMARY));
         verify(s3)
                 .getObject(
@@ -212,11 +230,14 @@ final class FullVersionExtractionTest {
         assertEquals(CSV, state().path("files").path(ZIP).path("outputKeys").get(0).asText());
         assertEquals(
                 OUTPUT_SUMMARY, state().path("files").path(SUMMARY).path("outputKeys").get(0).asText());
+        clearInvocations(s3);
         var repeated = service.extract(REQUEST, TestContext.withRemainingMillis(900_000));
         assertEquals(ExtractionResult.Status.COMPLETE, repeated.status());
         assertEquals(2, repeated.filesDone());
         assertEquals(0, repeated.filesRemaining());
         assertEquals(2, fake.completedKeys.size());
+        verify(s3, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+        verify(s3, never()).getObject(argThat((GetObjectRequest request) -> ZIP.equals(request.key())));
         assertEquals(
                 "unchanged", new String(fake.objects.get("control/active.json"), StandardCharsets.UTF_8));
         verify(s3, never())
@@ -254,14 +275,40 @@ final class FullVersionExtractionTest {
         fake.scanStatus.put(ZIP, "THREATS_FOUND");
         var attention = service.extract(REQUEST, TestContext.withRemainingMillis(900_000));
         assertEquals(ExtractionResult.Status.NEEDS_ATTENTION, attention.status());
+        assertEquals("THREATS_FOUND", attention.reason());
         assertEquals(0, attention.filesDone());
         assertEquals(2, attention.filesRemaining());
-        assertEquals(List.of(new ExtractionResult.Failure(ZIP, "THREATS_FOUND")), attention.failed());
+        assertEquals(
+                List.of(new ExtractionResult.Failure(ZIP, true, "THREATS_FOUND")),
+                attention.failed());
+        assertEquals(
+                RuntimeSupport.JSON.readTree(
+                        """
+                                {"status":"NEEDS_ATTENTION","mode":"FULL","feed":"MONTHLY",
+                                 "reason":"THREATS_FOUND",
+                                 "version":{"data_package":"26094","version_id":"150450"},
+                                 "filesDone":0,"filesRemaining":2,
+                                 "failed":[{"file":"%s","needsAttention":true,"lastError":"THREATS_FOUND"}]}
+                                """.formatted(ZIP)),
+                RuntimeSupport.JSON.valueToTree(attention));
         assertEquals("PENDING", state().path("files").path(ZIP).path("status").asText());
         assertFalse(fake.objects.containsKey(CSV));
         fake.scanStatus.put(ZIP, "NO_THREATS_FOUND");
         fake.scanStatus.put(SUMMARY, "NO_THREATS_FOUND");
         assertEquals(ExtractionResult.Status.COMPLETE, service.extract(REQUEST, fullContext).status());
+    }
+
+    @Test
+    void inconclusiveScanHasFileAndReason() throws Exception {
+        fake.scanStatus.put(ZIP, "SCAN_ERROR");
+
+        var attention = service.extract(REQUEST, fullContext);
+
+        assertEquals(ExtractionResult.Status.NEEDS_ATTENTION, attention.status());
+        assertEquals("SCAN_INCONCLUSIVE", attention.reason());
+        assertEquals(
+                List.of(new ExtractionResult.Failure(ZIP, true, "SCAN_INCONCLUSIVE")),
+                attention.failed());
     }
 
     @Test
@@ -996,17 +1043,36 @@ final class FullVersionExtractionTest {
 
     @Test
     void refusesUnexpectedVersionOrManifest() {
-        var wrongPackage =
-                Map.<String, Object>of(
-                        "mode", "FULL", "versions", Map.of("data_package", "99999", "version_id", "150450"));
-        assertThrows(IllegalArgumentException.class, () -> service.extract(wrongPackage, fullContext));
         fake.objects.put(
                 MANIFEST,
                 new String(manifest(), StandardCharsets.UTF_8)
-                        .replace("\"previous\":null", "\"previous\":\"150449\"")
+                        .replace("\"versionId\":\"150450\"", "\"versionId\":\"150449\"")
                         .getBytes(StandardCharsets.UTF_8));
         assertThrows(IllegalArgumentException.class, () -> service.extract(REQUEST, fullContext));
         assertFalse(fake.objects.containsKey(STATE));
+    }
+
+    @Test
+    void returnsNeedsAttentionForWrongPackageWithoutS3Access() throws Exception {
+        var wrongPackage =
+                Map.<String, Object>of(
+                        "mode", "FULL", "versions", Map.of("data_package", "99999", "version_id", "150450"));
+
+        assertFeedMismatch(service.extract(wrongPackage, fullContext), "MONTHLY", "99999");
+        verifyNoInteractions(s3);
+    }
+
+    @Test
+    void rejectsNonFullManifestOrPredecessor() {
+        String valid = new String(manifest(), StandardCharsets.UTF_8);
+        for (String invalid : List.of(
+                valid.replace("\"mode\":\"FULL\"", "\"mode\":\"MONTHLY\""),
+                valid.replace("\"previous\":null", "\"previous\":\"previous-release\""))) {
+            fake.objects.put(MANIFEST, invalid.getBytes(StandardCharsets.UTF_8));
+            assertThrows(IllegalArgumentException.class, () -> service.extract(REQUEST, fullContext));
+            assertFalse(fake.objects.containsKey(STATE));
+            assertFalse(fake.objects.containsKey(CSV));
+        }
     }
 
     @ParameterizedTest
@@ -1045,7 +1111,7 @@ final class FullVersionExtractionTest {
 
         var waiting = service.extract(REQUEST, fullContext);
         assertEquals(ExtractionResult.Status.IN_PROGRESS, waiting.status());
-        assertNull(waiting.filesDone());
+        assertEquals(0, waiting.filesDone());
         assertFalse(fake.objects.containsKey(STATE));
 
         fake.objects.put(ZIP, zip(Map.of(DATASET + ".csv", header() + "\n")));
@@ -1123,9 +1189,10 @@ final class FullVersionExtractionTest {
         assertFalse(fake.objects.containsKey(STATE));
     }
 
-    @Test
-    void rejectsUnsupportedCouMode() {
-        var request = Map.<String, Object>of("mode", "COU");
+    @ParameterizedTest
+    @ValueSource(strings = {"COU", "MONTHLY"})
+    void rejectsUnsupportedModes(String mode) {
+        var request = Map.<String, Object>of("mode", mode);
         var failure =
                 assertThrows(IllegalArgumentException.class, () -> service.extract(request, fullContext));
         assertEquals("Unsupported extraction mode", failure.getMessage());
@@ -1133,14 +1200,37 @@ final class FullVersionExtractionTest {
     }
 
     @Test
-    void rejectsMissingFullFeedConfiguration() {
-        var extractor = new FullVersionExtraction(s3, null, null, service);
-        var request = FullExtractionRequest.parse(REQUEST);
-        var failure =
-                assertThrows(
-                        IllegalArgumentException.class,
-                        () -> extractor.extract(request, fullContext));
-        assertEquals("Missing FULL feed configuration", failure.getMessage());
+    void returnsNeedsAttentionForCouFeedWithoutS3Access() throws Exception {
+        var extraction = new ExtractionProperties(ExtractionProperties.FeedType.COU, "26094", null);
+        var extractor = new FullVersionExtraction(s3, null, extraction, service);
+
+        assertFeedMismatch(
+                extractor.extract(FullExtractionRequest.parse(REQUEST), fullContext),
+                "COU",
+                "26094");
+        verifyNoInteractions(s3);
+    }
+
+    private static void assertFeedMismatch(
+            ExtractionResult result, String expectedFeed, String expectedPackage) {
+        assertEquals(ExtractionResult.Status.NEEDS_ATTENTION, result.status());
+        assertEquals("FULL", result.mode());
+        assertEquals(expectedFeed, result.feed());
+        assertEquals("FEED_MISMATCH", result.reason());
+        assertEquals(new ExtractionResult.Version(expectedPackage, "150450"), result.version());
+        assertEquals(0, result.filesDone());
+        assertEquals(0, result.filesRemaining());
+        assertEquals(List.of(), result.failed());
+        JsonNode response = RuntimeSupport.JSON.valueToTree(result);
+        assertEquals(
+                Set.of("status", "mode", "feed", "reason", "version", "filesDone", "filesRemaining", "failed"),
+                response.properties().stream().map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(expectedPackage, response.path("version").path("data_package").asText());
+        assertEquals("150450", response.path("version").path("version_id").asText());
+        assertTrue(response.path("filesDone").isInt());
+        assertTrue(response.path("filesRemaining").isInt());
+        assertEquals(0, response.path("filesDone").intValue());
+        assertEquals(0, response.path("filesRemaining").intValue());
     }
 
     @Test
@@ -1356,14 +1446,23 @@ final class FullVersionExtractionTest {
         var attention = service.extract(REQUEST, fullContext);
         assertEquals(ExtractionResult.Status.NEEDS_ATTENTION, attention.status());
         assertEquals("FULL", attention.mode());
-        assertEquals("150450", attention.version());
+        assertEquals("MONTHLY", attention.feed());
+        assertEquals(reasonCode, attention.reason());
+        assertEquals(new ExtractionResult.Version("26094", "150450"), attention.version());
         assertEquals(0, attention.filesDone());
         assertEquals(2, attention.filesRemaining());
-        assertEquals(List.of(new ExtractionResult.Failure(ZIP, reasonCode)), attention.failed());
+        assertEquals(List.of(new ExtractionResult.Failure(ZIP, true, reasonCode)), attention.failed());
         JsonNode response = RuntimeSupport.JSON.valueToTree(attention);
         assertEquals("NEEDS_ATTENTION", response.path("status").asText());
-        assertEquals(ZIP, response.path("failed").get(0).path("key").asText());
-        assertEquals(reasonCode, response.path("failed").get(0).path("code").asText());
+        assertEquals(reasonCode, response.path("reason").asText());
+        assertEquals(ZIP, response.path("failed").get(0).path("file").asText());
+        assertTrue(response.path("failed").get(0).path("needsAttention").asBoolean());
+        assertEquals(reasonCode, response.path("failed").get(0).path("lastError").asText());
+        assertEquals(
+                Set.of("file", "needsAttention", "lastError"),
+                response.path("failed").get(0).properties().stream()
+                        .map(Map.Entry::getKey)
+                        .collect(java.util.stream.Collectors.toSet()));
     }
 
     private static String header() {
@@ -1382,7 +1481,7 @@ final class FullVersionExtractionTest {
         var document =
                 RuntimeSupport.JSON.createObjectNode()
                         .put("mode", "FULL")
-                        .put("dataPackageId", "24833")
+                        .put("dataPackageId", "26094")
                         .put("versionId", "150450")
                         .putNull("previous");
         for (String dataset : datasets) {

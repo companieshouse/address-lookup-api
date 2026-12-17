@@ -2,6 +2,7 @@ package uk.gov.companieshouse.addresslookup.lambda.extraction.service;
 
 import static uk.gov.companieshouse.addresslookup.lambda.extraction.service.ExtractionResult.Status.COMPLETE;
 import static uk.gov.companieshouse.addresslookup.lambda.extraction.service.ExtractionResult.Status.IN_PROGRESS;
+import static uk.gov.companieshouse.addresslookup.lambda.extraction.service.ExtractionResult.Status.NEEDS_ATTENTION;
 import static uk.gov.companieshouse.addresslookup.lambda.extraction.service.checkpoint.StateFields.FEATURE_TYPE;
 import static uk.gov.companieshouse.addresslookup.lambda.extraction.service.checkpoint.StateFields.FILES;
 import static uk.gov.companieshouse.addresslookup.lambda.extraction.service.checkpoint.StateFields.OUTPUT_KEYS;
@@ -78,27 +79,24 @@ final class FullVersionExtraction {
             NoSuchAlgorithmException,
             StreamingS3.ChecksumMismatchException,
             StreamingS3.ExistingObjectVerificationException {
-        var feed = extraction == null ? null : extraction.full();
-        if (feed == null) {
-            throw new IllegalArgumentException("Missing FULL feed configuration");
+        if (extraction.feed() != ExtractionProperties.FeedType.MONTHLY
+                || !extraction.osPackageId().equals(request.packageId())) {
+            LOG.error(
+                    "FULL request does not match configured feed and package",
+                    Map.of("reason_code", "FEED_MISMATCH"));
+            return new ExtractionResult(
+                    NEEDS_ATTENTION,
+                    request.mode(),
+                    extraction.feed().name(),
+                    "FEED_MISMATCH",
+                    request.version(),
+                    0,
+                    0,
+                    List.of());
         }
-        String packageId = AcquisitionProperties.required(feed.packageId(), "FULL_PACKAGE_ID");
-        String control =
-                prefix(AcquisitionProperties.required(feed.controlPrefix(), "FULL_CONTROL_PREFIX"));
-        String landing = prefix(feed.landingPrefix());
-
-        check(!control.equals(landing), "Control and Landing prefixes must differ");
-        check(packageId.equals(request.packageId()), "Unexpected FULL package");
-
         var packageVersion =
                 new KeyLayout.PackageVersion(
-                        acquisition.feedForPackage(packageId), packageId, request.versionId());
-        check(
-                switch (packageVersion.feed()) {
-                    case KeyLayout.Feed.INITIAL_FULL, KeyLayout.Feed.MONTHLY_FULL -> true;
-                    default -> false;
-                },
-                "FULL package must be INITIAL_FULL or MONTHLY_FULL feed");
+                        extraction.feed().layout(), extraction.osPackageId(), request.versionId());
 
         String versionPrefix = KeyLayout.versionPrefix(packageVersion);
         String bucket = acquisition.landingBucket();
@@ -108,15 +106,23 @@ final class FullVersionExtraction {
             return inProgress(request);
 
         var stateStore =
-                new UnpackStateStore(s3, bucket, versionPrefix + "manifest/unpack_state.json");
+                new UnpackStateStore(s3, bucket, KeyLayout.unpackStateKey(packageVersion));
         State state = loadOrInitialiseState(store, stateStore, bucket, versionPrefix, manifest);
         if (state == null)
             return inProgress(request);
         return extractFiles(request, context, store, stateStore, versionPrefix, state);
     }
 
-    private static ExtractionResult inProgress(FullExtractionRequest request) {
-        return new ExtractionResult(IN_PROGRESS, "FULL", request.versionId(), null, null, List.of());
+    private ExtractionResult inProgress(FullExtractionRequest request) {
+        return new ExtractionResult(
+                IN_PROGRESS,
+                request.mode(),
+                extraction.feed().name(),
+                null,
+                request.version(),
+                0,
+                0,
+                List.of());
     }
 
     private ExtractionResult extractFiles(
@@ -137,22 +143,23 @@ final class FullVersionExtraction {
 
         if (state.value().path(StateFields.COMPLETE).asBoolean()) {
             LOG.info("FULL version already unpacked", Map.of("version", version));
-            return ExtractionResults.of(COMPLETE, version, entries, null);
+            return ExtractionResults.of(COMPLETE, request, extraction.feed(), entries, null);
         }
 
         for (InputFile file : files) {
             if (alreadyUnpacked(file, entries))
                 continue;
             if (context.getRemainingTimeInMillis() <= FILE_START_MARGIN_MILLIS) {
-                return ExtractionResults.of(IN_PROGRESS, version, entries, null);
+                return ExtractionResults.of(IN_PROGRESS, request, extraction.feed(), entries, null);
             }
 
             String scan = store.scan(bucket, file.key(), file.versionId());
             if (PENDING.equals(scan)) {
-                return ExtractionResults.of(IN_PROGRESS, version, entries, null);
+                return ExtractionResults.of(IN_PROGRESS, request, extraction.feed(), entries, null);
             }
             if (!ReleaseStore.CLEAN.equals(scan)) {
-                return ExtractionResults.scanRejected(version, entries, file.key(), scan);
+                return ExtractionResults.scanRejected(
+                        request, extraction.feed(), entries, file.key(), scan);
             }
 
             try {
@@ -161,7 +168,8 @@ final class FullVersionExtraction {
                     | MissingPrimaryCsvException
                     | ArchiveValidationException
                     | ZipException e) {
-                return ExtractionResults.rejected(version, entries, file.key(), e);
+                return ExtractionResults.rejected(
+                        request, extraction.feed(), entries, file.key(), e);
             }
 
             state = stateStore.save(state);
@@ -169,7 +177,7 @@ final class FullVersionExtraction {
         }
         state.value().put(StateFields.COMPLETE, true);
         stateStore.save(state);
-        return ExtractionResults.of(COMPLETE, version, entries, null);
+        return ExtractionResults.of(COMPLETE, request, extraction.feed(), entries, null);
     }
 
     private static boolean alreadyUnpacked(InputFile file, JsonNode entries) {
@@ -296,18 +304,5 @@ final class FullVersionExtraction {
                     .putArray(OUTPUT_KEYS);
         }
         return initial;
-    }
-
-    private static String prefix(String configured) {
-        check(configured != null, "Missing feed prefix");
-        if (configured.isEmpty())
-            return "";
-        check(
-                !configured.startsWith("/")
-                        && !configured.contains("..")
-                        && !configured.contains("//")
-                        && configured.matches("[a-zA-Z0-9_/-]+"),
-                "Invalid feed prefix");
-        return configured.endsWith("/") ? configured : configured + "/";
     }
 }

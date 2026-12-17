@@ -150,8 +150,8 @@ public final class DiscoveryService {
             packageId = required(versionsNode, DATA_PACKAGE_FIELD);
             feed = properties.feedForPackage(packageId);
             check(
-                    feed == KeyLayout.Feed.INITIAL_FULL || feed == KeyLayout.Feed.MONTHLY_FULL,
-                    "FULL package must be configured as initial_full or monthly_full");
+                    feed == KeyLayout.Feed.MONTHLY_FULL,
+                    "FULL package must be configured as monthly_full");
 
             urlPackageVersionData =
                     properties
@@ -510,6 +510,10 @@ public final class DiscoveryService {
         TreeNode treeNode;
         try {
             treeNode = osClient.json(url);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOG.error("Interrupted while getting data from OS", e, Map.of("url", sanitizeUrl(url)));
+            throw new DiscoveryLambdaException(e);
         } catch (Exception e) {
             LOG.error("Failed to get data from OS", e, Map.of("url", sanitizeUrl(url)));
             throw new DiscoveryLambdaException(e);

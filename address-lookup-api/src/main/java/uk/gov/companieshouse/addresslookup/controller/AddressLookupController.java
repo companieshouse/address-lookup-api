@@ -34,7 +34,7 @@ public class AddressLookupController {
 
     @GetMapping("/multiple-addresses/{postcode}")
     public List<LegacyAddress> lookupMultipleAddresses(@PathVariable("postcode") String postcode) {
-        if (!PostcodeValidator.isValid(postcode) || containsWhitespace(postcode)) {
+        if (!PostcodeValidator.isValid(postcode)) {
             return List.of();
         }
         return addressLookupService.lookupLegacyAddressesByPostcode(postcode);
@@ -42,7 +42,7 @@ public class AddressLookupController {
 
     @GetMapping("/postcode/{postcode}")
     public LegacyAddress lookupPostcode(@PathVariable("postcode") String postcode) {
-        if (!PostcodeValidator.isValid(postcode) || containsWhitespace(postcode)) {
+        if (!PostcodeValidator.isValid(postcode)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Address not found");
         }
         return addressLookupService
@@ -78,11 +78,6 @@ public class AddressLookupController {
     @GetMapping("/healthcheck")
     public ResponseEntity<Void> healthcheck() {
         return ResponseEntity.ok().build();
-    }
-
-    // Stored postcodes are matched in compact form only, so spaced input never matches.
-    private static boolean containsWhitespace(String postcode) {
-        return postcode.chars().anyMatch(Character::isWhitespace);
     }
 
     private static boolean containsNonAlphanumeric(String postcode) {

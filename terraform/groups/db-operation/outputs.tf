@@ -1,5 +1,5 @@
 output "lambda_function_name" {
-  description = "The function the environment's Concourse <env>-db-operation-migrate and <env>-db-operation-repair jobs, the API check-db-schema job and the Supply pipeline invoke"
+  description = "The function the environment's db-operation migrate, repair and API check-db-schema jobs invoke"
   value       = module.lambda.lambda_function_name
 }
 

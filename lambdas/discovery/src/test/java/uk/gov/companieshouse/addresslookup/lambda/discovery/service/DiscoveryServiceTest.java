@@ -1,8 +1,11 @@
 package uk.gov.companieshouse.addresslookup.lambda.discovery.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -34,6 +37,7 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import uk.gov.companieshouse.addresslookup.lambda.discovery.exception.DiscoveryLambdaException;
 import uk.gov.companieshouse.addresslookup.lambda.discovery.model.VersionCursor;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.Commands;
@@ -128,7 +132,7 @@ class DiscoveryServiceTest {
         lenient()
                 .when(properties.feedForPackage("20780"))
                 .thenReturn(
-                        uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.INITIAL_FULL);
+                        uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.MONTHLY_FULL);
         lenient()
                 .when(
                         properties.packagesForFeed(
@@ -321,11 +325,11 @@ class DiscoveryServiceTest {
         PutObjectRequest saveManifestRequest =
                 PutObjectRequest.builder()
                         .bucket(LANDING_BUCKET)
-                        .key("landing/initial_full/20780/130989/manifest/data_package_manifest.json")
+                        .key("landing/monthly_full/20780/130989/manifest/data_package_manifest.json")
                         .contentType("application/json")
                         .build();
 
-        String expectedPlanKey = "landing/initial_full/20780/130989/manifest/data_package_manifest.json";
+        String expectedPlanKey = "landing/monthly_full/20780/130989/manifest/data_package_manifest.json";
 
         S3PutRequestBodyMatcher<VersionCursor> cursorUpdateMatcher =
                 new S3PutRequestBodyMatcher<>(TEST_FULL_UPDATE_CURSOR_JSON, VersionCursor.class);
@@ -386,8 +390,8 @@ class DiscoveryServiceTest {
 
         verify(s3Client).putObject(eq(updateCursorRequest), argThat(cursorUpdateMatcher));
         verify(s3Client).putObject(eq(saveManifestRequest), argThat(manifestMatcher));
-        verifyOrderSummarySaved("landing/initial_full/20780/130989", "add_gb_royalmailaddress");
-        verifyOrderSummarySaved("landing/initial_full/20780/130989", "add_isl_royalmailaddress");
+        verifyOrderSummarySaved("landing/monthly_full/20780/130989", "add_gb_royalmailaddress");
+        verifyOrderSummarySaved("landing/monthly_full/20780/130989", "add_isl_royalmailaddress");
 
         verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_gb_royalmailaddress");
         verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_isl_royalmailaddress");
@@ -568,6 +572,32 @@ class DiscoveryServiceTest {
         } catch (Throwable throwable) {
             assertEquals("Missing version_id", throwable.getMessage());
         }
+    }
+
+    @Test
+    void anInterruptedOsCallRestoresTheInterruptFlagAndFailsDiscovery() throws Exception {
+        when(properties.packagesForFeed(
+                uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.DAILY_COU))
+                .thenReturn(List.of("20780"));
+        when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
+        when(properties.osHttpURLTemplate())
+                .thenReturn(
+                        "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}");
+        when(s3Client.getObject(any(GetObjectRequest.class)))
+                .thenReturn(TestUtils.createResponseInputStream(TEST_CURSOR_JSON));
+        var interrupted = new InterruptedException("shutdown");
+        when(osClient.json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150035"))
+                .thenThrow(interrupted);
+
+        var failure = assertThrows(IllegalStateException.class, () -> discoveryService.discover(COU_REQUEST_JSON));
+
+        assertEquals(1, failure.getSuppressed().length);
+        var cause = failure.getSuppressed()[0];
+        assertInstanceOf(IllegalStateException.class, cause);
+        assertInstanceOf(DiscoveryLambdaException.class, cause.getCause());
+        assertSame(interrupted, cause.getCause().getCause());
+        assertTrue(Thread.currentThread().isInterrupted(), "the interrupt flag must be restored");
+        Thread.interrupted();
     }
 
     @Test

@@ -54,8 +54,7 @@ data "aws_iam_policy_document" "db_bootstrap" {
 }
 
 # What may pass through the SSM endpoint: the bootstrap Lambda may read the master and schema-owner
-# parameters, the DB Operation Lambda (terraform/groups/db-operation, and the superseded db-migrate until it is
-# destroyed) only the schema owner's, and the
+# parameters, the db-operation Lambda (terraform/groups/db-operation) only the schema owner's, and the
 # acquisition Upload Lambda (terraform/groups/acquisition) only its own.
 data "aws_iam_policy_document" "ssm_endpoint" {
   statement {
@@ -90,7 +89,7 @@ data "aws_iam_policy_document" "ssm_endpoint" {
     condition {
       test     = "ArnEquals"
       variable = "aws:PrincipalArn"
-      values   = local.db_operation_role_arns
+      values   = [local.db_operation_role_arn]
     }
   }
 

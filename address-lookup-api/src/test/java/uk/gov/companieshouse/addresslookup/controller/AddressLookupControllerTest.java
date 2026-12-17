@@ -42,6 +42,8 @@ import uk.gov.companieshouse.addresslookup.service.AddressLookupService;
 @ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class AddressLookupControllerTest {
 
+    private static final boolean EXCLUDE_NOT_YET_BUILT = false;
+
     private static final String DATABASE_ERROR_MESSAGE =
             "Error querying the database for the given postcode";
     private static final String ERROR_EVENT = "\"event\":\"error\"";
@@ -147,17 +149,16 @@ class AddressLookupControllerTest {
     }
 
     @Test
-    void postcode_shouldReturnTheFirstAddressInRepositoryOrder() throws Exception {
-        RoyalMailAddressLookup firstAddress = addressWithLocality("FIRST ROW");
-        RoyalMailAddressLookup secondAddress = addressWithLocality("SECOND ROW");
+    void postcode_shouldReturnTheAddressFoundByTheRepository() throws Exception {
+        RoyalMailAddressLookup address = addressWithLocality("FIRST ROW");
         RoyalMailAddressLookupRepository repository = mock(RoyalMailAddressLookupRepository.class);
-        when(repository.findByNormalizedPostcode("SY11EB"))
-                .thenReturn(List.of(firstAddress, secondAddress));
+        when(repository.findFirstByNormalizedPostcode("SY11EB", EXCLUDE_NOT_YET_BUILT))
+                .thenReturn(Optional.of(address));
         AddressLookupService realService =
                 new AddressLookupService(
                         repository,
                         Mappers.getMapper(LegacyAddressMapper.class),
-                        Mappers.getMapper(RoyalMailAddressMapper.class));
+                        Mappers.getMapper(RoyalMailAddressMapper.class), EXCLUDE_NOT_YET_BUILT);
         MockMvc mockMvcWithRealService =
                 MockMvcBuilders.standaloneSetup(new AddressLookupController(realService))
                         .setControllerAdvice(new LegacyLookupExceptionHandler())
@@ -186,6 +187,47 @@ class AddressLookupControllerTest {
 
     /** /addresses errors still go to Spring's own error handling, with the reason kept. */
     @ParameterizedTest
+    @ValueSource(strings = {"sw1a1aa", "GIR0AA"})
+    void addresses_acceptsCompactPostcodesInAnyCase(String postcode) throws Exception {
+        when(addressLookupService.lookupByPostcode(postcode)).thenReturn(List.of());
+
+        mockMvc.perform(get("/address-lookup-api/addresses").queryParam("postcode", postcode))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.postcode").value(postcode))
+                .andExpect(jsonPath("$.totalResults").value(0));
+
+        org.mockito.Mockito.verify(addressLookupService).lookupByPostcode(postcode);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sw1a1aa", "GIR0AA"})
+    void multipleAddresses_acceptsCompactPostcodesInAnyCase(String postcode) throws Exception {
+        when(addressLookupService.lookupLegacyAddressesByPostcode(postcode)).thenReturn(List.of());
+
+        mockMvc.perform(get("/multiple-addresses/{postcode}", postcode))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
+
+        org.mockito.Mockito.verify(addressLookupService).lookupLegacyAddressesByPostcode(postcode);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sw1a1aa", "GIR0AA"})
+    void postcode_acceptsCompactPostcodesInAnyCase(String postcode) throws Exception {
+        String expectedPostcode = postcode.equalsIgnoreCase("GIR0AA") ? "GIR 0AA" : "SW1A 1AA";
+        LegacyAddress expected =
+                new LegacyAddress(expectedPostcode, null, "STREET", "", "TOWN", "");
+        when(addressLookupService.lookupLegacyAddressByPostcode(postcode))
+                .thenReturn(Optional.of(expected));
+
+        mockMvc.perform(get("/postcode/{postcode}", postcode))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.postcode").value(expectedPostcode));
+
+        org.mockito.Mockito.verify(addressLookupService).lookupLegacyAddressByPostcode(postcode);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"12345", "SW1A1AAX"})
     void addresses_shouldReturnBadRequestForInvalidPostcode(String postcode) throws Exception {
         mockMvc.perform(get("/address-lookup-api/addresses").queryParam("postcode", postcode))
@@ -195,7 +237,10 @@ class AddressLookupControllerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"12345", "SW1A@1AA", " SW1A1AA", "SW1A 1AA", "SW1A1AAX"})
+    @ValueSource(
+            strings = {
+                    "12345", "SW1A@1AA", " SW1A1AA", "SW1A 1AA", "SW1A1AAX",
+                    "\tSW1A1AA", "SW1A-1AA"})
     void postcode_shouldReturnNotFoundForInvalidPostcode(String postcode) throws Exception {
         mockMvc.perform(get("/postcode/{postcode}", postcode))
                 .andExpect(status().isNotFound())
@@ -205,7 +250,10 @@ class AddressLookupControllerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {" SW1A1AA", "SW1A 1AA", "SW1A1AA ", "SW1A1AA!", "SW1A@1AA"})
+    @ValueSource(
+            strings = {
+                    " SW1A1AA", "SW1A 1AA", "SW1A1AA ", "SW1A1AA!", "SW1A@1AA",
+                    "\tSW1A1AA", "SW1A-1AA"})
     void addresses_shouldReturnNotFoundForPostcodeContainingSpacesOrSpecialCharacters(
             String postcode) throws Exception {
         mockMvc.perform(get("/address-lookup-api/addresses").queryParam("postcode", postcode))
@@ -215,7 +263,10 @@ class AddressLookupControllerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {" SW1A1AA", "SW1A 1AA", "SW1A1AA ", "12345", "SW1A@1AA", "SW1A1AAX"})
+    @ValueSource(
+            strings = {
+                    " SW1A1AA", "SW1A 1AA", "SW1A1AA ", "12345", "SW1A@1AA",
+                    "SW1A1AAX", "\tSW1A1AA", "SW1A-1AA"})
     void multipleAddresses_shouldReturnEmptyListForInvalidPostcode(String postcode)
             throws Exception {
         mockMvc.perform(
@@ -265,13 +316,20 @@ class AddressLookupControllerTest {
     void repositoryErrorReturnsNotFoundWithAnEmptyBodyAndIsLogged(
             String pathPattern, CapturedOutput output) throws Exception {
         RoyalMailAddressLookupRepository repository = mock(RoyalMailAddressLookupRepository.class);
-        when(repository.findByNormalizedPostcode("SW1A1AA"))
-                .thenThrow(new DataAccessResourceFailureException("database is down"));
+        DataAccessResourceFailureException databaseError =
+                new DataAccessResourceFailureException("database is down");
+        if (pathPattern.equals("/postcode/{postcode}")) {
+            when(repository.findFirstByNormalizedPostcode("SW1A1AA", EXCLUDE_NOT_YET_BUILT))
+                    .thenThrow(databaseError);
+        } else {
+            when(repository.findByNormalizedPostcode("SW1A1AA", EXCLUDE_NOT_YET_BUILT))
+                    .thenThrow(databaseError);
+        }
         AddressLookupService realService =
                 new AddressLookupService(
                         repository,
                         mock(LegacyAddressMapper.class),
-                        mock(RoyalMailAddressMapper.class));
+                        mock(RoyalMailAddressMapper.class), EXCLUDE_NOT_YET_BUILT);
         MockMvc mockMvcWithRealService =
                 MockMvcBuilders.standaloneSetup(new AddressLookupController(realService))
                         .setControllerAdvice(new LegacyLookupExceptionHandler())

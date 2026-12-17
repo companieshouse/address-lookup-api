@@ -27,7 +27,6 @@ public class KeyLayout {
     private KeyLayout() {}
 
     public enum Feed {
-        INITIAL_FULL("initial_full"),
         DAILY_COU("daily_cou"),
         MONTHLY_FULL("monthly_full");
 

@@ -4,6 +4,8 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import uk.gov.companieshouse.addresslookup.entity.RoyalMailAddressLookup;
@@ -20,14 +22,17 @@ public class AddressLookupService {
     private final RoyalMailAddressLookupRepository royalMailAddressLookupRepository;
     private final LegacyAddressMapper legacyAddressMapper;
     private final RoyalMailAddressMapper royalMailAddressMapper;
+    private final boolean excludeNotYetBuilt;
 
     public AddressLookupService(
             RoyalMailAddressLookupRepository royalMailAddressLookupRepository,
             LegacyAddressMapper legacyAddressMapper,
-            RoyalMailAddressMapper royalMailAddressMapper) {
+            RoyalMailAddressMapper royalMailAddressMapper,
+            @Value("${exclude.not-yet-built}") boolean excludeNotYetBuilt) {
         this.royalMailAddressLookupRepository = royalMailAddressLookupRepository;
         this.legacyAddressMapper = legacyAddressMapper;
         this.royalMailAddressMapper = royalMailAddressMapper;
+        this.excludeNotYetBuilt = excludeNotYetBuilt;
     }
 
     public List<RoyalMailAddressDto> lookupByPostcode(String postcode) {
@@ -35,19 +40,23 @@ public class AddressLookupService {
     }
 
     public List<LegacyAddress> lookupLegacyAddressesByPostcode(String postcode) {
-        String country = LegacyCountry.forMultipleAddresses(normalizePostcode(postcode));
+        String normalizedPostcode = normalizePostcode(postcode);
         return findByPostcode(postcode).stream()
-                .map(address -> legacyAddressMapper.toLegacyAddress(address, country))
+                .map(address -> legacyAddressMapper.toLegacyAddress(
+                        address,
+                        LegacyCountry.forMultipleAddresses(
+                                address.getCountry(), normalizedPostcode)))
                 // Legacy /multiple-addresses leaves out addresses with no premise.
                 .filter(address -> address.premise() != null && !address.premise().isBlank())
                 .toList();
     }
 
     public Optional<LegacyAddress> lookupLegacyAddressByPostcode(String postcode) {
-        String country = LegacyCountry.forPostcode(normalizePostcode(postcode));
-        return findByPostcode(postcode).stream()
-                .findFirst()
-                .map(address -> legacyAddressMapper.toLegacyAddressWithoutPremise(address, country));
+        String normalizedPostcode = normalizePostcode(postcode);
+        return findFirstByPostcode(postcode)
+                .map(address -> legacyAddressMapper.toLegacyAddressWithoutPremise(
+                        address,
+                        LegacyCountry.forPostcode(address.getCountry(), normalizedPostcode)));
     }
 
     /**
@@ -59,13 +68,27 @@ public class AddressLookupService {
      */
     private List<RoyalMailAddressLookup> findByPostcode(String postcode) {
         String normalizedPostcode = normalizePostcode(postcode);
+        return retryOnceOnSerializationFailure(
+                () -> royalMailAddressLookupRepository.findByNormalizedPostcode(
+                        normalizedPostcode, excludeNotYetBuilt));
+    }
+
+    /** Looks up one stable first result and retries once on a serialization failure. */
+    private Optional<RoyalMailAddressLookup> findFirstByPostcode(String postcode) {
+        String normalizedPostcode = normalizePostcode(postcode);
+        return retryOnceOnSerializationFailure(
+                () -> royalMailAddressLookupRepository.findFirstByNormalizedPostcode(
+                        normalizedPostcode, excludeNotYetBuilt));
+    }
+
+    private <T> T retryOnceOnSerializationFailure(Supplier<T> lookup) {
         try {
-            return royalMailAddressLookupRepository.findByNormalizedPostcode(normalizedPostcode);
+            return lookup.get();
         } catch (DataAccessException exception) {
             if (!hasSerializationFailure(exception)) {
                 throw exception;
             }
-            return royalMailAddressLookupRepository.findByNormalizedPostcode(normalizedPostcode);
+            return lookup.get();
         }
     }
 

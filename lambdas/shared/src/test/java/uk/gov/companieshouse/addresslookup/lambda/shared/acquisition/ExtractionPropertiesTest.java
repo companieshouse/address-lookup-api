@@ -2,10 +2,12 @@ package uk.gov.companieshouse.addresslookup.lambda.shared.acquisition;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -14,7 +16,37 @@ import org.springframework.boot.context.properties.source.MapConfigurationProper
 
 final class ExtractionPropertiesTest {
     @Test
-    void bindsDistinctSuffixesAndLimitsForEveryFullDataset() throws IOException {
+    void requiresFeedAndPackageIdAtBinding() {
+        for (Map<String, String> invalid : List.of(
+                Map.of("extraction.os-package-id", "24833"),
+                Map.of("extraction.feed", "MONTHLY"),
+                Map.of("extraction.feed", "FULL", "extraction.os-package-id", "24833"),
+                Map.of("extraction.feed", "MONTHLY", "extraction.os-package-id", "../other"))) {
+            assertThrows(
+                    RuntimeException.class,
+                    () -> bindExtractionProperties(invalid),
+                    invalid.toString());
+        }
+        for (String feed : List.of("COU", "MONTHLY")) {
+            var bound = bindExtractionProperties(
+                    Map.of(
+                            "extraction.feed", feed,
+                            "extraction.os-package-id", "24833"));
+            assertEquals(
+                    feed.equals("COU") ? "landing/daily_cou/" : "landing/monthly_full/",
+                    uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.feedManifestPrefix(
+                            bound.feed().layout()));
+        }
+    }
+
+    private static ExtractionProperties bindExtractionProperties(Map<String, String> properties) {
+        return new Binder(new MapConfigurationPropertySource(properties))
+                .bind("extraction", Bindable.of(ExtractionProperties.class))
+                .orElseThrow(IllegalStateException::new);
+    }
+
+    @Test
+    void bindsDistinctSuffixesAndLimitsForEveryMonthlyDataset() throws IOException {
         var properties = new Properties();
         try (var stream = getClass().getResourceAsStream("/acquisition.properties")) {
             assertNotNull(stream);
@@ -27,9 +59,9 @@ final class ExtractionPropertiesTest {
         }
         List<ExtractionProperties.DatasetPolicy> policies =
                 new Binder(new MapConfigurationPropertySource(values))
-                        .bind("extraction.full.dataset-policies",
+                        .bind("extraction.monthly.dataset-policies",
                                 Bindable.listOf(ExtractionProperties.DatasetPolicy.class))
-                        .orElseThrow(() -> new IllegalStateException("Missing FULL extraction policies"));
+                        .orElseThrow(() -> new IllegalStateException("Missing MONTHLY extraction policies"));
 
         assertEquals(6, policies.size());
         assertEquals(6, policies.stream().map(ExtractionProperties.DatasetPolicy::dataset)

@@ -52,14 +52,8 @@ variable "db_bootstrap_timeout_seconds" {
 
 variable "db_operation_function_name" {
   type        = string
-  description = "function_name of the DB Operation Lambda (terraform/groups/db-operation); its role may read the schema-owner parameter through the SSM endpoint"
+  description = "function_name of the db-operation Lambda (terraform/groups/db-operation); its role may read the schema-owner parameter through the SSM endpoint"
   default     = "address-lookup-db-operation"
-}
-
-variable "db_migrate_function_name" {
-  type        = string
-  description = "function_name of the superseded db-migrate Lambda (terraform/groups/db-migrate); its role may still read the schema-owner parameter until that group is destroyed. Set null to remove it"
-  default     = "address-lookup-db-migrate"
 }
 
 variable "upload_enabled" {

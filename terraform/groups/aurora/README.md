@@ -12,7 +12,7 @@ migration Lambdas read from Parameter Store.
 | S3 import | `rds.allowed_extensions` permits `aws_s3` and `aws_commons`; Aurora security-group egress on TCP 443 to the regional AWS-managed S3 prefix list. Confirm a route to S3 exists from the database subnets and any endpoint policy permits the acquisition bucket. The `s3Import` role (`address-lookup-<env>-s3-import`, `s3-import.tf`) is created and associated here; it can list and read `landing/` in `address-lookup-<env>-acquisition` (`terraform/groups/s3`) and decrypt with `alias/<aws_profile>/environment-services-kms`. The bootstrap installs `aws_s3` (with `aws_commons`) and lets the schema owner run it. |
 | TLS | Cluster parameter group: `rds.force_ssl=1`, `ssl_min_protocol_version=TLSv1.3` (the agreed post-quantum readiness step). Both the master and schema-owner jdbcUrls use `sslmode=require`: always encrypted, with no CA file in the repo or the Lambda zips. The cluster refuses non-TLS and pre-1.3 connections. |
 | Credentials | SecureStrings `/address-lookup/<env>/db/master`, `/address-lookup/<env>/db/schema-owner` and (when `upload_enabled`) `/address-lookup/<env>/db/upload` = `{"username","password","jdbcUrl"}` (writer endpoint), written from Vault by `module.credentials` and encrypted with `alias/<aws_profile>/environment-services-kms`. |
-| SSM endpoint | Interface endpoint `address-lookup-<env>-ssm` (private DNS off) and its security group `address-lookup-<env>-ssm-endpoint`. Its policy lets the bootstrap Lambda read the master and schema-owner parameters, the DB Operation Lambda's role (and the superseded db-migrate's, until it is destroyed) read only the schema owner's, and (when `upload_enabled`) the acquisition Upload Lambda's role read only the upload parameter. `terraform/groups/db-operation` and `terraform/groups/acquisition` look both up by Name tag. |
+| SSM endpoint | Interface endpoint `address-lookup-<env>-ssm` (private DNS off) and its security group `address-lookup-<env>-ssm-endpoint`. Its policy lets the bootstrap Lambda read the master and schema-owner parameters, the db-operation Lambda's role read only the schema owner's, and (when `upload_enabled`) the acquisition Upload Lambda's role read only the upload parameter. `terraform/groups/db-operation` and `terraform/groups/acquisition` look both up by Name tag. |
 | db-bootstrap Lambda | `address-lookup-db-bootstrap-<env>` (code: `lambdas/db-bootstrap`). No CIDR egress to the internet: only Aurora (5432), the SSM endpoint (443) and DNS (53 udp/tcp) to the VPC's DHCP resolvers (/32 each). No event sources or invoke permissions. |
 | Bootstrap run | `aws_lambda_invocation.db_bootstrap` runs `{"command":"bootstrap"}` on the first apply and whenever the release, the cluster, the schema owner's credentials or the TLS settings change. A failure fails the apply. |
 
@@ -108,7 +108,7 @@ and the master parameter in the same apply.
 
 Use this to drop every table in cidev and recreate them. Do not use a Flyway migration for it: a
 migration runs in every environment, so staging and live would create, drop and recreate their tables.
-Flyway `clean` is disabled in `db-migrate` on purpose.
+Flyway `clean` is disabled in `db-operation` on purpose.
 
 `deletion_protection` is `false` in the cidev profile and `true` in staging and live. Staging and live
 can't be deleted this way.
@@ -127,7 +127,7 @@ can't be deleted this way.
    aws rds describe-db-cluster-snapshots --db-cluster-snapshot-identifier cidev-address-rds-final
    ```
 
-3. Destroy `db-operation` (and `db-migrate`, if it still exists) first. Its security group rules point at the Aurora and SSM endpoint security
+3. Destroy `db-operation` first. Its security group rules point at the Aurora and SSM endpoint security
    groups, and AWS won't delete those groups while the rules exist. Use the same `TF_VAR_*` values as a
    local plan (Vault credentials, `release_bucket_name`, `release_artifact_key`, `snapshot_bucket_name`):
 
@@ -196,15 +196,15 @@ After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.3, < 2.0 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.0, < 7.0 |
-| <a name="requirement_vault"></a> [vault](#requirement\_vault) | >= 5.0, < 6.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | 6.75.0 |
+| <a name="requirement_vault"></a> [vault](#requirement\_vault) | 5.14.0 |
 
 ## Providers
 
 | Name | Version |
 |------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.52.0 |
-| <a name="provider_vault"></a> [vault](#provider\_vault) | 5.10.1 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.75.0 |
+| <a name="provider_vault"></a> [vault](#provider\_vault) | 5.14.0 |
 
 ## Modules
 
@@ -252,8 +252,7 @@ After the first `<env>-db-schema-migrate`, Flyway's `info` shows V2026.001 to V2
 | <a name="input_db_bootstrap_memory_size"></a> [db\_bootstrap\_memory\_size](#input\_db\_bootstrap\_memory\_size) | Memory, in megabytes, for the db-bootstrap Lambda | `number` | `512` | no |
 | <a name="input_db_bootstrap_release_artifact_key"></a> [db\_bootstrap\_release\_artifact\_key](#input\_db\_bootstrap\_release\_artifact\_key) | Key of the db-bootstrap Lambda code (address-lookup-db-bootstrap-<version>.zip) in the release bucket | `string` | n/a | yes |
 | <a name="input_db_bootstrap_timeout_seconds"></a> [db\_bootstrap\_timeout\_seconds](#input\_db\_bootstrap\_timeout\_seconds) | Timeout, in seconds, for the db-bootstrap Lambda | `number` | `1800` | no |
-| <a name="input_db_migrate_function_name"></a> [db\_migrate\_function\_name](#input\_db\_migrate\_function\_name) | function\_name of the superseded db-migrate Lambda (terraform/groups/db-migrate); its role may still read the schema-owner parameter until that group is destroyed. Set null to remove it | `string` | `"address-lookup-db-migrate"` | no |
-| <a name="input_db_operation_function_name"></a> [db\_operation\_function\_name](#input\_db\_operation\_function\_name) | function\_name of the DB Operation Lambda (terraform/groups/db-operation); its role may read the schema-owner parameter through the SSM endpoint | `string` | `"address-lookup-db-operation"` | no |
+| <a name="input_db_operation_function_name"></a> [db\_operation\_function\_name](#input\_db\_operation\_function\_name) | function\_name of the db-operation Lambda (terraform/groups/db-operation); its role may read the schema-owner parameter through the SSM endpoint | `string` | `"address-lookup-db-operation"` | no |
 | <a name="input_deletion_protection"></a> [deletion\_protection](#input\_deletion\_protection) | Whether the Aurora cluster can be deleted. Set per environment in the profile vars; see the README's rebuild steps. | `bool` | `true` | no |
 | <a name="input_environment"></a> [environment](#input\_environment) | The environment name, defined in environments vars. | `string` | n/a | yes |
 | <a name="input_hashicorp_vault_password"></a> [hashicorp\_vault\_password](#input\_hashicorp\_vault\_password) | The password used when retrieving configuration from Hashicorp Vault | `string` | n/a | yes |

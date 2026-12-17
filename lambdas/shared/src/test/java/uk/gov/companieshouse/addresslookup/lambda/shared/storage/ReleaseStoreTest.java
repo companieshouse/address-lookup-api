@@ -143,7 +143,7 @@ final class ReleaseStoreTest {
 
     @Test
     void updateStatePreservesConcurrentFieldsAndRetriesConditionalConflict() throws Exception {
-        String key = "landing/initial_full/24833/150450/manifest/unpack_state.json";
+        String key = "landing/monthly_full/24833/150450/manifest/unpack_state.json";
         s3.objects.put(key, "{\"datasets\":{\"first\":{\"status\":\"EXTRACTED\"}}}".getBytes());
         s3.putConflicts = 1;
 

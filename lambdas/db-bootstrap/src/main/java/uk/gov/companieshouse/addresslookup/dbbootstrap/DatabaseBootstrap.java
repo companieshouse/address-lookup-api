@@ -72,7 +72,7 @@ public final class DatabaseBootstrap {
                     master,
                     quoted(master, "GRANT USAGE, CREATE ON SCHEMA public TO %I", owner.username()));
 
-            // FULL import_version reads Landing with aws_s3, which needs rds_superuser to install.
+            // FULL import units read Landing with aws_s3, which needs rds_superuser to install.
             // Only Aurora has it, so local PostgreSQL skips this.
             if (extensionAvailable(master, "aws_s3")) {
                 execute(master, "CREATE EXTENSION IF NOT EXISTS aws_s3 CASCADE");

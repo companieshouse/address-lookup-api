@@ -2,15 +2,16 @@ package uk.gov.companieshouse.addresslookup.mapper;
 
 import static java.util.Map.entry;
 
+import java.util.Locale;
 import java.util.Map;
 
 /**
- * Works out the legacy country from the first two characters of a postcode, as legacy {@code
- * GetCountryFromPostcode} does.
+ * Maps OS address countries to the legacy wire format, falling back to the postcode prefix as
+ * legacy {@code GetCountryFromPostcode} does.
  *
- * <p>The country comes from the request postcode, not from the OS country column. Postcode areas
- * that cross a national border have no single country. The two legacy endpoints show them
- * differently, so each endpoint has its own method.
+ * <p>Postcode areas that cross a national border have no single country when the OS country is
+ * unavailable. The two legacy endpoints show that unresolved value differently, so each endpoint
+ * has its own method.
  */
 public final class LegacyCountry {
 
@@ -23,6 +24,18 @@ public final class LegacyCountry {
     private static final String BORDER_AREA = "border";
 
     private static final int POSTCODE_PREFIX_LENGTH = 2;
+
+    private static final Map<String, String> COUNTRY_BY_OS_COUNTRY =
+            Map.ofEntries(
+                    entry("england", ENGLAND),
+                    entry("scotland", SCOTLAND),
+                    entry("wales", WALES),
+                    entry("northern ireland", NORTHERN_IRELAND),
+                    entry("channel island", CHANNEL_ISLAND),
+                    entry("channel islands", CHANNEL_ISLAND),
+                    entry("jersey", CHANNEL_ISLAND),
+                    entry("guernsey", CHANNEL_ISLAND),
+                    entry("isle of man", ISLE_OF_MAN));
 
     private static final Map<String, String> COUNTRY_BY_POSTCODE_PREFIX =
             Map.ofEntries(
@@ -68,25 +81,59 @@ public final class LegacyCountry {
     private LegacyCountry() {}
 
     /**
-     * Returns the country for /multiple-addresses.
+     * Returns the postcode-prefix fallback for /multiple-addresses.
      *
      * @param postcode upper-cased request postcode
      * @return the country, or an empty string for a border area
      */
     public static String forMultipleAddresses(String postcode) {
-        String country = fromPostcode(postcode);
+        return forMultipleAddresses(null, postcode);
+    }
+
+    /**
+     * Returns the OS country when recognised, otherwise the postcode-prefix fallback for
+     * /multiple-addresses.
+     *
+     * @param osCountry country from the OS address record
+     * @param postcode upper-cased request postcode
+     * @return the country, or an empty string when neither source resolves it
+     */
+    public static String forMultipleAddresses(String osCountry, String postcode) {
+        String country = fromAddressOrPostcode(osCountry, postcode);
         return BORDER_AREA.equals(country) ? "" : country;
     }
 
     /**
-     * Returns the country for /postcode.
+     * Returns the postcode-prefix fallback for /postcode.
      *
      * @param postcode upper-cased request postcode
      * @return the country, or null for a border area
      */
     public static String forPostcode(String postcode) {
-        String country = fromPostcode(postcode);
+        return forPostcode(null, postcode);
+    }
+
+    /**
+     * Returns the OS country when recognised, otherwise the postcode-prefix fallback for
+     * /postcode.
+     *
+     * @param osCountry country from the OS address record
+     * @param postcode upper-cased request postcode
+     * @return the country, or null when neither source resolves it
+     */
+    public static String forPostcode(String osCountry, String postcode) {
+        String country = fromAddressOrPostcode(osCountry, postcode);
         return BORDER_AREA.equals(country) ? null : country;
+    }
+
+    private static String fromAddressOrPostcode(String osCountry, String postcode) {
+        if (osCountry != null) {
+            String country = COUNTRY_BY_OS_COUNTRY.get(osCountry.trim().toLowerCase(Locale.ROOT));
+            if (country != null) {
+                return country;
+            }
+        }
+        return fromPostcode(postcode);
     }
 
     private static String fromPostcode(String postcode) {

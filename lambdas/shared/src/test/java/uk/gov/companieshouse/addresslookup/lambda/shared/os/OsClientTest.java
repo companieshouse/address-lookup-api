@@ -16,6 +16,7 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +34,7 @@ final class OsClientTest {
     @Test
     void followsHttpsRedirectAndSendsApiKeyOnlyToApiOsUk() throws Exception {
         var http = new RedirectingHttpClient();
-        var os = new OsClient("test-key", Duration.ofSeconds(840), JSON, http);
+        var os = new OsClient(() -> "test-key", Duration.ofSeconds(840), JSON, http);
 
         try (var in =
                 os.download(
@@ -49,8 +50,23 @@ final class OsClientTest {
     }
 
     @Test
+    void readsTheKeyForEachRequestSoARefreshedKeyIsUsed() throws Exception {
+        var keys = new ArrayDeque<>(List.of("old-key", "new-key"));
+        var http = new RedirectingHttpClient();
+        var os = new OsClient(keys::poll, Duration.ofSeconds(840), JSON, http);
+        var url =
+                "https://api.os.uk/downloads/v1/dataPackages/12345/versions/159159/downloads?fileName=add_isl_royalmailaddress.zip";
+
+        os.download(url).close();
+        os.download(url).close();
+
+        assertEquals("old-key", http.requests.get(0).headers().firstValue("key").orElseThrow());
+        assertEquals("new-key", http.requests.get(2).headers().firstValue("key").orElseThrow());
+    }
+
+    @Test
     void publicConstructorBuildsAClientThatOnlyAcceptsApiOsUkUrls() {
-        var os = new OsClient("test-key", Duration.ofSeconds(1), Duration.ofSeconds(1));
+        var os = new OsClient(() -> "test-key", Duration.ofSeconds(1), Duration.ofSeconds(1));
 
         var failure =
                 assertThrows(
@@ -63,7 +79,7 @@ final class OsClientTest {
     @Test
     void failsAfterTooManyRedirects() {
         var http = new RedirectingHttpClient(request -> redirect(302, "https://api.os.uk/next"));
-        var os = new OsClient("test-key", Duration.ofSeconds(840), JSON, http);
+        var os = new OsClient(() -> "test-key", Duration.ofSeconds(840), JSON, http);
 
         var failure = assertThrows(IOException.class, () -> os.download("https://api.os.uk/start"));
 
@@ -74,7 +90,7 @@ final class OsClientTest {
     @Test
     void rejectsNonRedirectErrorStatus() {
         var http = new RedirectingHttpClient(request -> new Reply(500, Map.of(), new byte[0]));
-        var os = new OsClient("test-key", Duration.ofSeconds(840), JSON, http);
+        var os = new OsClient(() -> "test-key", Duration.ofSeconds(840), JSON, http);
 
         var failure =
                 assertThrows(
@@ -90,7 +106,7 @@ final class OsClientTest {
         var http =
                 new RedirectingHttpClient(
                         request -> redirect(302, "http://os-downloads.example/file.zip"));
-        var os = new OsClient("test-key", Duration.ofSeconds(840), JSON, http);
+        var os = new OsClient(() -> "test-key", Duration.ofSeconds(840), JSON, http);
 
         var failure =
                 assertThrows(
@@ -104,7 +120,7 @@ final class OsClientTest {
     @Test
     void rejectsRedirectWithoutLocationHeader() {
         var http = new RedirectingHttpClient(request -> new Reply(302, Map.of(), new byte[0]));
-        var os = new OsClient("test-key", Duration.ofSeconds(840), JSON, http);
+        var os = new OsClient(() -> "test-key", Duration.ofSeconds(840), JSON, http);
 
         assertThrows(NoSuchElementException.class, () -> os.download("https://api.os.uk/start"));
     }
@@ -112,7 +128,7 @@ final class OsClientTest {
     @Test
     void rejectsUrlsOutsideApiOsUk() {
         var http = new RedirectingHttpClient();
-        var os = new OsClient("test-key", Duration.ofSeconds(840), JSON, http);
+        var os = new OsClient(() -> "test-key", Duration.ofSeconds(840), JSON, http);
 
         for (String url : List.of("https://example.com/file.zip", "http://api.os.uk/file.zip")) {
             var failure = assertThrows(IllegalArgumentException.class, () -> os.download(url));
@@ -126,7 +142,7 @@ final class OsClientTest {
         var http =
                 new RedirectingHttpClient(
                         request -> new Reply(200, Map.of(), "{\"a\":1}".getBytes()));
-        var os = new OsClient("test-key", Duration.ofSeconds(840), JSON, http);
+        var os = new OsClient(() -> "test-key", Duration.ofSeconds(840), JSON, http);
 
         assertEquals(1, os.json("https://api.os.uk/meta").path("a").asInt());
     }
@@ -136,7 +152,7 @@ final class OsClientTest {
         var http =
                 new RedirectingHttpClient(
                         request -> new Reply(200, Map.of(), new byte[4 * 1024 * 1024 + 1]));
-        var os = new OsClient("test-key", Duration.ofSeconds(840), JSON, http);
+        var os = new OsClient(() -> "test-key", Duration.ofSeconds(840), JSON, http);
 
         var failure =
                 assertThrows(

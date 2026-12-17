@@ -9,11 +9,10 @@ space               := $(empty) $(empty)
 db_bootstrap_lambda_module   := lambdas/db-bootstrap
 db_bootstrap_lambda_artifact := address-lookup-db-bootstrap
 
-# The DB Operation Lambda, released independently on the db-operation-lambda-X.Y.Z tag stream
-# (lambdas/db-migrate/version) and deployed by terraform/groups/db-operation. The pipelines invoke
-# it to apply a pinned Flyway snapshot. The Java module is still lambdas/db-migrate.
-db_operation_lambda_module   := lambdas/db-migrate
-db_operation_lambda_jar      := address-lookup-lambda-db-migrate
+# Released independently on the db-operation-lambda-X.Y.Z tag stream and invoked by the DB pipeline
+# to apply a pinned Flyway snapshot. The module's artifactId follows the address-lookup-lambda-* naming.
+db_operation_lambda_module   := lambdas/db-operation
+db_operation_lambda_jar      := address-lookup-lambda-db-operation
 db_operation_lambda_artifact := address-lookup-db-operation
 
 # Acquisition Lambdas, each released independently on its own <name>-lambda-X.Y.Z tag stream
@@ -91,6 +90,10 @@ test: test-integration test-unit
 test-unit:
 	@# Help: Run unit tests
 	$(MVN) test -Dskip.integration.tests=true
+
+.PHONY: lint-openapi
+lint-openapi:
+	npx --yes @redocly/cli@2.87.0 lint address-lookup-api/docs/openapi.yaml --config address-lookup-api/docs/redocly.yaml
 
 .PHONY: tidy spotless-check
 tidy:
@@ -219,11 +222,11 @@ endif
 
 .PHONY: package-db-operation-lambda
 package-db-operation-lambda:
-	@# Help: Build the DB Operation Lambda release as $(db_operation_lambda_artifact)-<version>.zip
+	@# Help: Build the DB operation Lambda release as $(db_operation_lambda_artifact)-<version>.zip
 ifndef version
 	$(error No version given. Aborting)
 endif
-	$(info Packaging DB Operation Lambda version: $(version))
+	$(info Packaging DB operation Lambda version: $(version))
 	$(MVN) versions:set -DnewVersion=$(version) -DgenerateBackupPoms=false
 	$(MVN) -pl $(db_operation_lambda_module) -am package -DskipTests=true
 	cp ./$(db_operation_lambda_module)/target/$(db_operation_lambda_jar)-$(version)-lambda.jar ./$(db_operation_lambda_artifact)-$(version).zip
@@ -266,7 +269,7 @@ deps:
 	brew install kafka
 
 .PHONY: dependency-check
-dependency-check: build package
+dependency-check: lint-openapi build package
 	$(MVN) install -DskipTests -Dskip.integration.tests=true
 	dependency-check-runner --repo-name=address-lookup-api
 

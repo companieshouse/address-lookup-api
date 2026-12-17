@@ -9,31 +9,31 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport;
 import uk.gov.companieshouse.release.model.SupplyType;
 import java.util.List;
 
-public class DownloadResponseTest {
+class DownloadResponseTest {
     @Test
     void testDownloadResponse() {
-        final DownloadResponse.Status STATUS = DownloadResponse.Status.IN_PROGRESS;
-        final SupplyType MODE = SupplyType.FULL;
+        final DownloadResponse.Status status = DownloadResponse.Status.IN_PROGRESS;
+        final SupplyType mode = SupplyType.FULL;
         final String FEED = "MONTHLY";
-        final DownloadResponse.Version VERSION = new DownloadResponse.Version("26094", "158437");
+        final DownloadResponse.Version version = new DownloadResponse.Version("26094", "158437");
         final int FILES_DONE = 3;
         final int FILES_REMAINING = 2;
-        final List<DownloadResponse.FailedFile> FAILED_FILES =
+        final List<DownloadResponse.FailedFile> failedFiles =
                 List.of(
                         new DownloadResponse.FailedFile("failed_1.json", false, "HTTP 500"),
                         new DownloadResponse.FailedFile("failed_2.json", false, "Not started"));
 
-        DownloadResponse downloadResponse = new DownloadResponse(STATUS, MODE, FEED, null, VERSION,
-                FILES_DONE, FILES_REMAINING, FAILED_FILES);
+        DownloadResponse downloadResponse = new DownloadResponse(status, mode, FEED, null, version,
+                FILES_DONE, FILES_REMAINING, failedFiles);
 
-        assertEquals(STATUS, downloadResponse.status());
-        assertEquals(MODE, downloadResponse.mode());
+        assertEquals(status, downloadResponse.status());
+        assertEquals(mode, downloadResponse.mode());
         assertEquals(FEED, downloadResponse.feed());
         assertNull(downloadResponse.reason());
-        assertEquals(VERSION, downloadResponse.version());
+        assertEquals(version, downloadResponse.version());
         assertEquals(FILES_DONE, downloadResponse.filesDone());
         assertEquals(FILES_REMAINING, downloadResponse.filesRemaining());
-        assertEquals(FAILED_FILES, downloadResponse.failed());
+        assertEquals(failedFiles, downloadResponse.failed());
     }
 
     @Test

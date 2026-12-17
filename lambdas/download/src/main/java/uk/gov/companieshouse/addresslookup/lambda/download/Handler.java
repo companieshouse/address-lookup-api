@@ -109,7 +109,7 @@ public final class Handler implements RequestHandler<Map<String, Object>, Downlo
         }
         try {
             return detail(request);
-        } catch (IllegalArgumentException invalidDetail) {
+        } catch (IllegalArgumentException _) {
             return JSON.createObjectNode();
         }
     }

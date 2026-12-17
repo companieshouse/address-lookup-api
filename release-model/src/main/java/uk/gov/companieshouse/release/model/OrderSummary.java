@@ -21,10 +21,6 @@ public record OrderSummary(
     }
 
     public void validate(DatasetCatalog.Table t, LocalDate target) {
-        validate(t, SupplyType.COU, target);
-    }
-
-    public void validate(DatasetCatalog.Table t, SupplyType type, LocalDate target) {
         require(
                 t.name().replace('_', '-').equals(featureName),
                 "Wrong featureName: " + featureName);

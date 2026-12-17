@@ -83,7 +83,7 @@ public record ReleaseManifest(
 
                 JsonNode summary = extractSummaryFromFile(file);
 
-                OrderSummary order = extractOrderSummary(summary, dataset, type, target);
+                OrderSummary order = extractOrderSummary(summary, dataset, target);
 
                 files.put(dataset, new FileMetadata(order, extractZip(file)));
             }
@@ -128,15 +128,12 @@ public record ReleaseManifest(
     }
 
     private static OrderSummary extractOrderSummary(
-            JsonNode summary,
-            Dataset dataset,
-            SupplyType type,
-            LocalDate target) {
+            JsonNode summary, Dataset dataset, LocalDate target) {
         OrderSummary order;
 
         try {
             order = ReleaseJson.MAPPER.treeToValue(summary, OrderSummary.class);
-            order.validate(DatasetCatalog.table(dataset), type, target);
+            order.validate(DatasetCatalog.table(dataset), target);
         } catch (JsonProcessingException jsonProcessingException) {
             throw new IllegalArgumentException("Invalid Order Node", jsonProcessingException);
         }

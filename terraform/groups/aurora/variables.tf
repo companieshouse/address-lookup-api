@@ -50,8 +50,8 @@ variable "db_bootstrap_timeout_seconds" {
   default     = 1800
 }
 
-variable "db_migrate_function_name" {
+variable "db_operation_function_name" {
   type        = string
-  description = "function_name of the db-migrate Lambda (terraform/groups/db-migrate); its role may read the schema-owner parameter through the SSM endpoint"
-  default     = "address-lookup-db-migrate"
+  description = "function_name of the db-operation Lambda (terraform/groups/db-operation); its role may read the schema-owner parameter through the SSM endpoint"
+  default     = "address-lookup-db-operation"
 }

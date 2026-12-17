@@ -9,11 +9,11 @@ space               := $(empty) $(empty)
 db_bootstrap_lambda_module   := lambdas/db-bootstrap
 db_bootstrap_lambda_artifact := address-lookup-db-bootstrap
 
-# Released independently on the db-migrate-lambda-X.Y.Z tag stream and invoked by the DB pipeline
+# Released independently on the db-operation-lambda-X.Y.Z tag stream and invoked by the DB pipeline
 # to apply a pinned Flyway snapshot. The module's artifactId follows the address-lookup-lambda-* naming.
-db_migrate_lambda_module   := lambdas/db-migrate
-db_migrate_lambda_jar      := address-lookup-lambda-db-migrate
-db_migrate_lambda_artifact := address-lookup-db-migrate
+db_operation_lambda_module   := lambdas/db-operation
+db_operation_lambda_jar      := address-lookup-lambda-db-operation
+db_operation_lambda_artifact := address-lookup-db-operation
 
 # Flyway migrations in database/migrations, released on the db-schema-X.Y.Z tag
 # stream. Local repeatable seeds in database/local are never packaged.
@@ -57,7 +57,7 @@ clean:
 	$(MVN) clean
 	rm -f $(artifact_name)-*.zip
 	rm -f $(db_bootstrap_lambda_artifact)-*.zip
-	rm -f $(db_migrate_lambda_artifact)-*.zip
+	rm -f $(db_operation_lambda_artifact)-*.zip
 	rm -f $(db_schema_artifact)-*.zip
 	rm -f $(artifact_name).jar
 	rm -rf ./build-*
@@ -207,16 +207,16 @@ endif
 	$(MVN) -pl $(db_bootstrap_lambda_module) -am package -DskipTests=true
 	cp ./$(db_bootstrap_lambda_module)/target/$(db_bootstrap_lambda_artifact)-$(version)-lambda.jar ./$(db_bootstrap_lambda_artifact)-$(version).zip
 
-.PHONY: package-db-migrate-lambda
-package-db-migrate-lambda:
-	@# Help: Build the DB migrate Lambda release as $(db_migrate_lambda_artifact)-<version>.zip
+.PHONY: package-db-operation-lambda
+package-db-operation-lambda:
+	@# Help: Build the DB operation Lambda release as $(db_operation_lambda_artifact)-<version>.zip
 ifndef version
 	$(error No version given. Aborting)
 endif
-	$(info Packaging DB migrate Lambda version: $(version))
+	$(info Packaging DB operation Lambda version: $(version))
 	$(MVN) versions:set -DnewVersion=$(version) -DgenerateBackupPoms=false
-	$(MVN) -pl $(db_migrate_lambda_module) -am package -DskipTests=true
-	cp ./$(db_migrate_lambda_module)/target/$(db_migrate_lambda_jar)-$(version)-lambda.jar ./$(db_migrate_lambda_artifact)-$(version).zip
+	$(MVN) -pl $(db_operation_lambda_module) -am package -DskipTests=true
+	cp ./$(db_operation_lambda_module)/target/$(db_operation_lambda_jar)-$(version)-lambda.jar ./$(db_operation_lambda_artifact)-$(version).zip
 
 .PHONY: package-db-schema
 package-db-schema:

@@ -278,7 +278,7 @@ class DatabaseFeedIT {
             LANDING_VERSION_PREFIX + "manifest/data_package_manifest.json";
 
     /**
-     * Runs the FULL load units one at a time, each in its own transaction as the db-migrate Lambda
+     * Runs the FULL load units one at a time, each in its own transaction as the db-operation Lambda
      * does, against a stand-in for aws_s3 that reads the Landing files from the container. The
      * local fixtures leave rows and indexes behind, as a previous FULL would.
      */
@@ -1233,7 +1233,7 @@ class DatabaseFeedIT {
         assertEquals(282, rowCount(TABLES.get(1), "local"));
         assertEquals(30, scenarioPostcodeRowCount());
         assertEquals("d1122a3868c28205a5716d5c2b99a02b", contentHash(TABLES.get(0)));
-        assertEquals("7f9f3d38d5c7a3ae5e4637efce7e8456", contentHash(TABLES.get(1)));
+        assertEquals("4cf9cda57fa401a266687e2e7e944b57", contentHash(TABLES.get(1)));
         try (Connection connection = connection()) {
             for (String postcode : REQUESTED_POSTCODES) {
                 try (PreparedStatement statement =

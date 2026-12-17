@@ -1,0 +1,19 @@
+{
+  "id": "158437",
+  "supplyType": "FULL",
+  "productVersion": "2026-12-01",
+  "downloads": [
+    { "fileName": "add_gb_builtaddress.zip" },
+    { "fileName": "add_gb_builtaddress_orderSummary.json" },
+    { "fileName": "add_gb_prebuildaddress.zip" },
+    { "fileName": "add_gb_prebuildaddress_orderSummary.json" },
+    { "fileName": "add_gb_royalmailaddress.zip" },
+    { "fileName": "add_gb_royalmailaddress_orderSummary.json" },
+    { "fileName": "add_isl_builtaddress.zip" },
+    { "fileName": "add_isl_builtaddress_orderSummary.json" },
+    { "fileName": "add_isl_prebuildaddress.zip" },
+    { "fileName": "add_isl_prebuildaddress_orderSummary.json" },
+    { "fileName": "add_isl_royalmailaddress.zip" },
+    { "fileName": "add_isl_royalmailaddress_orderSummary.json" }
+  ]
+}

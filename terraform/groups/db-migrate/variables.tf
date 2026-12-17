@@ -38,6 +38,12 @@ variable "snapshot_prefix" {
   default     = "address-lookup/db-schema-snapshots"
 }
 
+variable "allow_full_load" {
+  type        = bool
+  description = "Whether the full-import and full-build-indexes commands may change data (ALLOW_FULL_LOAD). Keep false except while the manual FULL load runs"
+  default     = false
+}
+
 variable "lambda_runtime" {
   type        = string
   description = "The Lambda managed runtime"

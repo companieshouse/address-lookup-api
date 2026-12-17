@@ -16,7 +16,7 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.storage.ReleaseStore;
 import uk.gov.companieshouse.addresslookup.lambda.shared.testsupport.FakeS3;
 
 final class FullManifestAndInputFileTest {
-    private static final String PREFIX = "landing/initial_full/1/2/";
+    private static final String PREFIX = "landing/monthly_full/1/2/";
     private static final String DOWNLOADS = PREFIX + "downloads/";
     private static final String DATASET = "add_isl_royalmailaddress";
     private static final String ZIP = DOWNLOADS + DATASET + ".zip";
@@ -38,7 +38,8 @@ final class FullManifestAndInputFileTest {
     }
 
     private static String manifest(String mode, String previous) {
-        return ("{\"mode\":\"%s\",\"dataPackageId\":\"1\",\"versionId\":\"2\",\"previous\":%s,"
+        return ("{\"mode\":\"%s\",\"dataPackageId\":\"1\",\"versionId\":\"2\","
+                + "\"previous\":%s,\"previousVersionId\":\"1\","
                 + "\"%s\":{\"summary\":{},\"zip\":{\"fileName\":\"%s.zip\"}}}")
                 .formatted(mode, previous, DATASET, DATASET);
     }
@@ -65,19 +66,32 @@ final class FullManifestAndInputFileTest {
     }
 
     @Test
-    void loadReturnsMatchingManifest() throws Exception {
+    void loadAcceptsFullManifestWithoutPredecessor() throws Exception {
         putManifest(manifest("FULL", "null"));
+        assertNotNull(FullManifest.load(store, "b", PREFIX, "1", "2"));
+        putManifest("{\"mode\":\"FULL\",\"dataPackageId\":\"1\",\"versionId\":\"2\"}");
         assertNotNull(FullManifest.load(store, "b", PREFIX, "1", "2"));
     }
 
     @Test
-    void loadRejectsMismatchedManifest() {
-        putManifest(manifest("DELTA", "null"));
+    void loadRejectsMissingModeOrNonFullManifest() {
+        putManifest("{\"dataPackageId\":\"1\",\"versionId\":\"2\"}");
         assertThrows(
                 IllegalArgumentException.class, () -> FullManifest.load(store, "b", PREFIX, "1", "2"));
-        putManifest(manifest("FULL", "\"x\""));
+        putManifest(manifest("MONTHLY", "null"));
         assertThrows(
                 IllegalArgumentException.class, () -> FullManifest.load(store, "b", PREFIX, "1", "2"));
+    }
+
+    @Test
+    void loadRejectsPredecessor() {
+        putManifest(manifest("FULL", "\"previous-release\""));
+        assertThrows(
+                IllegalArgumentException.class, () -> FullManifest.load(store, "b", PREFIX, "1", "2"));
+    }
+
+    @Test
+    void loadRejectsMismatchedPackageOrVersion() {
         putManifest(manifest("FULL", "null"));
         assertThrows(
                 IllegalArgumentException.class, () -> FullManifest.load(store, "b", PREFIX, "9", "2"));
@@ -86,10 +100,21 @@ final class FullManifestAndInputFileTest {
     }
 
     @Test
+    void loadRequiresPackageAndVersion() {
+        putManifest("{\"versionId\":\"2\"}");
+        assertThrows(
+                IllegalArgumentException.class, () -> FullManifest.load(store, "b", PREFIX, "1", "2"));
+        putManifest("{\"dataPackageId\":\"1\"}");
+        assertThrows(
+                IllegalArgumentException.class, () -> FullManifest.load(store, "b", PREFIX, "1", "2"));
+    }
+
+    @Test
     void derivesRequiredKeysIgnoringMetadata() throws Exception {
         assertEquals(
                 Set.of(ZIP, SUMMARY),
-                FullManifest.requiredDownloadKeys(json(manifest("FULL", "null")), PREFIX));
+                FullManifest.requiredDownloadKeys(
+                        json(manifest("MONTHLY", "\"previous-release\"")), PREFIX));
     }
 
     @Test

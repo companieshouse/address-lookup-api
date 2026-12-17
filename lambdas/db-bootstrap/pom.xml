@@ -19,10 +19,6 @@
     <name>address-lookup-db-bootstrap</name>
     <packaging>jar</packaging>
 
-    <properties>
-        <maven-shade-plugin.version>3.6.2</maven-shade-plugin.version>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>com.amazonaws</groupId>
@@ -43,7 +39,6 @@
         <dependency>
             <groupId>uk.gov.companieshouse</groupId>
             <artifactId>structured-logging</artifactId>
-            <version>${structured-logging.version}</version>
         </dependency>
         <dependency>
             <groupId>tools.jackson.core</groupId>
@@ -110,7 +105,6 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>
-                <version>${maven-shade-plugin.version}</version>
                 <configuration>
                     <createDependencyReducedPom>false</createDependencyReducedPom>
                     <shadedArtifactAttached>true</shadedArtifactAttached>

@@ -8,8 +8,10 @@ public final class AcquisitionApplication {
     private AcquisitionApplication() {}
 
     public static <T> T start(Class<T> entryService) {
-        var context = new AnnotationConfigApplicationContext(AcquisitionConfiguration.class);
+        var context = new AnnotationConfigApplicationContext();
+        context.register(AcquisitionConfiguration.class);
         context.scan("uk.gov.companieshouse.addresslookup.lambda");
+        context.refresh();
         context.registerShutdownHook();
         return context.getBean(entryService);
     }

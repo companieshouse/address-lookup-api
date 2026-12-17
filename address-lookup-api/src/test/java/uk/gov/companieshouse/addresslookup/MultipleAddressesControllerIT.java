@@ -2,6 +2,7 @@ package uk.gov.companieshouse.addresslookup;
 
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -62,16 +63,18 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                 .andExpect(jsonPath("$[0].country").value(expectedCountry));
     }
 
-    /** LL13 7TD has one organisation-only address with no premise, so the list is empty. */
+    /** LL13 7TD has one organisation-only address which in the legacy system
+     * would have resulted in no premise, so the list would be empty.
+     * This is no longer the case since ALS-158. */
     @Test
-    void shouldLeaveOutAddressesWithoutAPremise() throws Exception {
+    void shouldReturnAddressesWithOnlyAnOrganizationName() throws Exception {
         this.mockMvc
                 .perform(
                         get("/multiple-addresses/{postcode}", "LL137TD")
                                 .header(REQUEST_ID.value(), "request_id"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$[*].premise")
+                        .value(contains("WREXHAM MAELOR HOSPITAL NHS TRUST")));
     }
 
     /**
@@ -88,7 +91,91 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                 .andExpect(status().isOk())
                 .andExpect(
                         jsonPath("$[*].premise")
-                                .value(contains("5", "6", "9", "10", "7-8", "7A", "7B")));
+                                .value(contains("THOMAS GLOVER, 5", "KASHMIR & SILK, 6", "ROYSTON BLYTHE, 9", "10",
+                                        "NUMBER 8, 7-8", "7A", "7B")));
+    }
+
+    /**
+     * ALS-158: Distinguishes organisations with departments at the same building and retains the expected premise
+     * and street layouts for other addresses at JE2 3QF.
+     */
+    @Test
+    void shouldDistinguishAdressesBasedOnOrganizationAndDepartment() throws Exception {
+        this.mockMvc
+                .perform(
+                        get("/multiple-addresses/{postcode}", "JE23QF")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(
+                        jsonPath("$[*].premise")
+                                .value(contains("CLOTHES SENSE, 14", "CURIOSITY COFFEE, 14", "FLAT 1", "INDEX, 2ND FLOOR",
+                                        "THE TASTE")))
+                .andExpect(
+                        jsonPath("$[*].addressLine1")
+                                .value(contains("SAND STREET", "SAND STREET", "20 SAND STREET", "24 SAND STREET",
+                                        "SAND STREET")))
+                .andExpect(jsonPath("$[?(@.premise == 'CLOTHES SENSE, 14')]").value(hasSize(1)))
+                .andExpect(jsonPath("$[?(@.premise == 'CURIOSITY COFFEE, 14')]").value(hasSize(1)))
+                .andExpect(jsonPath("$[?(@.premise == 'FLAT 1')]").value(hasSize(1)))
+                .andExpect(jsonPath("$[?(@.premise == 'INDEX, 2ND FLOOR')]").value(hasSize(1)))
+                .andExpect(jsonPath("$[?(@.premise == 'THE TASTE')]").value(hasSize(1)));
+    }
+
+    /**
+     * ALS-158: Distinguishes departments of the same organisation at CB3 9DA by including both
+     * names in the premise.
+     */
+    @Test
+    void shouldReturnResultWithOrganizationAndDepartment() throws Exception {
+        this.mockMvc
+                .perform(
+                        get("/multiple-addresses/{postcode}", "CB39DA")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(
+                        jsonPath("$[*].premise")
+                                .value(contains("UNIVERSITY OF CAMBRIDGE, FACULTY OF CLASSICS",
+                                        "UNIVERSITY OF CAMBRIDGE, FACULTY OF PHILOSOPHY")))
+                .andExpect(
+                        jsonPath("$[*].addressLine1")
+                                .value(contains("SIDGWICK AVENUE", "SIDGWICK AVENUE")))
+                .andExpect(
+                        jsonPath("$[?(@.premise == 'UNIVERSITY OF CAMBRIDGE, FACULTY OF CLASSICS')]")
+                                .value(hasSize(1)))
+                .andExpect(
+                        jsonPath("$[?(@.premise == 'UNIVERSITY OF CAMBRIDGE, FACULTY OF PHILOSOPHY')]")
+                                .value(hasSize(1)));
+    }
+
+    /**
+     * ALS-158: Distinguishes addresses with the same building number at DN20 9ED by including the
+     * dependent thoroughfare in the first address line when present.
+     */
+    @Test
+    void shouldDistinguishAddressesBasedOnDependantThoroughfare() throws Exception {
+        this.mockMvc
+                .perform(
+                        get("/multiple-addresses/{postcode}", "DN209ED")
+                                .header(REQUEST_ID.value(), "request_id"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(
+                        jsonPath("$[*].premise")
+                                .value(contains("4", "4")))
+                .andExpect(
+                        jsonPath("$[*].addressLine1")
+                                .value(contains("DUNNS LANE, CHURCH STREET", "CHURCH STREET")))
+                .andExpect(
+                        jsonPath("$[?(@.premise == '4' && @.addressLine1 == 'DUNNS LANE, CHURCH STREET')]")
+                                .value(hasSize(1)))
+                .andExpect(
+                        jsonPath("$[?(@.premise == '4' && @.addressLine1 == 'CHURCH STREET')]")
+                                .value(hasSize(1)));
     }
 
     @ParameterizedTest
@@ -235,9 +322,9 @@ class MultipleAddressesControllerIT extends AddressTestBaseIT {
                 // sub-building and building name, no number
                 Arguments.of("LU49PL", "101 GREEN COURT", "GREEN CLOSE"),
                 // building name and number, no sub-building
-                Arguments.of("CH11DF", "UNIT R2", "33 PEPPER STREET"),
+                Arguments.of("CH11DF", "SIX ONE SIX, UNIT R2", "33 PEPPER STREET"),
                 // sub-building and number, no building name
-                Arguments.of("CH11DF", "UNIT R1", "33 PEPPER STREET"),
+                Arguments.of("CH11DF", "AMNI, UNIT R1", "33 PEPPER STREET"),
                 Arguments.of("IM11BD", "FLAT 2", "40 PRINCES STREET"),
                 Arguments.of("IM11BD", "FLAT 1", "36 PRINCES STREET"));
     }

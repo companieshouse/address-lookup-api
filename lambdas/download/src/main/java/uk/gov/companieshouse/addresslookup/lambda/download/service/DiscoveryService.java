@@ -521,6 +521,11 @@ public final class DiscoveryService {
         TreeNode treeNode;
         try {
             treeNode = osClient.json(url);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOG.error("Interrupted while getting data from OS", e, Map.of("url", sanitizeUrl(url)));
+            throw TransientFailureException.builder().description("Interrupted while getting data from OS")
+                    .cause(e).build();
         } catch (Exception e) {
             NeedsAttentionException needsAttention =
                     NeedsAttentionException.fromOsStatus(e, listedFileName);

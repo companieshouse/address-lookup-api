@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -612,6 +613,25 @@ class DiscoveryServiceTest {
         } catch (Throwable throwable) {
             assertEquals("Missing version_id", throwable.getMessage());
         }
+    }
+
+    @Test
+    void anInterruptedOsCallRestoresTheInterruptFlagAndFailsDiscovery() throws Exception {
+        when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
+        when(properties.osHttpURLTemplate())
+                .thenReturn(
+                        "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}");
+        when(s3Client.getObject(any(GetObjectRequest.class)))
+                .thenReturn(TestUtils.createResponseInputStream(TEST_CURSOR_JSON));
+        var interrupted = new InterruptedException("shutdown");
+        when(osClient.json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150035"))
+                .thenThrow(interrupted);
+
+        var failure = assertThrows(TransientFailureException.class, () -> discoveryService.discover(COU_REQUEST_JSON));
+
+        assertSame(interrupted, failure.getCause());
+        assertTrue(Thread.currentThread().isInterrupted(), "the interrupt flag must be restored");
+        Thread.interrupted();
     }
 
     @Test

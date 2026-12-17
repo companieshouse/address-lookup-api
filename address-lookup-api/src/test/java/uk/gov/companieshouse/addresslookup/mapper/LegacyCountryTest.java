@@ -2,9 +2,13 @@ package uk.gov.companieshouse.addresslookup.mapper;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EmptySource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class LegacyCountryTest {
 
@@ -58,12 +62,54 @@ class LegacyCountryTest {
             "B790JR, GB-ENG, GB-ENG",
             "A, GB-ENG, GB-ENG"
     })
-    void countryComesFromThePostcodePrefix(
+    void countryFallsBackToThePostcodePrefix(
             String postcode, String multipleAddressesCountry, String postcodeCountry) {
         assertAll(
                 () -> assertEquals(
                         multipleAddressesCountry,
                         LegacyCountry.forMultipleAddresses(postcode)),
                 () -> assertEquals(postcodeCountry, LegacyCountry.forPostcode(postcode)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            // OS country, postcode, /multiple-addresses country, /postcode country
+            "England, DG89JA, GB-ENG, GB-ENG",
+            "Scotland, NE119NU, GB-SCT, GB-SCT",
+            "Wales, SW1A1AA, GB-WLS, GB-WLS",
+            "'Northern Ireland', EH93FG, GB-NIR, GB-NIR",
+            "England, NP167EB, GB-ENG, GB-ENG",
+            "'Channel Island', DG89JA, 'Channel Island', 'Channel Island'",
+            "'Channel Islands', DG89JA, 'Channel Island', 'Channel Island'",
+            "Jersey, DG89JA, 'Channel Island', 'Channel Island'",
+            "Guernsey, DG89JA, 'Channel Island', 'Channel Island'",
+            "'Isle of Man', DG89JA, 'Isle of Man', 'Isle of Man'"
+    })
+    void osCountryTakesPrecedenceOverPostcodePrefix(
+            String osCountry,
+            String postcode,
+            String multipleAddressesCountry,
+            String postcodeCountry) {
+        assertAll(
+                () -> assertEquals(
+                        multipleAddressesCountry,
+                        LegacyCountry.forMultipleAddresses(osCountry, postcode)),
+                () -> assertEquals(
+                        postcodeCountry, LegacyCountry.forPostcode(osCountry, postcode)));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @EmptySource
+    @ValueSource(strings = {"   ", "unmapped"})
+    void missingOrUnmappedOsCountryFallsBackToPostcodePrefix(String osCountry) {
+        assertAll(
+                () -> assertEquals(
+                        "GB-SCT", LegacyCountry.forMultipleAddresses(osCountry, "EH93FG")),
+                () -> assertEquals(
+                        "GB-SCT", LegacyCountry.forPostcode(osCountry, "EH93FG")),
+                () -> assertEquals(
+                        "", LegacyCountry.forMultipleAddresses(osCountry, "DG165DN")),
+                () -> assertNull(LegacyCountry.forPostcode(osCountry, "DG165DN")));
     }
 }

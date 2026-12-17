@@ -25,6 +25,28 @@ The two legacy endpoints use the same paths as the legacy postcode lookup
 service, with no `/address-lookup-api` prefix, so that callers can switch to
 this API without changes.
 
+## API description
+
+[OpenAPI 3.1 specification for the legacy endpoints](address-lookup-api/docs/openapi.yaml)
+documents `/postcode/{postcode}`, `/multiple-addresses/{postcode}`, their
+missing-postcode responses and `/healthcheck`, including response bodies,
+status codes and headers. Its server URL points to the public legacy postcode
+lookup service, where `WF27QD` is available.
+
+The specification describes the public legacy postcode lookup service's
+`204 No Content` response from `/healthcheck`. The new address-lookup-api
+service instead returns `200 OK` with an empty body, checked separately by
+its controller tests.
+
+Changes to a legacy endpoint, status code or `LegacyAddress` must also update
+`address-lookup-api/docs/openapi.yaml`.
+
+Run `make lint-openapi` to check the specification with Redocly. It also runs
+in the CI dependency-check job before PR analysis and requires Node.js 20.19+
+and npm 10+. `make build` and `make test-unit` do not require Node.js.
+The API unit tests check actual postcode lookup responses against the
+specification using MockMvc and the OpenAPI 3.1 JSON Schema dialect.
+
 Local development uses the repository's PostGIS container. Royal Mail seed
 data is downloaded from the OS API (`OS_API_KEY` required) by
 `make db-reset`; no CSV is committed.
@@ -61,7 +83,8 @@ installation details.
 Clone this repository and run Make commands from its root. A separate
 `docker-chs-development` checkout, `chs-dev` and Tilt are not required.
 
-Install Java 25+, Maven, Make, Bash, `jq`, `curl`, `lsof` and `ps`, and ensure
+Install Java 25+, Maven, Make, Bash, Node.js 20.19+ with npm 10+, `jq`,
+`curl`, `lsof` and `ps`, and ensure
 Maven can access the project's dependency repositories. Docker must be
 running with Docker Compose v2 available.
 
@@ -246,6 +269,7 @@ and `application-local.properties`.
 | Variable | Purpose | Default or requirement |
 | --- | --- | --- |
 | `SERVER_PORT` | Spring Boot HTTP port. | `8080`; Make-managed startup uses `LOCAL_API_PORT` instead. |
+| `EXCLUDE_NOT_YET_BUILT` | Excludes rows whose Royal Mail description is `Not Yet Built` from API responses when `true`. | `true` |
 | `API_LOCAL_URL` | Configures `api.api-local-url`. | `localhost` |
 | `SPRING_DATASOURCE_URL` | PostgreSQL JDBC URL. | Local profile: `jdbc:postgresql://localhost:5433/address_lookup`; otherwise provide datasource configuration. |
 | `SPRING_DATASOURCE_USERNAME` | PostgreSQL username. | Local profile: `postgres`; otherwise provide datasource configuration. |
@@ -262,9 +286,9 @@ handlers that use them; they are not API startup requirements.
 | Variable | Purpose | Default or requirement |
 | --- | --- | --- |
 | `OS_API_KEY` | Secrets Manager secret name (not the key itself, and not an ARN) holding the OS API key. The key is read through `/aws/reference/secretsmanager/<name>` at cold start and re-read every 15 minutes, so a rotated key is picked up without a redeploy. It is never set in the environment. | No default; required when the OS client is used. |
-| `OS_PACKAGES` | Comma-separated package/feed mappings, e.g. `24833=initial_full,20780=daily_cou,12345=monthly_full`. | Used by Extraction. Not used by Download. |
-| `FEED` | Download function feed: `MONTHLY` or `COU`. A FULL payload is accepted only when `FEED` is `MONTHLY`. | No default. Download fails at start-up when it is missing or invalid. |
-| `OS_PACKAGE_ID` | OS data package of the Download function, for example `26094`. A FULL payload must name this package. | No default. Download fails at start-up when it is missing or not digits only. |
+| `OS_PACKAGES` | Comma-separated package/feed mappings, e.g. `20780=daily_cou,24833=monthly_full`. | Not used by Download or Extraction. |
+| `FEED` | Download and Extraction function feed: `MONTHLY` or `COU`. `MONTHLY` selects `monthly_full` Landing keys. A FULL payload is accepted only when `FEED` is `MONTHLY`. | No default. Download and Extraction fail at start-up when it is missing or invalid. |
+| `OS_PACKAGE_ID` | OS data package of the Download and Extraction function, for example `26094`. A FULL payload must name this package. | No default. Download and Extraction fail at start-up when it is missing. Download also fails when it is not digits only. |
 | `CONTROL_BUCKET` | Unscanned storage for acquisition cursors and operational control state. | Unset; configure for handlers using control storage. |
 | `LANDING_BUCKET` | GuardDuty-scanned storage for manifests and downloaded or extracted data. | Unset; configure for handlers using landing storage. |
 | `EVENT_BUS` | EventBridge bus for acquisition commands. | No default; required when publishing commands. |
@@ -277,13 +301,22 @@ handlers that use them; they are not API startup requirements.
 | `NGD_ADDRESS_SCHEMA` | Configured built address and pre-build address dataset schema version. | `3.0`; must agree with `os_control.schema_contract`. |
 
 Discovery attempts every configured daily package, reporting package-specific failures
-after the remaining packages have been attempted. Download skips an existing ZIP only
+after the remaining packages have been attempted. Monthly FULL extraction derives its
+Landing keys with `KeyLayout` and uses `extraction.monthly.dataset-policies` in
+`acquisition.properties`; its S3 prefixes cannot be configured.
+Download skips an existing ZIP only
 when its supplier MD5 and current S3 version match the stored checksum evidence;
 missing or stale artefacts are overwritten at the deterministic key.
 FULL ZIP extraction uploads only the primary `<dataset>.csv`; recognised ancillary CSV
 members are skipped without inflating them. The separate `orderSummary.json` files
 are still copied. Extraction waits until the ZIP and order summary for every dataset
 declared in the completion manifest are present before initialising unpack state.
+Extraction responses echo the request mode and configured feed, and identify the
+version as `{"data_package":"24833","version_id":"150450"}`. `reason` is null except
+for `NEEDS_ATTENTION`; file-level failures contain `file`, `needsAttention`
+(`true`) and `lastError` (the rejection code). A feed mismatch has
+`reason: FEED_MISMATCH` and an empty `failed` list. Before any files are
+discovered, `filesDone` and `filesRemaining` are both `0`.
 The Scan Lambda is retained as a buildable, non-deployable historical module, but its
 handler rejects invocations and its `uk.gov.companieshouse.address-lookup.ingest`
 notifications are retired by design. FULL extraction checks Landing scan tags directly

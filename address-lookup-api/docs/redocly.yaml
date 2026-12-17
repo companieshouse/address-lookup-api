@@ -1,0 +1,10 @@
+extends:
+  - recommended
+
+rules:
+  # The legacy /healthcheck endpoint has no 4xx response.
+  operation-4xx-response: off
+  # Missing-postcode routes only return 404 and must retain their trailing slash.
+  operation-2xx-response: off
+  no-path-trailing-slash: off
+  no-server-example.com: off

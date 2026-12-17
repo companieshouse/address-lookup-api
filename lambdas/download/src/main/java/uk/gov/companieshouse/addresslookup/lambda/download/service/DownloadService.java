@@ -49,6 +49,8 @@ public final class DownloadService {
     private static final String DOWNLOAD_COMMAND_DATASET = "dataset";
     private static final String ORDER_SUMMARY_SUFFIX = "_orderSummary.json";
     private static final String LOG_RELEASE_ID = "release_id";
+    private static final String LOG_FILE_NAME = "file_name";
+    private static final String LOG_S3_KEY = "s3_key";
     static final String DOWNLOAD_FILE_FAILED_MESSAGE = "Download file failed";
     // Result reason for a failure tied to one file download. The log keeps the specific code.
     static final String DOWNLOAD_FAILED = "DOWNLOAD_FAILED";
@@ -159,7 +161,7 @@ public final class DownloadService {
                         Map.of(
                                 LOG_RELEASE_ID, manifestReleaseId,
                                 DOWNLOAD_COMMAND_DATASET, dataset.name(),
-                                "file_name", currentFileName,
+                                LOG_FILE_NAME, currentFileName,
                                 "remaining_millis", timeGuardStop.remainingMillis,
                                 "required_millis", timeGuardStop.requiredMillis));
                 failedFiles.add(
@@ -174,25 +176,9 @@ public final class DownloadService {
             } catch (Exception failure) {
                 // A failed file does not stop the run. It is downloaded again on the next run.
                 RunFailure runFailure = RunFailure.from(failure);
-                String failedFileName =
-                        failure instanceof NeedsAttentionException needsAttention
-                                        && needsAttention.fileName() != null
-                                ? needsAttention.fileName()
-                                : currentFileName;
-                LOG.error(
-                        DOWNLOAD_FILE_FAILED_MESSAGE,
-                        failure,
-                        Map.of(
-                                "status", runFailure.status().name(),
-                                "reason_code", runFailure.reasonCode(),
-                                LOG_RELEASE_ID, manifestReleaseId,
-                                DOWNLOAD_COMMAND_DATASET, dataset.name(),
-                                "file_name", failedFileName));
                 failedFiles.add(
-                        new DownloadResponse.FailedFile(
-                                failedFileName,
-                                runFailure.status() == DownloadResponse.Status.NEEDS_ATTENTION,
-                                lastError(failure, runFailure)));
+                        reportFileFailure(
+                                failure, runFailure, manifestReleaseId, dataset.name(), currentFileName));
                 if (currentFileName.equals(zipFileName)) {
                     // The order summary of this dataset is downloaded after its ZIP.
                     failedFiles.add(notStarted(orderSummaryFileName));
@@ -204,25 +190,20 @@ public final class DownloadService {
         }
 
         int filesRemaining = properties.datasets().size() * FILES_PER_DATASET - filesDone;
-        DownloadResponse.Status status;
-        String reason = null;
-        if (failureStatus != null) {
-            status = failureStatus;
-            if (status == DownloadResponse.Status.NEEDS_ATTENTION) {
-                // Every failure here is tied to one file download (ALS-142 code in the log).
-                reason = DOWNLOAD_FAILED;
-            }
-        } else {
+        DownloadResponse.Status status = failureStatus;
+        if (status == null) {
             // Every file is present, so write the manifest last. An existing manifest is never
             // replaced (ifNoneMatch). The result is COMPLETE even if nothing was downloaded.
             String manifestKey = KeyLayout.dataPackageManifestKey(packageVersion);
             store.immutable(landingBucket, manifestKey, manifestNode);
             LOG.info(
                     "Manifest in place",
-                    Map.of(LOG_RELEASE_ID, manifestReleaseId, "s3_key", manifestKey));
+                    Map.of(LOG_RELEASE_ID, manifestReleaseId, LOG_S3_KEY, manifestKey));
             status = DownloadResponse.Status.COMPLETE;
         }
 
+        // Every failure here is tied to one file download (ALS-142 code in the log).
+        String reason = status == DownloadResponse.Status.NEEDS_ATTENTION ? DOWNLOAD_FAILED : null;
         return new DownloadResponse(
                 status,
                 releaseManifest.type(),
@@ -233,6 +214,32 @@ public final class DownloadService {
                 filesDone,
                 filesRemaining,
                 failedFiles);
+    }
+
+    private static DownloadResponse.FailedFile reportFileFailure(
+            Exception failure,
+            RunFailure runFailure,
+            String manifestReleaseId,
+            String dataset,
+            String currentFileName) {
+        String failedFileName =
+                failure instanceof NeedsAttentionException needsAttention
+                                && needsAttention.fileName() != null
+                        ? needsAttention.fileName()
+                        : currentFileName;
+        LOG.error(
+                DOWNLOAD_FILE_FAILED_MESSAGE,
+                failure,
+                Map.of(
+                        "status", runFailure.status().name(),
+                        "reason_code", runFailure.reasonCode(),
+                        LOG_RELEASE_ID, manifestReleaseId,
+                        DOWNLOAD_COMMAND_DATASET, dataset,
+                        LOG_FILE_NAME, failedFileName));
+        return new DownloadResponse.FailedFile(
+                failedFileName,
+                runFailure.status() == DownloadResponse.Status.NEEDS_ATTENTION,
+                lastError(failure, runFailure));
     }
 
     private static DownloadResponse.FailedFile notStarted(String fileName) {
@@ -349,7 +356,7 @@ public final class DownloadService {
             ListedFile file, String manifestReleaseId, String landingBucket, RunTimeGuard timeGuard)
             throws PermanentFailureException, TransientFailureException {
         if (isPresent(landingBucket, file)) {
-            LOG.info("Download already present", Map.of("s3_key", file.s3Key()));
+            LOG.info("Download already present", Map.of(LOG_S3_KEY, file.s3Key()));
             return;
         }
         timeGuard.checkBeforeStart(file, Duration.ZERO);
@@ -362,7 +369,7 @@ public final class DownloadService {
                         Objects.toString(manifestReleaseId),
                         DOWNLOAD_COMMAND_DATASET,
                         Objects.toString(file.dataset()),
-                        "file_name",
+                        LOG_FILE_NAME,
                         file.fileName(),
                         "source_url",
                         sanitizedDatasetUrl));
@@ -381,7 +388,7 @@ public final class DownloadService {
                         Objects.toString(manifestReleaseId),
                         DOWNLOAD_COMMAND_DATASET,
                         Objects.toString(file.dataset()),
-                        "s3_key",
+                        LOG_S3_KEY,
                         Objects.toString(upload.key())));
     }
 
@@ -444,17 +451,9 @@ public final class DownloadService {
                         Map.of(
                                 DOWNLOAD_COMMAND_DATASET, downloadCommandDataset,
                                 "attempt", integrityAttempts,
-                                "s3_key", uploadS3Key));
-            } catch (OsHttpStatusException exception) {
-                NeedsAttentionException needsAttention =
-                        NeedsAttentionException.fromOsStatus(exception, datasetFileName);
-                if (needsAttention != null) {
-                    throw needsAttention;
-                }
-                if (transientFailureRetried
-                        || !RunFailure.isRetryableStatus(exception.statusCode())) {
-                    throw exception;
-                }
+                                LOG_S3_KEY, uploadS3Key));
+            } catch (OsHttpStatusException | IOException failure) {
+                checkTransientRetryAllowed(failure, transientFailureRetried, file, manifestReleaseId);
                 timeGuard.checkBeforeStart(file, TRANSIENT_RETRY_WAIT);
                 transientFailureRetried = true;
                 waitBeforeDownload = true;
@@ -470,29 +469,9 @@ public final class DownloadService {
                         .reasonCode("UNRECOGNISED_DIGEST_SCHEME")
                         .releaseId(manifestReleaseId)
                         .build();
-            } catch (IOException exception) {
-                if (transientFailureRetried || isRunStopping(exception)) {
-                    throw TransientFailureException.builder()
-                            .description(exception.getMessage())
-                            .cause(exception)
-                            .dataset(Dataset.named(downloadCommandDataset))
-                            .reasonCode(REASON_CODE_ZIP_FILE_UPLOAD_FAILURE)
-                            .releaseId(manifestReleaseId)
-                            .build();
-                }
-                timeGuard.checkBeforeStart(file, TRANSIENT_RETRY_WAIT);
-                transientFailureRetried = true;
-                waitBeforeDownload = true;
-                logTransientRetry(downloadCommandDataset, uploadS3Key);
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
-                throw TransientFailureException.builder()
-                        .description(exception.getMessage())
-                        .cause(exception)
-                        .dataset(Dataset.named(downloadCommandDataset))
-                        .reasonCode(REASON_CODE_ZIP_FILE_UPLOAD_FAILURE)
-                        .releaseId(manifestReleaseId)
-                        .build();
+                throw transientUploadFailure(exception, file, manifestReleaseId);
             }
         }
         String reasonCode = lastIntegrityMismatch instanceof StreamingS3.SizeMismatchException
@@ -505,6 +484,35 @@ public final class DownloadService {
                         + " s3Key="
                         + uploadS3Key,
                 lastIntegrityMismatch);
+    }
+
+    private static void checkTransientRetryAllowed(
+            Exception failure, boolean transientFailureRetried, ListedFile file, String manifestReleaseId)
+            throws TransientFailureException {
+        if (failure instanceof OsHttpStatusException osFailure) {
+            NeedsAttentionException needsAttention =
+                    NeedsAttentionException.fromOsStatus(osFailure, file.fileName());
+            if (needsAttention != null) {
+                throw needsAttention;
+            }
+            if (transientFailureRetried || !RunFailure.isRetryableStatus(osFailure.statusCode())) {
+                throw osFailure;
+            }
+        } else if (failure instanceof IOException ioFailure
+                && (transientFailureRetried || isRunStopping(ioFailure))) {
+            throw transientUploadFailure(ioFailure, file, manifestReleaseId);
+        }
+    }
+
+    private static TransientFailureException transientUploadFailure(
+            Exception failure, ListedFile file, String manifestReleaseId) {
+        return TransientFailureException.builder()
+                .description(failure.getMessage())
+                .cause(failure)
+                .dataset(Dataset.named(file.dataset()))
+                .reasonCode(REASON_CODE_ZIP_FILE_UPLOAD_FAILURE)
+                .releaseId(manifestReleaseId)
+                .build();
     }
 
     // The wait is inside the download call, so an interrupt during the wait is handled like an
@@ -522,7 +530,7 @@ public final class DownloadService {
                 "Transient failure on download attempt, retrying after a wait",
                 Map.of(
                         DOWNLOAD_COMMAND_DATASET, dataset,
-                        "s3_key", s3Key,
+                        LOG_S3_KEY, s3Key,
                         "wait_millis", TRANSIENT_RETRY_WAIT.toMillis()));
     }
 

@@ -1,16 +1,16 @@
 output "lambda_function_name" {
   description = "The function the environment's db-operation migrate, repair and API check-db-schema jobs invoke"
-  value       = module.lambda.lambda_function_name
+  value       = aws_lambda_function.db_operation.function_name
 }
 
 output "lambda_role_arn" {
   description = "The function's execution role"
-  value       = module.lambda.lambda_role_arn
+  value       = aws_iam_role.db_operation.arn
 }
 
 output "security_group_id" {
   description = "The function's security group; Aurora admits it on the database port"
-  value       = module.lambda.security_group_id
+  value       = aws_security_group.db_operation.id
 }
 
 output "credentials_parameter_name" {

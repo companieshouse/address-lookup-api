@@ -55,7 +55,7 @@ output "ssm_endpoint_security_group_id" {
 
 output "db_bootstrap_function_name" {
   description = "The db-bootstrap Lambda; invoke with {\"command\":\"verify\"} to re-check the database"
-  value       = module.db_bootstrap.lambda_function_name
+  value       = aws_lambda_function.db_bootstrap.function_name
 }
 
 output "db_bootstrap_result" {

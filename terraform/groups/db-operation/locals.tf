@@ -3,9 +3,17 @@ locals {
   database_service_name = "address-rds"
   database_port         = data.aws_rds_cluster.aurora.port
 
-  # terraform-modules aws/lambda names the function <function_name>-<environment>.
+  # Named <function_name>-<environment>, as terraform-modules aws/lambda named it.
   function_name = "address-lookup-db-operation"
   lambda_name   = "${local.function_name}-${var.environment}"
+  lambda_arn    = "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.lambda_name}"
+
+  # The tags terraform-modules aws/lambda set, so moving off the module changes no tags.
+  lambda_tags = merge({
+    FunctionName       = local.function_name
+    Environment        = var.environment
+    ManagedByTerraform = "true"
+  }, module.iac_tags.tags, module.owner_tags.tags)
 
   stack_secrets_path    = "applications/${var.aws_profile}/${var.environment}/${local.stack_name}-stack"
   database_secrets_path = "${local.stack_secrets_path}/${local.database_service_name}"

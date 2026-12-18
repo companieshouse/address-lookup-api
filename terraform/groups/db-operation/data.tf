@@ -67,7 +67,33 @@ data "aws_sns_topic" "alarms" {
   name = local.alarm_topic_name
 }
 
+data "aws_iam_policy_document" "lambda_assume_role" {
+  statement {
+    sid     = "LambdaCanAssumeThisRole"
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["lambda.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+}
+
 data "aws_iam_policy_document" "db_operation" {
+  statement {
+    sid       = "WriteOwnLogs"
+    effect    = "Allow"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.db_operation.arn}:*"]
+  }
+
   statement {
     sid       = "ReadSnapshots"
     effect    = "Allow"

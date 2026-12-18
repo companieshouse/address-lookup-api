@@ -7,8 +7,6 @@ data "aws_vpc" "vpc" {
   }
 }
 
-# The VPC's DHCP options. The VPC uses its own DNS resolvers rather than AmazonProvidedDNS (which
-# security groups never filter), so a Lambda with no CIDR egress needs explicit DNS egress to them.
 data "aws_vpc_dhcp_options" "vpc" {
   dhcp_options_id = data.aws_vpc.vpc.dhcp_options_id
 }
@@ -36,8 +34,34 @@ data "aws_kms_key" "parameters" {
   key_id = local.parameters_kms_alias
 }
 
-# The bootstrap Lambda reads both credentials parameters; nothing else.
+data "aws_iam_policy_document" "lambda_assume_role" {
+  statement {
+    sid     = "LambdaCanAssumeThisRole"
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["lambda.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+}
+
+# The bootstrap Lambda writes its own logs and reads both credentials parameters; nothing else.
 data "aws_iam_policy_document" "db_bootstrap" {
+  statement {
+    sid       = "WriteOwnLogs"
+    effect    = "Allow"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.db_bootstrap.arn}:*"]
+  }
+
   statement {
     sid       = "ReadDatabaseCredentials"
     effect    = "Allow"
@@ -71,7 +95,7 @@ data "aws_iam_policy_document" "ssm_endpoint" {
     condition {
       test     = "ArnEquals"
       variable = "aws:PrincipalArn"
-      values   = [module.db_bootstrap.lambda_role_arn]
+      values   = [aws_iam_role.db_bootstrap.arn]
     }
   }
 

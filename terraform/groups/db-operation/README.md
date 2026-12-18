@@ -32,29 +32,42 @@ Concourse (env AWS keys) ──────lambda:InvokeFunction──▶ addres
 
 | Requirement (ALS-87) | Implementation |
 |---|---|
-| Function, java25, handler, 1024 MB, 30 min | `module.lambda` (terraform-modules `aws/lambda` 1.0.442), artefact `address-lookup-api/address-lookup-db-operation-<version>.zip` from the release bucket, produced by `lambdas/db-operation` and released by the pipeline's `db-operation-lambda-release` job |
-| Reserved concurrency 1 | `lambda_reserved_concurrent_executions = 1`. Async retries are 0. |
-| Env `SNAPSHOT_BUCKET`, `DB_CREDENTIALS_PARAMETER`, `LOCK_TIMEOUT=10s`, `ALLOW_REPAIR=false`, `ALLOW_FULL_LOAD` (`allow_full_load`, default false), `LANDING_BUCKET` | `lambda_env_vars`, plus `AWS_ENDPOINT_URL_SSM` (see Network) |
+| Function, java25, handler, 1024 MB, 30 min | `aws_lambda_function.db_operation` (plain resources, not terraform-modules `aws/lambda`; see Deviations), artefact `address-lookup-api/address-lookup-db-operation-<version>.zip` from the release bucket, produced by `lambdas/db-operation` and released by the pipeline's `db-operation-lambda-release` job |
+| Reserved concurrency 1 | `reserved_concurrent_executions = 1`. Async retries are 0. |
+| Env `SNAPSHOT_BUCKET`, `DB_CREDENTIALS_PARAMETER`, `LOCK_TIMEOUT=10s`, `ALLOW_REPAIR=false`, `ALLOW_FULL_LOAD` (`allow_full_load`, default false), `LANDING_BUCKET` | `environment.variables`, plus `AWS_ENDPOINT_URL_SSM` (see Network) |
 | No triggers | No event source mappings, EventBridge rules, schedules or SNS/SQS subscriptions are declared |
 | Invoke only by that environment's Concourse | No resource policy. Concourse invokes it in the same account with that environment's AWS keys, whose IAM permissions allow it. See "Anyone else → AccessDenied" below. |
 | Private subnets, own SG, no internet route | Data subnets (`data_subnet_pattern` from Vault). The SG has no internet egress. Its only egress rules go to Aurora 5432, the S3 gateway prefix list 443, the SSM endpoint SG 443 and DNS 53 (udp/tcp) to the VPC's DHCP resolvers (/32 each), which the SSM endpoint name needs. |
 | Aurora allows 5432 from it | `aws_vpc_security_group_ingress_rule.aurora_from_lambda` on `<env>-address-rds-rds-sg` |
 | Endpoints S3 gateway, SSM, KMS, Logs | S3 gateway: the VPC's existing one, looked up. SSM: created by `terraform/groups/aurora` (`address-lookup-<env>-ssm`) and looked up by Name tag; this group adds the ingress rule from the function's SG. KMS and Logs: not needed (see Network). |
-| IAM S3 Get on `address-lookup/db-schema-snapshots/*`, Get, GetObjectTagging and List on the acquisition bucket's `landing/monthly_full/*` (FULL load), `ssm:GetParameter` on the one parameter, `kms:Decrypt` on the parameters key | `data.aws_iam_policy_document.db_operation` attached via `additional_policies` |
+| IAM S3 Get on `address-lookup/db-schema-snapshots/*`, Get, GetObjectTagging and List on the acquisition bucket's `landing/monthly_full/*` (FULL load), `ssm:GetParameter` on the one parameter, `kms:Decrypt` on the parameters key | `data.aws_iam_policy_document.db_operation`, the role's inline policy `<function>-policy` (also writes the function's own log group) |
 | Credentials | SecureString `/address-lookup/<env>/db/schema-owner` = `{"username","password","jdbcUrl"}`, written from Vault by `terraform/groups/aurora` (`module.credentials`, terraform-modules `aws/parameter-store`) and encrypted with `alias/<aws_profile>/environment-services-kms`. See [Schema-owner credentials (ALS-88)](#schema-owner-credentials-als-88) |
-| Log group | Created by the module (`/aws/lambda/address-lookup-db-operation-<env>`), retention `lambda_logs_retention_days` (90) |
+| Log group | `aws_cloudwatch_log_group.db_operation` (`/aws/lambda/address-lookup-db-operation-<env>`), retention `lambda_logs_retention_days` (90) |
 | Errors > 0 alarm to the team channel | `aws_cloudwatch_metric_alarm.errors` → `common-services-<env>-cloudwatch-alarms-notify-topic` (override with `alarm_topic_name`) |
 
 ### Deviations from the ticket, and why
 
 - **Function name.** The ticket asks for `address-lookup-<env>-db-operation`.
-  The org `aws/lambda` module always names functions `<function_name>-<environment>`,
-  so it is `address-lookup-db-operation-<env>`. The pipeline uses this name.
-- **SSM permission from the module.** The module's base role grants
-  `ssm:GetParameters` (plural) on `*` for `LAMBDA_GLOBAL_SSM_PREFIX`. The
-  function calls `GetParameter` (singular), which this group grants on the one
-  parameter only. The SSM endpoint policy (aurora group) also allows this role
-  only `GetParameter` on that parameter.
+  The function was first built with the org `aws/lambda` module, which names
+  functions `<function_name>-<environment>`, so it is
+  `address-lookup-db-operation-<env>`. The pipeline uses this name, so it is kept.
+- **No terraform-modules `aws/lambda`.** That module grants `logs:*` actions
+  and `ssm:GetParameters` on `Resource "*"` and attaches
+  `AWSLambdaVPCAccessExecutionRole`. This group uses plain resources with the
+  same names and tags; `moved` blocks keep the function, role, security group and
+  log group. The role has two inline policies:
+  - `<function>-policy`: the grants above, on named resources only.
+  - `<function>-vpc-access`: the network interface actions Lambda needs to
+    run in the VPC. EC2 does not support resource-level permissions for them,
+    so they are on `Resource "*"`. A Deny with `lambda:SourceFunctionArn`
+    stops the function code using them (AWS sets that key only on calls made
+    with the function's credentials). This is the only `*` in the role. The
+    policy comes from `terraform/groups/module-lambda-vpc-access`, shared with
+    the aurora and acquisition groups.
+  The trust policy allows `lambda.amazonaws.com` only with `aws:SourceAccount`
+  set to this account.
+  The SSM endpoint policy (aurora group) also allows this role only
+  `GetParameter` on the schema-owner parameter.
 - **No KMS or Logs endpoints.**
   - Parameter Store decrypts the SecureString server-side (`WithDecryption`),
     using the role's `kms:Decrypt` grant, so the function never calls KMS.
@@ -254,15 +267,21 @@ aws kms get-key-policy --key-id <key id> --policy-name default
 
 | Name | Source | Version |
 |------|--------|---------|
+| <a name="module_db_operation_vpc_access"></a> [db\_operation\_vpc\_access](#module\_db\_operation\_vpc\_access) | ../module-lambda-vpc-access | n/a |
 | <a name="module_iac_tags"></a> [iac\_tags](#module\_iac\_tags) | git@github.com:companieshouse/terraform-modules//aws/tagging/iac | 1.0.442 |
-| <a name="module_lambda"></a> [lambda](#module\_lambda) | git@github.com:companieshouse/terraform-modules//aws/lambda | 1.0.442 |
 | <a name="module_owner_tags"></a> [owner\_tags](#module\_owner\_tags) | git@github.com:companieshouse/terraform-modules//aws/tagging/owner | 1.0.442 |
 
 ## Resources
 
 | Name | Type |
 |------|------|
+| [aws_cloudwatch_log_group.db_operation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group) | resource |
 | [aws_cloudwatch_metric_alarm.errors](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
+| [aws_iam_role.db_operation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
+| [aws_iam_role_policy.db_operation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
+| [aws_lambda_function.db_operation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_function) | resource |
+| [aws_lambda_function_event_invoke_config.db_operation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_function_event_invoke_config) | resource |
+| [aws_security_group.db_operation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
 | [aws_vpc_security_group_egress_rule.lambda_dns](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
 | [aws_vpc_security_group_egress_rule.lambda_to_aurora](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
 | [aws_vpc_security_group_egress_rule.lambda_to_s3](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
@@ -271,6 +290,7 @@ aws kms get-key-policy --key-id <key id> --policy-name default
 | [aws_vpc_security_group_ingress_rule.ssm_endpoint_from_lambda](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.db_operation](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.lambda_assume_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_kms_key.parameters](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/kms_key) | data source |
 | [aws_rds_cluster.aurora](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/rds_cluster) | data source |
 | [aws_security_group.aurora](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/security_group) | data source |
@@ -288,8 +308,8 @@ aws kms get-key-policy --key-id <key id> --policy-name default
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| <a name="input_allow_full_load"></a> [allow\_full\_load](#input\_allow\_full\_load) | Whether the db-operation Lambda may run the data-changing FULL load commands (full-import, full-build-indexes). full-status is always allowed. Set per environment. | `bool` | `false` | no |
 | <a name="input_alarm_topic_name"></a> [alarm\_topic\_name](#input\_alarm\_topic\_name) | The SNS topic the Errors alarm notifies. Defaults to the stack's common-services-<environment>-cloudwatch-alarms-notify-topic | `string` | `null` | no |
+| <a name="input_allow_full_load"></a> [allow\_full\_load](#input\_allow\_full\_load) | Whether the full-import and full-build-indexes commands may change data (ALLOW\_FULL\_LOAD). Keep false except while the manual FULL load runs | `bool` | `false` | no |
 | <a name="input_aws_profile"></a> [aws\_profile](#input\_aws\_profile) | The AWS profile name; used as a prefix for Vault secrets | `string` | n/a | yes |
 | <a name="input_aws_region"></a> [aws\_region](#input\_aws\_region) | The AWS region in which resources will be created | `string` | `"eu-west-2"` | no |
 | <a name="input_environment"></a> [environment](#input\_environment) | The environment name to be used when creating AWS resources | `string` | n/a | yes |
@@ -305,7 +325,6 @@ aws kms get-key-policy --key-id <key id> --policy-name default
 | <a name="input_release_bucket_name"></a> [release\_bucket\_name](#input\_release\_bucket\_name) | The name of the S3 bucket containing the Lambda release artefact | `string` | n/a | yes |
 | <a name="input_snapshot_bucket_name"></a> [snapshot\_bucket\_name](#input\_snapshot\_bucket\_name) | The versioned shared-services configs bucket the Concourse gather-snapshot job writes Flyway snapshots to (SNAPSHOT\_BUCKET) | `string` | n/a | yes |
 | <a name="input_snapshot_prefix"></a> [snapshot\_prefix](#input\_snapshot\_prefix) | The key prefix of the db schema snapshots in the snapshot bucket; the function can read nothing else | `string` | `"address-lookup/db-schema-snapshots"` | no |
-
 
 ## Outputs
 

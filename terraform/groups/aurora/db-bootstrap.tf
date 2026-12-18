@@ -9,7 +9,7 @@
 # sources and no invoke permissions. Code: lambdas/db-bootstrap in this repository.
 # Plain resources, not terraform-modules aws/lambda: that module grants logs and
 # ssm:GetParameters on Resource "*" and attaches AWSLambdaVPCAccessExecutionRole.
-# The names and tags are the ones the module used, so the moved blocks in moved.tf
+# The names and tags are the ones the module used, so the moved blocks below
 # keep the function, role, security group and log group.
 
 #trivy:ignore:AVD-AWS-0017
@@ -95,6 +95,33 @@ resource "aws_lambda_function" "db_bootstrap" {
 resource "aws_lambda_function_event_invoke_config" "db_bootstrap" {
   function_name          = aws_lambda_function.db_bootstrap.function_name
   maximum_retry_attempts = 0
+}
+
+# Moved off terraform-modules aws/lambda without recreating anything. The module's managed
+# policies and their attachments are destroyed; the inline policies above replace them.
+moved {
+  from = module.db_bootstrap.aws_lambda_function.lambda
+  to   = aws_lambda_function.db_bootstrap
+}
+
+moved {
+  from = module.db_bootstrap.aws_lambda_function_event_invoke_config.lambda[0]
+  to   = aws_lambda_function_event_invoke_config.db_bootstrap
+}
+
+moved {
+  from = module.db_bootstrap.aws_iam_role.lambda_execution
+  to   = aws_iam_role.db_bootstrap
+}
+
+moved {
+  from = module.db_bootstrap.aws_security_group.lambda_sg
+  to   = aws_security_group.db_bootstrap
+}
+
+moved {
+  from = module.db_bootstrap.aws_cloudwatch_log_group.lambda
+  to   = aws_cloudwatch_log_group.db_bootstrap
 }
 
 # Runs the bootstrap on the first apply and again whenever a trigger changes: a new Lambda release,

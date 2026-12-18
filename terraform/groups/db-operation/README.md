@@ -54,7 +54,7 @@ Concourse (env AWS keys) ──────lambda:InvokeFunction──▶ addres
 - **No terraform-modules `aws/lambda`.** That module grants `logs:*` actions
   and `ssm:GetParameters` on `Resource "*"` and attaches
   `AWSLambdaVPCAccessExecutionRole`. This group uses plain resources with the
-  same names and tags; `moved.tf` keeps the function, role, security group and
+  same names and tags; `moved` blocks keep the function, role, security group and
   log group. The role has two inline policies:
   - `<function>-policy`: the grants above, on named resources only.
   - `<function>-vpc-access`: the network interface actions Lambda needs to

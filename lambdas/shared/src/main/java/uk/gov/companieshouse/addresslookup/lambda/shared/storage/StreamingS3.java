@@ -53,12 +53,20 @@ public final class StreamingS3 {
     private static final String S3_VERSIONING_MESSAGE = "S3 versioning must be enabled";
     private static final String DEADLINE_MESSAGE =
             "Lambda deadline approaching; retry with a new object key";
+    /** User metadata key sent as x-amz-meta-md5. S3 returns it without the prefix. */
+    public static final String MD5_METADATA_KEY = "md5";
 
     public record Uploaded(String key, String version, String sha256, String md5, long bytes) {}
 
     public static final class ChecksumMismatchException extends Exception {
         public ChecksumMismatchException(String expected, String actual) {
             super("OS MD5 checksum mismatch: expected=" + expected + " actual=" + actual);
+        }
+    }
+
+    public static final class SizeMismatchException extends IOException {
+        public SizeMismatchException(long expectedSizeBytes, long actualSizeBytes) {
+            super("SIZE_MISMATCH: expectedBytes=" + expectedSizeBytes + " actualBytes=" + actualSizeBytes);
         }
     }
 
@@ -280,6 +288,27 @@ public final class StreamingS3 {
             NoSuchAlgorithmException,
             ChecksumMismatchException,
             ExistingObjectVerificationException {
+        return putOverwrite(in, bucket, key, expectedMd5, null, limit, tagging);
+    }
+
+    /**
+     * As above, and the streamed size must equal {@code expectedSizeBytes}. Null skips the size check.
+     * A non-null {@code expectedMd5} is also set as x-amz-meta-md5 when the upload is created. S3
+     * accepts user metadata only at that point. The upload completes only if the MD5 matches.
+     */
+    public Uploaded putOverwrite(
+            InputStream in,
+            String bucket,
+            String key,
+            String expectedMd5,
+            Long expectedSizeBytes,
+            long limit,
+            String tagging)
+            throws IOException,
+            NoSuchAlgorithmException,
+            ChecksumMismatchException,
+            ExistingObjectVerificationException {
+        check(expectedSizeBytes == null || expectedSizeBytes > 0, "Invalid expected ZIP size");
         return put(
                 in,
                 new ObjectTarget(bucket, key),
@@ -290,7 +319,9 @@ public final class StreamingS3 {
                 new UploadOptions(
                         expectedMd5 == null ? ChecksumVerifier.none() : ChecksumVerifier.md5(expectedMd5),
                         null,
-                        tagging));
+                        tagging,
+                        expectedSizeBytes,
+                        expectedMd5 == null ? null : Map.of(MD5_METADATA_KEY, expectedMd5)));
     }
 
     public static String checksumKey(String key) {
@@ -316,9 +347,13 @@ public final class StreamingS3 {
     private record RecoveryExpectation(String sha256, long bytes) {}
 
     private record UploadOptions(
-            ChecksumVerifier supplier, RecoveryExpectation recovery, String tagging) {
+            ChecksumVerifier supplier,
+            RecoveryExpectation recovery,
+            String tagging,
+            Long expectedSizeBytes,
+            Map<String, String> metadata) {
         UploadOptions(ChecksumVerifier supplier, RecoveryExpectation recovery) {
-            this(supplier, recovery, null);
+            this(supplier, recovery, null, null, null);
         }
     }
 
@@ -336,7 +371,10 @@ public final class StreamingS3 {
             ExistingObjectVerificationException {
         String uploadId =
                 s3.createMultipartUpload(
-                        b -> b.bucket(target.bucket()).key(target.key()).tagging(options.tagging()))
+                        b -> b.bucket(target.bucket())
+                                .key(target.key())
+                                .tagging(options.tagging())
+                                .metadata(options.metadata()))
                         .uploadId();
         LOG.info("Multipart upload started", target.logFields());
 
@@ -348,6 +386,9 @@ public final class StreamingS3 {
                         options.recovery().bytes() == streamed.bytes()
                                 && options.recovery().sha256().equals(streamed.sha256()),
                         "Recovered ZIP member differs from recorded checksum: " + target.key());
+            }
+            if (options.expectedSizeBytes() != null && streamed.bytes() != options.expectedSizeBytes()) {
+                throw new SizeMismatchException(options.expectedSizeBytes(), streamed.bytes());
             }
             // Complete the multipart upload only after proving the supplier checksum matches.
             options.supplier().verify(streamed.md5());

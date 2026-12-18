@@ -51,7 +51,6 @@ functions ALS-157.
 | `CONTROL_BUCKET`, `LANDING_BUCKET` | all | `address-lookup-<env>-acquisition` (one bucket, `terraform/groups/s3`) |
 | `FEED` | all | `COU` or `MONTHLY` |
 | `OS_PACKAGE_ID` | all | `26088` (COU) or `26094` (monthly), from `os_package_ids` |
-| `OS_PACKAGES` | all | `<package>=<feed prefix>`, for example `26088=daily_cou`. What the code on main reads until it moves to `FEED` and `OS_PACKAGE_ID`; remove it then |
 | `OS_API_KEY` | download | The SecureString **name** `/address-lookup/<env>/acquisition/os-api-key`, not the key. The code reads the parameter |
 | `DB_CREDENTIALS_PARAMETER` | upload | `/address-lookup/<env>/db/upload` (SecureString `{"username","password","jdbcUrl"}`) |
 | `AWS_ENDPOINT_URL_SSM` | upload | The aurora group's SSM endpoint (private DNS is off) |

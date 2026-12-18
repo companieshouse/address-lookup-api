@@ -104,8 +104,6 @@ locals {
         LANDING_BUCKET = local.bucket_name
         FEED           = local.feeds[function.feed].feed
         OS_PACKAGE_ID  = local.feeds[function.feed].package_id
-        # What the code on main reads today, until it reads FEED and OS_PACKAGE_ID.
-        OS_PACKAGES = "${local.feeds[function.feed].package_id}=${local.feeds[function.feed].prefix}"
       },
       function.kind == "download" ? {
         # The parameter's name, not the key. The code reads the SecureString.

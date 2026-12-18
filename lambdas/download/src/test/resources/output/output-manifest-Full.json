@@ -8,7 +8,8 @@
     "zip": {
       "fileName": "add_gb_royalmailaddress.zip",
       "url": "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_gb_royalmailaddress.zip",
-      "md5": "229c68b69090208861bc3fdf05009ef6"
+      "md5": "229c68b69090208861bc3fdf05009ef6",
+      "size": 1512259626
     },
     "summary": {
       "featureName": "add-gb-royalmailaddress",
@@ -23,7 +24,8 @@
     "zip": {
       "fileName": "add_isl_royalmailaddress.zip",
       "url": "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_isl_royalmailaddress.zip",
-      "md5": "d291d0b180c2d143fe65db4cb1980469"
+      "md5": "d291d0b180c2d143fe65db4cb1980469",
+      "size": 49131595
     },
     "summary": {
       "featureName": "add-isl-royalmailaddress",

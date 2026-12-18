@@ -286,9 +286,8 @@ handlers that use them; they are not API startup requirements.
 | Variable | Purpose | Default or requirement |
 | --- | --- | --- |
 | `OS_API_KEY` | Name of the Parameter Store SecureString (not the key itself, and not an ARN) holding the OS API key, e.g. `/address-lookup/<env>/acquisition/os-api-key`. Terraform copies the key from Vault. It is read at cold start and re-read every 15 minutes, so a rotated key is picked up without a redeploy. It is never set in the environment. | No default; required when the OS client is used. |
-| `OS_PACKAGES` | Comma-separated package/feed mappings for Discovery, e.g. `20780=daily_cou,24833=monthly_full`. | Required for Discovery feed selection. |
-| `FEED` | Extraction feed: `COU` or `MONTHLY`; `MONTHLY` selects `monthly_full` Landing keys. | Required at extraction start-up. |
-| `OS_PACKAGE_ID` | OS package ID for extraction (e.g. `24833`). | Required at extraction start-up. |
+| `FEED` | Download and Extraction function feed: `MONTHLY` or `COU`. `MONTHLY` selects `monthly_full` Landing keys. A FULL payload is accepted only when `FEED` is `MONTHLY`. | No default. Download and Extraction fail at start-up when it is missing or invalid. |
+| `OS_PACKAGE_ID` | OS data package of the Download and Extraction function, for example `26094`. A FULL payload must name this package. | No default. Download and Extraction fail at start-up when it is missing. Download also fails when it is not digits only. |
 | `CONTROL_BUCKET` | Unscanned storage for acquisition cursors and operational control state. | Unset; configure for handlers using control storage. |
 | `LANDING_BUCKET` | GuardDuty-scanned storage for manifests and downloaded or extracted data. | Unset; configure for handlers using landing storage. |
 | `EVENT_BUS` | EventBridge bus for acquisition commands. | No default; required when publishing commands. |
@@ -297,7 +296,7 @@ handlers that use them; they are not API startup requirements.
 | `MAX_ZIP_BYTES` | Maximum ZIP size in bytes. | `21474836480` (20 GiB) |
 | `MAX_EXTRACTED_BYTES` | Maximum extracted size in bytes. | `1073741824` (1 GiB) |
 | `ACQUISITION_SWEEP_LIMIT` | Acquisition reconciliation sweep limit. | `20` |
-| `ROYAL_MAIL_SCHEMA` | Configured Royal Mail dataset schema version. | `1.0`; must agree with the pinned release contract. |
+| `ROYAL_MAIL_SCHEMA` | Configured Royal Mail dataset schema version. | `2.0`; must agree with the pinned release contract. |
 | `NGD_ADDRESS_SCHEMA` | Configured built address and pre-build address dataset schema version. | `3.0`; must agree with `os_control.schema_contract`. |
 
 Discovery attempts every configured daily package, reporting package-specific failures

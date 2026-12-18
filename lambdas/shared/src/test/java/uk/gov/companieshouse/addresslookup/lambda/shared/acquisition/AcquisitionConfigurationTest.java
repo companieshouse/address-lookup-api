@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import software.amazon.awssdk.services.eventbridge.EventBridgeClient;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.ssm.SsmClient;
 import software.amazon.awssdk.services.ssm.model.GetParameterResponse;
@@ -24,17 +23,16 @@ import software.amazon.awssdk.services.ssm.model.Parameter;
 final class AcquisitionConfigurationTest {
     private final AcquisitionConfiguration configuration = new AcquisitionConfiguration();
     @Mock private S3Client s3;
-    @Mock private EventBridgeClient events;
     @Mock private OsApiKeySource keys;
     @Mock private SsmClient ssm;
 
     @Test
     void createsEveryServiceFromValidProperties() {
-        var properties = properties("/address-lookup/os-api-key", "event-bus");
+        var properties = properties("/address-lookup/os-api-key");
         when(keys.read("/address-lookup/os-api-key")).thenReturn("os-key");
 
         var os = configuration.osClient(properties, keys);
-        var commands = configuration.commands(events, properties);
+        var commands = configuration.commands();
 
         assertNotNull(os);
         assertNotNull(commands);
@@ -47,13 +45,13 @@ final class AcquisitionConfigurationTest {
                 .thenReturn(GetParameterResponse.builder().parameter(Parameter.builder().value("os-key").build()).build());
         var source = configuration.osApiKeySource(ssm);
 
-        assertNotNull(configuration.osClient(properties("/address-lookup/os-api-key", "event-bus"), source));
+        assertNotNull(configuration.osClient(properties("/address-lookup/os-api-key"), source));
         verify(ssm).getParameter(any(Consumer.class));
     }
 
     @Test
     void osClientRequiresAnApiKeyParameter() {
-        var properties = properties(" ", "event-bus");
+        var properties = properties(" ");
 
         var failure =
                 assertThrows(
@@ -64,31 +62,20 @@ final class AcquisitionConfigurationTest {
         verifyNoInteractions(keys);
     }
 
-    @Test
-    void commandsRequireAnEventBus() {
-        var properties = properties("/address-lookup/os-api-key", null);
-
-        var failure =
-                assertThrows(
-                        IllegalArgumentException.class,
-                        () -> configuration.commands(events, properties));
-
-        assertEquals("Missing EVENT_BUS", failure.getMessage());
-    }
-
-    private static AcquisitionProperties properties(String osApiKeyParameter, String eventBus) {
+    private static AcquisitionProperties properties(String osApiKeyParameter) {
         return new AcquisitionProperties(
                 "control-bucket",
                 "landing-bucket",
-                eventBus,
+                null,
                 osApiKeyParameter,
-                "{}",
                 1024L,
                 null,
                 null,
                 1024L,
                 20,
                 Duration.ofSeconds(20),
-                Duration.ofSeconds(840));
+                Duration.ofSeconds(840),
+                null,
+                null);
     }
 }

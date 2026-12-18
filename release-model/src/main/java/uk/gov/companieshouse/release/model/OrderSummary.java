@@ -20,23 +20,14 @@ public record OrderSummary(
         return t.name().contains("_isl_") ? 4258 : 27700;
     }
 
-    public void validate(DatasetCatalog.Table t, LocalDate previous, LocalDate target) {
-        validate(t, SupplyType.COU, previous, target);
-    }
-
-    public void validate(
-            DatasetCatalog.Table t, SupplyType type, LocalDate previous, LocalDate target) {
+    public void validate(DatasetCatalog.Table t, LocalDate target) {
         require(
                 t.name().replace('_', '-').equals(featureName),
                 "Wrong featureName: " + featureName);
         require(t.version().equals(schemaVersion), "Unsupported schemaVersion");
-        if (type == SupplyType.COU)
-            require(validFromDate.equals(previous), "COU continuity gap");
         if (validFromDate != null)
             require(!validFromDate.isAfter(target), "Invalid validFromDate");
-        require(
-                validToDate.equals(target) && (previous == null || target.isAfter(previous)),
-                "Invalid COU target");
+        require(validToDate.equals(target), "Invalid COU target");
         require(recordCount >= 0, "Negative recordCount");
         require(
                 ("http://www.opengis.net/def/crs/EPSG/0/" + srid(t)).equals(crs),

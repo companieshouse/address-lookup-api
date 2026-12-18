@@ -1,8 +1,10 @@
-package uk.gov.companieshouse.addresslookup.lambda.discovery.service;
+package uk.gov.companieshouse.addresslookup.lambda.download.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,7 +13,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -20,15 +22,24 @@ import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeS
 import static uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils.jsonFileToJsonNode;
 import static uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils.jsonFileToObject;
 import static uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils.readFileFromClasspath;
-import static uk.gov.companieshouse.release.model.DetailType.DOWNLOAD;
 
+import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatcher;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -37,13 +48,18 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
-import uk.gov.companieshouse.addresslookup.lambda.discovery.exception.DiscoveryLambdaException;
-import uk.gov.companieshouse.addresslookup.lambda.discovery.model.VersionCursor;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+import uk.gov.companieshouse.addresslookup.lambda.download.NeedsAttentionException;
+import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadPlan;
+import uk.gov.companieshouse.addresslookup.lambda.download.model.VersionCursor;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
-import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.Commands;
+import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
+import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
+import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsHttpStatusException;
 import uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils;
 import uk.gov.companieshouse.release.model.DatasetDefault;
+import uk.gov.companieshouse.release.model.Download;
 import uk.gov.companieshouse.release.model.OrderSummary;
 import uk.gov.companieshouse.release.model.PackageVersionData;
 import uk.gov.companieshouse.release.model.ReleaseJson;
@@ -68,15 +84,6 @@ class DiscoveryServiceTest {
                     }
                     """;
 
-    private static final String SECOND_PACKAGE_CURSOR_JSON =
-            """
-                    {
-                      "dataPackageId": "second",
-                      "lastProcessedVersionId": "150035",
-                      "lastProcessedDate": "2026-10-05"
-                    }
-                    """;
-
     private static final String TEST_CURSOR_JSON =
             """
                     {
@@ -95,20 +102,20 @@ class DiscoveryServiceTest {
                       }
                     """;
 
-    private static final String TEST_FULL_UPDATE_CURSOR_JSON =
-            """
-                      {
-                        "dataPackageId": "20780",
-                        "lastProcessedVersionId": "130989",
-                        "lastProcessedDate": "2026-05-01"
-                      }
-                    """;
-
     private static final String CONTROL_BUCKET = "control-bucket",
-            LANDING_BUCKET = "landing-bucket",
             CURSOR_KEY = "control/cursors/20780.json";
 
     private static final String TEST_RELEASE_ID = "12345678-1234-1234-1234-123456789abc";
+
+    private static final String MONTHLY_FEED = "MONTHLY";
+    private static final String OS_PACKAGE_ID = "20780";
+
+    private static final String OS_URL_TEMPLATE =
+            "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}";
+    private static final String FULL_VERSION_URL =
+            "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989";
+    private static final String FULL_GB_ROYALMAIL_ORDER_SUMMARY_URL =
+            FULL_VERSION_URL + "/downloads?fileName=add_gb_royalmailaddress_orderSummary.json";
 
     private DiscoveryService discoveryService;
 
@@ -116,111 +123,79 @@ class DiscoveryServiceTest {
 
     @Mock private OsClient osClient;
 
-    @Mock private Commands commands;
-
     @Mock private AcquisitionProperties properties;
 
     @Mock private UUID testUUID;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         when(properties.datasets())
                 .thenReturn(
                         List.of(
                                 new DatasetDefault("add_gb_royalmailaddress", "2.0"),
                                 new DatasetDefault("add_isl_royalmailaddress", "2.0")));
-        lenient()
-                .when(properties.feedForPackage("20780"))
-                .thenReturn(
-                        uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.MONTHLY_FULL);
-        lenient()
-                .when(
-                        properties.packagesForFeed(
-                                uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.DAILY_COU))
-                .thenReturn(List.of("20780"));
+        when(properties.feed()).thenReturn(MONTHLY_FEED);
+        when(properties.osPackageId()).thenReturn(OS_PACKAGE_ID);
 
-        discoveryService = new DiscoveryService(s3Client, osClient, commands, properties);
+        discoveryService = new DiscoveryService(s3Client, osClient, properties, JSON);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, -1})
+    void invalidSupplierZipSizeIsRejectedBeforePublishing(long sizeBytes) throws Exception {
+        DiscoveryService service = serviceWithDatasets(
+                List.of(new DatasetDefault("add_gb_royalmailaddress", "2.0")));
+        JsonNode version = jsonFileToJsonNode(
+                "OsData/Full/full-data-package-20780-version-130989-data.json", JSON);
+        for (JsonNode download : version.path("downloads")) {
+            if ("add_gb_royalmailaddress.zip".equals(download.path("fileName").asText())) {
+                ((ObjectNode) download).put("size", sizeBytes);
+            }
+        }
+        when(properties.osHttpURLTemplate()).thenReturn(OS_URL_TEMPLATE);
+        when(osClient.json(FULL_VERSION_URL)).thenReturn(version);
+
+        var failure = assertThrows(IllegalArgumentException.class,
+                () -> service.discover(FULL_REQUEST_JSON));
+
+        assertTrue(failure.getMessage().contains("INVALID_ZIP_SIZE"));
+        verifyNoInteractions(s3Client);
     }
 
     @Test
-    void continuesToNextPackageWhenFirstPackageFails() throws Exception {
-        when(properties.packagesForFeed(
-                uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.DAILY_COU))
-                .thenReturn(List.of("first", "second"));
+    void shouldThrowPermanentFailureForInvalidVersionCursor() throws Exception {
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
-        when(properties.osHttpURLTemplate())
-                .thenReturn(
-                        "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}");
-        when(s3Client.getObject(any(GetObjectRequest.class)))
-                .thenThrow(new IllegalStateException("Missing cursor"))
-                .thenReturn(TestUtils.createResponseInputStream(SECOND_PACKAGE_CURSOR_JSON));
-
-        var failure =
-                assertThrows(
-                        IllegalStateException.class,
-                        () -> discoveryService.discover(COU_REQUEST_JSON));
-
-        assertEquals(1, failure.getSuppressed().length);
-        assertEquals("Discovery failed for package first", failure.getSuppressed()[0].getMessage());
-        verify(s3Client)
-                .getObject(
-                        GetObjectRequest.builder()
-                                .bucket(CONTROL_BUCKET)
-                                .key("control/cursors/first.json")
-                                .build());
-        verify(s3Client)
-                .getObject(
-                        GetObjectRequest.builder()
-                                .bucket(CONTROL_BUCKET)
-                                .key("control/cursors/second.json")
-                                .build());
-        verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/second/versions/150035");
-    }
-
-    @Test
-    void returnsResultsForAllDailyPackages() throws Exception {
-        when(properties.packagesForFeed(
-                uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.DAILY_COU))
-                .thenReturn(List.of("first", "second"));
-        when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
-        when(properties.osHttpURLTemplate())
-                .thenReturn(
-                        "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}");
         when(s3Client.getObject(any(GetObjectRequest.class)))
                 .thenAnswer(
                         call -> {
-                            String packageId =
-                                    call.getArgument(0, GetObjectRequest.class)
-                                            .key()
-                                            .replace("control/cursors/", "")
-                                            .replace(".json", "");
+                            call.getArgument(0, GetObjectRequest.class)
+                                    .key()
+                                    .replace("control/cursors/", "")
+                                    .replace(".json", "");
                             return TestUtils.createResponseInputStream(
-                                    TEST_CURSOR_JSON.replace("\"20780\"", "\"" + packageId + "\""));
+                                    "INVALID JSON");
                         });
 
-        assertEquals(
-                "No Next Version URL,No Next Version URL",
-                discoveryService.discover(COU_REQUEST_JSON));
+        PermanentFailureException exception = assertThrows(PermanentFailureException.class,
+                () -> discoveryService.discover(COU_REQUEST_JSON));
+
+        assertTrue(exception.getMessage().contains("Failed to parse Version Cursor"));
     }
 
     @Test
     void rejectsCursorForDifferentConfiguredPackage() throws Exception {
-        when(properties.packagesForFeed(
-                uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.DAILY_COU))
-                .thenReturn(List.of("first"));
+        when(properties.feed()).thenReturn("COU");
+        when(properties.osPackageId()).thenReturn("20781");
+        discoveryService = new DiscoveryService(s3Client, osClient, properties, JSON);
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
         when(s3Client.getObject(any(GetObjectRequest.class)))
                 .thenReturn(TestUtils.createResponseInputStream(TEST_CURSOR_JSON));
 
-        var failure =
+        PermanentFailureException exception =
                 assertThrows(
-                        IllegalStateException.class,
+                        PermanentFailureException.class,
                         () -> discoveryService.discover(COU_REQUEST_JSON));
-
-        assertEquals(1, failure.getSuppressed().length);
-        assertEquals(
-                "Cursor package ID does not match configured package",
-                failure.getSuppressed()[0].getCause().getMessage());
+        assertTrue(exception.getMessage().contains("Cursor package ID does not match configured package"));
         verifyNoInteractions(osClient);
     }
 
@@ -235,26 +210,15 @@ class DiscoveryServiceTest {
                         .key(CURSOR_KEY)
                         .contentType("application/json")
                         .build();
-        PutObjectRequest saveManifestRequest =
-                PutObjectRequest.builder()
-                        .bucket(LANDING_BUCKET)
-                        .key("landing/daily_cou/20780/150104/manifest/data_package_manifest.json")
-                        .contentType("application/json")
-                        .build();
-
-        String expectedPlanKey = "landing/daily_cou/20780/150104/manifest/data_package_manifest.json";
 
         S3PutRequestBodyMatcher<VersionCursor> cursorUpdateMatcher =
                 new S3PutRequestBodyMatcher<>(TEST_COU_UPDATE_CURSOR_JSON, VersionCursor.class);
 
-        S3PutReleaseManifestRequestBodyMatcher manifestMatcher =
-                new S3PutReleaseManifestRequestBodyMatcher(
-                        ReleaseManifest.read(
-                                JSON.readTree(
-                                        readFileFromClasspath("output/output-manifest-COU.json"))));
+        ReleaseManifest expectedManifest =
+                ReleaseManifest.read(
+                        JSON.readTree(readFileFromClasspath("output/output-manifest-COU.json")));
 
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
-        when(properties.landingBucket()).thenReturn(LANDING_BUCKET);
         when(properties.osHttpURLTemplate())
                 .thenReturn(
                         "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}");
@@ -288,18 +252,17 @@ class DiscoveryServiceTest {
                         jsonFileToJsonNode(
                                 "OsData/COU/add_isl_royalmailaddress_orderSummary.json", JSON));
 
-        String releaseId;
+        DownloadPlan downloadPlan;
         try (MockedStatic<UUID> mockedUUID = mockStatic(UUID.class)) {
             mockedUUID.when(() -> UUID.nameUUIDFromBytes(any())).thenReturn(testUUID);
             mockedUUID.when(() -> UUID.fromString(anyString())).thenCallRealMethod();
-            releaseId = discoveryService.discover(COU_REQUEST_JSON);
+            downloadPlan = discoveryService.discover(COU_REQUEST_JSON);
         }
 
         verify(s3Client).getObject(request);
         verify(s3Client).putObject(eq(updateCursorRequest), argThat(cursorUpdateMatcher));
-        verify(s3Client).putObject(eq(saveManifestRequest), argThat(manifestMatcher));
-        verifyOrderSummarySaved("landing/daily_cou/20780/150104", "add_gb_royalmailaddress");
-        verifyOrderSummarySaved("landing/daily_cou/20780/150104", "add_isl_royalmailaddress");
+        // The cursor only. Discovery writes no order summary and no manifest.
+        verify(s3Client).putObject(any(PutObjectRequest.class), any(RequestBody.class));
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150035");
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104");
         verify(osClient)
@@ -309,40 +272,23 @@ class DiscoveryServiceTest {
                 .json(
                         "https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104/downloads?fileName=add_isl_royalmailaddress_orderSummary.json");
 
-        verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_gb_royalmailaddress");
-        verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_isl_royalmailaddress");
-        assertEquals(TEST_RELEASE_ID, releaseId);
+        ReleaseManifest releaseManifest = downloadPlan.manifest();
+        assertNotNull(releaseManifest);
+        assertEquals(TEST_RELEASE_ID, releaseManifest.id().toString());
+        assertEquals(expectedManifest.json(), releaseManifest.json());
+        assertEquals(471, releaseManifest.json().path("add_gb_royalmailaddress")
+                .path("zip").path("size").asLong());
+        assertEquals(473, releaseManifest.json().path("add_isl_royalmailaddress")
+                .path("zip").path("size").asLong());
+        assertFalse(releaseManifest.json().has("previous"));
     }
 
     @Test
     void shouldReturnReleaseIdForFULLRequestValidDatasetAndSuccessfullySent() throws Exception {
-        PutObjectRequest updateCursorRequest =
-                PutObjectRequest.builder()
-                        .bucket(CONTROL_BUCKET)
-                        .key(CURSOR_KEY)
-                        .contentType("application/json")
-                        .build();
-        PutObjectRequest saveManifestRequest =
-                PutObjectRequest.builder()
-                        .bucket(LANDING_BUCKET)
-                        .key("landing/monthly_full/20780/130989/manifest/data_package_manifest.json")
-                        .contentType("application/json")
-                        .build();
+        ReleaseManifest expectedManifest =
+                ReleaseManifest.read(
+                        JSON.readTree(readFileFromClasspath("output/output-manifest-Full.json")));
 
-        String expectedPlanKey = "landing/monthly_full/20780/130989/manifest/data_package_manifest.json";
-
-        S3PutRequestBodyMatcher<VersionCursor> cursorUpdateMatcher =
-                new S3PutRequestBodyMatcher<>(TEST_FULL_UPDATE_CURSOR_JSON, VersionCursor.class);
-
-        S3PutReleaseManifestRequestBodyMatcher manifestMatcher =
-                new S3PutReleaseManifestRequestBodyMatcher(
-                        ReleaseManifest.read(
-                                JSON.readTree(
-                                        readFileFromClasspath(
-                                                "output/output-manifest-Full.json"))));
-
-        when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
-        when(properties.landingBucket()).thenReturn(LANDING_BUCKET);
         when(properties.osHttpURLTemplate())
                 .thenReturn(
                         "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}");
@@ -367,13 +313,13 @@ class DiscoveryServiceTest {
                         jsonFileToJsonNode(
                                 "OsData/Full/add_isl_royalmailaddress_orderSummary.json", JSON));
 
-        String releaseId;
+        DownloadPlan downloadPlan;
         try (MockedStatic<UUID> mockedUUID = mockStatic(UUID.class)) {
             mockedUUID.when(() -> UUID.nameUUIDFromBytes(any())).thenReturn(testUUID);
             mockedUUID.when(() -> UUID.fromString(anyString())).thenCallRealMethod();
-            releaseId =
+            downloadPlan =
                     discoveryService.discover(
-                            Map.<String, Object>of(
+                            Map.of(
                                     "mode",
                                     "FULL",
                                     "versions",
@@ -388,29 +334,36 @@ class DiscoveryServiceTest {
                 .json(
                         "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_isl_royalmailaddress_orderSummary.json");
 
-        verify(s3Client).putObject(eq(updateCursorRequest), argThat(cursorUpdateMatcher));
-        verify(s3Client).putObject(eq(saveManifestRequest), argThat(manifestMatcher));
-        verifyOrderSummarySaved("landing/monthly_full/20780/130989", "add_gb_royalmailaddress");
-        verifyOrderSummarySaved("landing/monthly_full/20780/130989", "add_isl_royalmailaddress");
+        // FULL reads and writes no cursor. Discovery writes no order summary and no manifest.
+        verifyNoInteractions(s3Client);
 
-        verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_gb_royalmailaddress");
-        verify(commands).send(DOWNLOAD.name(), expectedPlanKey, "add_isl_royalmailaddress");
-        assertEquals(TEST_RELEASE_ID, releaseId);
-    }
-
-    private void verifyOrderSummarySaved(String prefix, String dataset) {
-        verify(s3Client)
-                .putObject(
-                        argThat(
-                                (PutObjectRequest request) -> request.bucket().equals(LANDING_BUCKET)
-                                        && request.key()
-                                                .equals(
-                                                        prefix
-                                                                + "/downloads/"
-                                                                + dataset
-                                                                + "_orderSummary.json")
-                                        && request.ifNoneMatch() == null),
-                        any(RequestBody.class));
+        ReleaseManifest releaseManifest = downloadPlan.manifest();
+        assertNotNull(releaseManifest);
+        assertEquals(TEST_RELEASE_ID, releaseManifest.id().toString());
+        assertEquals(expectedManifest.json(), releaseManifest.json());
+        assertEquals(1512259626L, releaseManifest.json().path("add_gb_royalmailaddress")
+                .path("zip").path("size").asLong());
+        assertEquals(49131595L, releaseManifest.json().path("add_isl_royalmailaddress")
+                .path("zip").path("size").asLong());
+        assertFalse(releaseManifest.json().has("previous"));
+        // Each order summary is a file to download, with its size and MD5 from the version
+        // response.
+        assertEquals(
+                Map.of(
+                        "add_gb_royalmailaddress",
+                        new Download(
+                                "add_gb_royalmailaddress_orderSummary.json",
+                                FULL_GB_ROYALMAIL_ORDER_SUMMARY_URL,
+                                191,
+                                "88d9612836865c56652e98924a898cb3"),
+                        "add_isl_royalmailaddress",
+                        new Download(
+                                "add_isl_royalmailaddress_orderSummary.json",
+                                FULL_VERSION_URL
+                                        + "/downloads?fileName=add_isl_royalmailaddress_orderSummary.json",
+                                190,
+                                "301339de37f88995336dad6f0d9f2c2f")),
+                downloadPlan.orderSummaryDownloads());
     }
 
     @Test
@@ -453,9 +406,7 @@ class DiscoveryServiceTest {
                         jsonFileToJsonNode(
                                 "OsData/COU/add_isl_royalmailaddress_orderSummary.json", JSON));
 
-        String response = discoveryService.discover(COU_REQUEST_JSON);
-
-        assertEquals("NO_COMMON_CONTIGUOUS_RELEASE", response);
+        assertThrows(PermanentFailureException.class, () -> discoveryService.discover(COU_REQUEST_JSON));
 
         verify(s3Client).getObject(request);
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150035");
@@ -493,9 +444,7 @@ class DiscoveryServiceTest {
                 .thenReturn(
                         "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}");
 
-        String response = discoveryService.discover(FULL_REQUEST_JSON);
-
-        assertEquals("NO_COMMON_CONTIGUOUS_RELEASE", response);
+        assertThrows(PermanentFailureException.class, () -> discoveryService.discover(FULL_REQUEST_JSON));
 
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989");
         verify(osClient)
@@ -504,6 +453,101 @@ class DiscoveryServiceTest {
         verify(osClient)
                 .json(
                         "https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989/downloads?fileName=add_isl_royalmailaddress_orderSummary.json");
+    }
+
+    @Test
+    void unsupportedSchemaVersionNeedsAttention() throws Exception {
+        DiscoveryService service =
+                serviceWithDatasets(List.of(new DatasetDefault("add_gb_royalmailaddress", "3.0")));
+        stubFullVersionData();
+        when(osClient.json(FULL_GB_ROYALMAIL_ORDER_SUMMARY_URL))
+                .thenReturn(
+                        jsonFileToJsonNode(
+                                "OsData/Full/add_gb_royalmailaddress_orderSummary.json", JSON));
+
+        NeedsAttentionException failure =
+                assertThrows(
+                        NeedsAttentionException.class, () -> service.discover(FULL_REQUEST_JSON));
+
+        assertEquals(NeedsAttentionException.UNSUPPORTED_SCHEMA_VERSION, failure.reasonCode());
+        assertEquals("add_gb_royalmailaddress_orderSummary.json", failure.fileName());
+        verifyNoInteractions(s3Client);
+    }
+
+    @Test
+    void versionMissingADatasetNeedsAttention() throws Exception {
+        DiscoveryService service =
+                serviceWithDatasets(
+                        List.of(
+                                new DatasetDefault("add_gb_royalmailaddress", "2.0"),
+                                new DatasetDefault("add_gb_unknownaddress", "2.0")));
+        stubFullVersionData();
+
+        NeedsAttentionException failure =
+                assertThrows(
+                        NeedsAttentionException.class, () -> service.discover(FULL_REQUEST_JSON));
+
+        assertEquals(NeedsAttentionException.DATASET_MISSING, failure.reasonCode());
+        assertEquals("add_gb_unknownaddress.zip", failure.fileName());
+        verifyNoInteractions(s3Client);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"401, OS_ACCESS_DENIED", "403, OS_ACCESS_DENIED", "404, OS_FILE_NOT_FOUND"})
+    void osStatusOnListedOrderSummaryNeedsAttention(int statusCode, String expectedReasonCode)
+            throws Exception {
+        DiscoveryService service =
+                serviceWithDatasets(List.of(new DatasetDefault("add_gb_royalmailaddress", "2.0")));
+        stubFullVersionData();
+        when(osClient.json(FULL_GB_ROYALMAIL_ORDER_SUMMARY_URL))
+                .thenThrow(new OsHttpStatusException(statusCode));
+
+        NeedsAttentionException failure =
+                assertThrows(
+                        NeedsAttentionException.class, () -> service.discover(FULL_REQUEST_JSON));
+
+        assertEquals(expectedReasonCode, failure.reasonCode());
+        assertEquals("add_gb_royalmailaddress_orderSummary.json", failure.fileName());
+        verifyNoInteractions(s3Client);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403})
+    void accessDeniedOnVersionNeedsAttention(int statusCode) throws Exception {
+        when(properties.osHttpURLTemplate()).thenReturn(OS_URL_TEMPLATE);
+        when(osClient.json(FULL_VERSION_URL)).thenThrow(new OsHttpStatusException(statusCode));
+
+        NeedsAttentionException failure =
+                assertThrows(
+                        NeedsAttentionException.class,
+                        () -> discoveryService.discover(FULL_REQUEST_JSON));
+
+        assertEquals(NeedsAttentionException.OS_ACCESS_DENIED, failure.reasonCode());
+        assertNull(failure.fileName());
+    }
+
+    @Test
+    void notFoundOnVersionIsNotAListedFileAndStaysTransient() throws Exception {
+        when(properties.osHttpURLTemplate()).thenReturn(OS_URL_TEMPLATE);
+        when(osClient.json(FULL_VERSION_URL)).thenThrow(new OsHttpStatusException(404));
+
+        assertThrows(
+                TransientFailureException.class,
+                () -> discoveryService.discover(FULL_REQUEST_JSON));
+    }
+
+    private DiscoveryService serviceWithDatasets(List<DatasetDefault> datasetDefaults) {
+        when(properties.datasets()).thenReturn(datasetDefaults);
+        return new DiscoveryService(s3Client, osClient, properties, JSON);
+    }
+
+    private void stubFullVersionData() throws Exception {
+        when(properties.osHttpURLTemplate()).thenReturn(OS_URL_TEMPLATE);
+        when(osClient.json(FULL_VERSION_URL))
+                .thenReturn(
+                        jsonFileToJsonNode(
+                                "OsData/Full/full-data-package-20780-version-130989-data.json",
+                                JSON));
     }
 
     @Test
@@ -521,20 +565,15 @@ class DiscoveryServiceTest {
 
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
 
-        try {
-            discoveryService.discover(COU_REQUEST_JSON);
-            fail("Should have thrown an exception");
-        } catch (Throwable throwable) {
-            assertEquals(
-                    "The active.json Cursor file could not be found in the S3 bucket.",
-                    throwable.getSuppressed()[0].getCause().getMessage());
-            verify(s3Client)
-                    .getObject(
-                            GetObjectRequest.builder()
-                                    .bucket(CONTROL_BUCKET)
-                                    .key(CURSOR_KEY)
-                                    .build());
-        }
+        PermanentFailureException exception =
+                assertThrows(PermanentFailureException.class, () -> discoveryService.discover(COU_REQUEST_JSON));
+        assertTrue(exception.getMessage().contains("The active.json Cursor file could not be found in the S3 bucket."));
+        verify(s3Client)
+                .getObject(
+                        GetObjectRequest.builder()
+                                .bucket(CONTROL_BUCKET)
+                                .key(CURSOR_KEY)
+                                .build());
     }
 
     @Test
@@ -576,9 +615,6 @@ class DiscoveryServiceTest {
 
     @Test
     void anInterruptedOsCallRestoresTheInterruptFlagAndFailsDiscovery() throws Exception {
-        when(properties.packagesForFeed(
-                uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout.Feed.DAILY_COU))
-                .thenReturn(List.of("20780"));
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
         when(properties.osHttpURLTemplate())
                 .thenReturn(
@@ -589,13 +625,9 @@ class DiscoveryServiceTest {
         when(osClient.json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150035"))
                 .thenThrow(interrupted);
 
-        var failure = assertThrows(IllegalStateException.class, () -> discoveryService.discover(COU_REQUEST_JSON));
+        var failure = assertThrows(TransientFailureException.class, () -> discoveryService.discover(COU_REQUEST_JSON));
 
-        assertEquals(1, failure.getSuppressed().length);
-        var cause = failure.getSuppressed()[0];
-        assertInstanceOf(IllegalStateException.class, cause);
-        assertInstanceOf(DiscoveryLambdaException.class, cause.getCause());
-        assertSame(interrupted, cause.getCause().getCause());
+        assertSame(interrupted, failure.getCause());
         assertTrue(Thread.currentThread().isInterrupted(), "the interrupt flag must be restored");
         Thread.interrupted();
     }
@@ -637,14 +669,12 @@ class DiscoveryServiceTest {
                                 "OsData/COU/previous-data-package-20780-version-150035-data.json",
                                 JSON));
 
-        try {
-            discoveryService.discover(COU_REQUEST_JSON);
-        } catch (Throwable throwable) {
-            assertEquals(
-                    "No Package Version Data for"
-                            + " [https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104]",
-                    throwable.getSuppressed()[0].getCause().getMessage());
-        }
+        PermanentFailureException exception =
+                assertThrows(PermanentFailureException.class, () -> discoveryService.discover(COU_REQUEST_JSON));
+
+        assertTrue(exception.getMessage().contains("No Package Version Data for"
+                + " [https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104]"));
+
         verify(s3Client).getObject(request);
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150035");
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104");
@@ -691,15 +721,168 @@ class DiscoveryServiceTest {
         assertNotNull(manifest);
     }
 
-    private static class S3PutRequestBodyMatcher<T> implements ArgumentMatcher<RequestBody> {
+    @Test
+    void testReleaseIdGeneration() throws Exception {
+        Method method = DiscoveryService.class.getDeclaredMethod("generateReleaseId", JsonNode.class);
 
-        private final String expectedBodyJson;
-        private final Class<T> clazz;
+        method.setAccessible(true);
+        JsonNode manifestNode = JSON.readTree(readFileFromClasspath("example-download-lambda/download-test-manifest.json"));
 
-        S3PutRequestBodyMatcher(String expectedBodyJson, Class<T> clazz) {
-            this.expectedBodyJson = expectedBodyJson;
-            this.clazz = clazz;
+        UUID uuid = (UUID) (method.invoke(discoveryService, manifestNode));
+
+        assertNotNull(uuid);
+        assertFalse(uuid.toString().isBlank());
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {471, 2147483648L})
+    void addingZipSizeKeepsTheHistoricalReleaseId(long sizeBytes) throws Exception {
+        Method method = DiscoveryService.class.getDeclaredMethod("generateReleaseId", JsonNode.class);
+        method.setAccessible(true);
+        JsonNode historicalManifest = jsonFileToJsonNode(
+                "example-download-lambda/download-test-manifest.json", JSON);
+        JsonNode historicalIdentity = historicalManifest.deepCopy();
+        historicalIdentity.findValues("zip")
+                .forEach(zip -> ((ObjectNode) zip).remove("url"));
+        UUID expectedReleaseId = UUID.nameUUIDFromBytes(JSON.writeValueAsBytes(historicalIdentity));
+
+        JsonNode sizedManifest = historicalManifest.deepCopy();
+        sizedManifest.findValues("zip")
+                .forEach(zip -> ((ObjectNode) zip).put("size", sizeBytes));
+
+        assertEquals(expectedReleaseId, method.invoke(discoveryService, historicalManifest));
+        assertEquals(expectedReleaseId, method.invoke(discoveryService, sizedManifest));
+        assertEquals(sizeBytes, sizedManifest.path("add_gb_royalmailaddress")
+                .path("zip").path("size").longValue());
+        assertTrue(historicalManifest.path("add_gb_royalmailaddress")
+                .path("zip").path("size").isMissingNode());
+    }
+
+    @Test
+    void testReleaseIdGenerationParseFailure() throws Exception {
+        Method method = DiscoveryService.class.getDeclaredMethod("generateReleaseId", JsonNode.class);
+
+        method.setAccessible(true);
+        JsonNode manifestNode = JSON.readTree(readFileFromClasspath("example-download-lambda/download-test-manifest.json"));
+
+        ObjectMapper mockJson = mock(ObjectMapper.class);
+        when(mockJson.writeValueAsString(any(JsonNode.class)))
+                .thenThrow(new JsonParseException(null, "Error writing manifest String"));
+
+        discoveryService = new DiscoveryService(s3Client, osClient, properties, mockJson);
+
+        InvocationTargetException exception = assertThrows(InvocationTargetException.class,
+                () -> method.invoke(discoveryService, manifestNode));
+
+        assertInstanceOf(PermanentFailureException.class, exception.getCause());
+        assertTrue(exception.getCause().getMessage()
+                .contains("Failed to parse manifest to derive ReleaseId"));
+    }
+
+    @Test
+    void shouldThrowExceptionEmptyDatasets() {
+        when(properties.datasets()).thenReturn(new ArrayList<>());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> new DiscoveryService(s3Client, osClient, properties, JSON));
+
+        assertEquals("No datasets defined", exception.getMessage());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            value = {"NULL, Missing FEED", "'', Missing FEED", "DAILY, 'Invalid FEED: expected MONTHLY or COU'"},
+            nullValues = "NULL")
+    void missingOrInvalidFeedFailsAtStartUp(String feed, String expectedMessage) {
+        when(properties.feed()).thenReturn(feed);
+
+        IllegalArgumentException exception =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> new DiscoveryService(s3Client, osClient, properties, JSON));
+
+        assertEquals(expectedMessage, exception.getMessage());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            value = {
+                    "NULL, Missing OS_PACKAGE_ID",
+                    "'', Missing OS_PACKAGE_ID",
+                    "../26094, 'Invalid OS_PACKAGE_ID: expected digits only'"
+            },
+            nullValues = "NULL")
+    void missingOrInvalidOsPackageIdFailsAtStartUp(String osPackageId, String expectedMessage) {
+        when(properties.osPackageId()).thenReturn(osPackageId);
+
+        IllegalArgumentException exception =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () -> new DiscoveryService(s3Client, osClient, properties, JSON));
+
+        assertEquals(expectedMessage, exception.getMessage());
+    }
+
+    @Test
+    void fullNamingAnotherPackageNeedsAttentionWithFeedMismatchAndWritesNothing() {
+        when(properties.osPackageId()).thenReturn("26094");
+        discoveryService = new DiscoveryService(s3Client, osClient, properties, JSON);
+
+        NeedsAttentionException failure =
+                assertThrows(
+                        NeedsAttentionException.class,
+                        () -> discoveryService.discover(FULL_REQUEST_JSON));
+
+        assertEquals(NeedsAttentionException.FEED_MISMATCH, failure.reasonCode());
+        verifyNoInteractions(s3Client, osClient);
+    }
+
+    @Test
+    void fullOnAFunctionWhoseFeedIsNotMonthlyNeedsAttentionWithFeedMismatchAndWritesNothing() {
+        when(properties.feed()).thenReturn("COU");
+        discoveryService = new DiscoveryService(s3Client, osClient, properties, JSON);
+
+        NeedsAttentionException failure =
+                assertThrows(
+                        NeedsAttentionException.class,
+                        () -> discoveryService.discover(FULL_REQUEST_JSON));
+
+        assertEquals(NeedsAttentionException.FEED_MISMATCH, failure.reasonCode());
+        verifyNoInteractions(s3Client, osClient);
+    }
+
+    @Test
+    void shouldThrowsTransientFailureExceptionFailToPutObjectSaveToS3Bucket() {
+        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class))).thenThrow(S3Exception.builder().build());
+        discoveryService = new DiscoveryService(s3Client, osClient, properties, JSON);
+        assertThrows(TransientFailureException.class, () -> doCallSaveToS3Bucket(discoveryService));
+    }
+
+    @Test
+    void shouldThrowsPermanentFailureExceptionFailToParsePayloadSaveToS3Bucket() throws Exception {
+        ObjectMapper mockJson = mock(ObjectMapper.class);
+        when(mockJson.writeValueAsString(any())).thenThrow(new JsonParseException(null, "Error writing payload String"));
+        discoveryService = new DiscoveryService(s3Client, osClient, properties, mockJson);
+        assertThrows(PermanentFailureException.class, () -> doCallSaveToS3Bucket(discoveryService));
+    }
+
+    private void doCallSaveToS3Bucket(DiscoveryService discoveryService) throws Exception {
+        String payload = "{}";
+        String bucket = "bucket";
+        String key = "key";
+        Method method = DiscoveryService.class.getDeclaredMethod("saveToS3Bucket", Object.class,
+                String.class, String.class);
+        method.setAccessible(true);
+
+        try {
+            method.invoke(discoveryService, payload, bucket, key);
+        } catch (InvocationTargetException e) {
+            throw (Exception) e.getCause();
         }
+
+    }
+
+    private record S3PutRequestBodyMatcher<T>(String expectedBodyJson, Class<T> clazz) implements ArgumentMatcher<RequestBody> {
 
         @Override
         public boolean matches(RequestBody requestBody) {
@@ -713,39 +896,6 @@ class DiscoveryServiceTest {
             } catch (Exception exception) {
                 exception.printStackTrace();
                 return false;
-            }
-            return valid;
-        }
-
-        @Override
-        public Class<RequestBody> type() {
-            return RequestBody.class;
-        }
-    }
-
-    private static class S3PutReleaseManifestRequestBodyMatcher
-            implements
-                ArgumentMatcher<RequestBody> {
-
-        private final ReleaseManifest expectedManifest;
-
-        S3PutReleaseManifestRequestBodyMatcher(ReleaseManifest expectedManifest) {
-            this.expectedManifest = expectedManifest;
-        }
-
-        @Override
-        public boolean matches(RequestBody requestBody) {
-            boolean valid = false;
-            try {
-                ReleaseManifest test =
-                        ReleaseManifest.read(
-                                JSON.readTree(requestBody.contentStreamProvider().newStream()));
-                if (expectedManifest != null) {
-                    assertEquals(expectedManifest.json(), test.json());
-                }
-                valid = true;
-            } catch (Exception exception) {
-                exception.printStackTrace();
             }
             return valid;
         }

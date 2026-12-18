@@ -1,18 +1,18 @@
-package uk.gov.companieshouse.addresslookup.lambda.discovery.service;
+package uk.gov.companieshouse.addresslookup.lambda.download.service;
 
-import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.check;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.detail;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.required;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.sanitizeUrl;
-import static uk.gov.companieshouse.release.model.SupplyType.COU;
 import static uk.gov.companieshouse.release.model.SupplyType.FULL;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.TreeNode;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -32,17 +32,18 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
-import uk.gov.companieshouse.addresslookup.lambda.discovery.exception.DiscoveryLambdaException;
-import uk.gov.companieshouse.addresslookup.lambda.discovery.model.OrderSummary;
-import uk.gov.companieshouse.addresslookup.lambda.discovery.model.VersionCursor;
+import uk.gov.companieshouse.addresslookup.lambda.download.NeedsAttentionException;
+import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadPlan;
+import uk.gov.companieshouse.addresslookup.lambda.download.model.OrderSummary;
+import uk.gov.companieshouse.addresslookup.lambda.download.model.VersionCursor;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
-import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.Commands;
+import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
+import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
 import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
 import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
 import uk.gov.companieshouse.release.model.DatasetDefault;
-import uk.gov.companieshouse.release.model.DetailType;
 import uk.gov.companieshouse.release.model.Download;
 import uk.gov.companieshouse.release.model.PackageVersionData;
 import uk.gov.companieshouse.release.model.ReleaseManifest;
@@ -59,8 +60,8 @@ public final class DiscoveryService {
 
     private final S3Client s3Client;
     private final OsClient osClient;
-    private final Commands commands;
     private final AcquisitionProperties properties;
+    private final ObjectMapper objectMapper;
 
     private final List<DatasetDefault> datasets;
 
@@ -72,114 +73,112 @@ public final class DiscoveryService {
 
     private static final String MISSING_CURSOR_FILE_MESSAGE =
             "The active.json Cursor file could not be found in the S3 bucket.";
-    private static final String NO_COMMON_CONTIGUOUS_RELEASE_RESPONSE =
-            "NO_COMMON_CONTIGUOUS_RELEASE";
 
     private static final Set<String> SUPPLY_TYPE_SET = Set.of(FULL.name(), SupplyType.COU.name());
+
+    private static final String MONTHLY_FEED = "MONTHLY";
+    private static final Set<String> FEED_SET = Set.of(MONTHLY_FEED, "COU");
+
+    // FEED and OS_PACKAGE_ID are set by Terraform for each function. The payload never sets them.
+    private final String configuredFeed;
+    private final String osPackageId;
 
     @Autowired
     public DiscoveryService(
             S3Client s3Client,
             OsClient osClient,
-            Commands commands,
-            AcquisitionProperties properties) {
+            AcquisitionProperties properties,
+            ObjectMapper objectMapper) {
         this.s3Client = s3Client;
         this.osClient = osClient;
-        this.commands = commands;
         this.properties = properties;
         datasets = properties.datasets();
         if (datasets.isEmpty()) {
-            throw new DiscoveryLambdaException("No datasets defined");
+            throw new IllegalArgumentException("No datasets defined");
         }
+        this.objectMapper = objectMapper;
+        // Fail at start-up, before any request is handled.
+        this.configuredFeed = AcquisitionProperties.required(properties.feed(), "FEED");
+        check(FEED_SET.contains(configuredFeed), "Invalid FEED: expected MONTHLY or COU");
+        this.osPackageId = AcquisitionProperties.required(properties.osPackageId(), "OS_PACKAGE_ID");
+        check(osPackageId.matches("\\d+"), "Invalid OS_PACKAGE_ID: expected digits only");
     }
 
-    public String discover(Map<String, Object> event) throws Exception {
+    public String feed() {
+        return configuredFeed;
+    }
+
+    public DownloadPlan discover(Map<String, Object> event) throws PermanentFailureException,
+            TransientFailureException, NeedsAttentionException {
         return discover(detail(event));
     }
 
-    public String discover(String event) throws Exception {
-        return discover(detail(event));
-    }
-
-    private String discover(JsonNode input) throws Exception {
-        SupplyType mode = deriveMode(input);
-        if (mode == COU) {
-            List<String> packageIds = properties.packagesForFeed(KeyLayout.Feed.DAILY_COU);
-            check(!packageIds.isEmpty(), "No daily_cou packages configured in OS_PACKAGES");
-            var results = new java.util.ArrayList<String>();
-            var failures = new java.util.ArrayList<Exception>();
-            for (String packageId : packageIds) {
-                try {
-                    results.add(discover(input, packageId));
-                } catch (Exception failure) {
-                    LOG.error(
-                            "Discovery failed for package",
-                            failure,
-                            Map.of("package_id", packageId));
-                    failures.add(
-                            new IllegalStateException(
-                                    "Discovery failed for package " + packageId, failure));
-                }
-            }
-            if (!failures.isEmpty()) {
-                var failure =
-                        new IllegalStateException(
-                                "Some packages failed discovery; retry invocation");
-                failures.forEach(failure::addSuppressed);
-                throw failure;
-            }
-            return String.join(",", results);
+    public DownloadPlan discover(String event) throws PermanentFailureException,
+            TransientFailureException, NeedsAttentionException {
+        JsonNode input;
+        try {
+            input = detail(event);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Invalid event detail", e);
         }
-        return discover(input, null);
+        return discover(input);
     }
 
-    private String discover(JsonNode input, String configuredPackageId) throws Exception {
+    private DownloadPlan discover(JsonNode input) throws PermanentFailureException,
+            TransientFailureException, NeedsAttentionException {
         SupplyType mode = deriveMode(input);
 
         LOG.debug("Starting discovery", Map.of("mode", mode.name()));
 
-        String urlPackageVersionData = "";
-        VersionCursor cursor = null;
-        String packageId = null;
-        KeyLayout.Feed feed;
+        String urlPackageVersionData;
+        VersionCursor cursor;
+        String packageId;
         if (mode == FULL) {
             // Get version from input
             JsonNode versionsNode = input.get("versions");
             check(versionsNode != null, "versions node missing from request for FULL mode");
             String versionId = required(versionsNode, VERSION_ID_FIELD);
             packageId = required(versionsNode, DATA_PACKAGE_FIELD);
-            feed = properties.feedForPackage(packageId);
-            check(
-                    feed == KeyLayout.Feed.MONTHLY_FULL,
-                    "FULL package must be configured as monthly_full");
+            // A FULL is valid only on the monthly function for its own package. Nothing is read
+            // or written before this check.
+            if (!MONTHLY_FEED.equals(configuredFeed) || !osPackageId.equals(packageId)) {
+                throw new NeedsAttentionException(
+                        NeedsAttentionException.FEED_MISMATCH,
+                        null,
+                        String.format(
+                                "FULL for package [%s] is not valid on the function with FEED [%s] and"
+                                        + " OS_PACKAGE_ID [%s]",
+                                packageId, configuredFeed, osPackageId),
+                        null);
+            }
 
             urlPackageVersionData =
                     properties
                             .osHttpURLTemplate()
                             .replace("{version}", versionId)
                             .replace("{dataPackage}", packageId);
-        } else if (mode == COU) {
-            packageId = configuredPackageId;
+        } else {
+            packageId = osPackageId;
             cursor = getCurrentCursor(packageId);
             check(
-                    packageId.equals(cursor.dataPackageId()),
-                    "Cursor package ID does not match configured package");
+                    packageId.equals(cursor.dataPackageId()), () -> PermanentFailureException.builder()
+                            .description("Cursor package ID does not match configured package")
+                            .build());
 
             urlPackageVersionData = getNextVersionUrl(cursor);
             if (urlPackageVersionData == null) {
                 LOG.error("Failed to get next version URL", Map.of("mode", mode.name()));
-                return "No Next Version URL";
+                throw PermanentFailureException.builder()
+                        .description("No Next Version URL").build();
             }
-            feed = KeyLayout.Feed.DAILY_COU;
-        } else {
-            throw new IllegalStateException("Unsupported supply mode");
         }
 
         PackageVersionData packageVersionData = getPackageVersionData(urlPackageVersionData);
 
         check(
-                packageVersionData != null,
-                String.format("No Package Version Data for [%s]", urlPackageVersionData));
+                packageVersionData != null, () -> PermanentFailureException.builder()
+                        .description(String.format("No Package Version Data for [%s]", urlPackageVersionData))
+                        .build());
 
         LOG.debug(
                 "Retrieved package version data",
@@ -190,15 +189,15 @@ public final class DiscoveryService {
 
         Map<String, OrderSummary> orderSummaries =
                 retrieveAndValidateOrderSummaries(datasetDownloadsMap);
-        var packageVersion = new KeyLayout.PackageVersion(feed, packageId, packageVersionData.id());
 
         LocalDate targetDate = calculateTargetDateIfThereIsAValidOne(orderSummaries);
 
         if (targetDate == null) {
-            return NO_COMMON_CONTIGUOUS_RELEASE_RESPONSE;
+            throw PermanentFailureException.builder()
+                    .description("No common contiguous release")
+                    .build();
         }
         LOG.debug("Calculated target date", Map.of("target_date", targetDate.toString()));
-        saveOrderSummaries(orderSummaries, packageVersion);
 
         ReleaseManifest releaseManifest =
                 generateReleaseManifest(
@@ -206,31 +205,32 @@ public final class DiscoveryService {
                         packageVersionData,
                         packageId,
                         orderSummaries,
-                        targetDate,
-                        cursor != null ? cursor.lastProcessedDate() : null);
+                        targetDate);
 
         LOG.debug(
                 "Generated release manifest",
                 Map.of(RELEASE_ID_FIELD, releaseManifest.id().toString()));
 
-        final String planKey = saveManifestReturnPlanKey(releaseManifest, packageVersion);
+        // The manifest is kept in memory. DownloadService writes it when every file is present.
+        // FULL never reads or writes a cursor. The COU cursor is not changed here (ALS-153).
+        if (mode != FULL) {
+            cursor =
+                    new VersionCursor(
+                            packageId,
+                            packageVersionData.id(),
+                            targetDate.format(DateTimeFormatter.ISO_LOCAL_DATE));
 
-        datasets.stream()
-                .map(DatasetDefault::name)
-                .forEach(dataset -> publishDownloadCommands(planKey, dataset));
+            saveOrUpdateCursorToS3Bucket(cursor, packageId);
+        }
 
-        cursor =
-                new VersionCursor(
-                        packageId,
-                        packageVersionData.id(),
-                        targetDate.format(DateTimeFormatter.ISO_LOCAL_DATE));
+        LOG.info("Discovery completed successfully", Map.of(RELEASE_ID_FIELD, releaseManifest.id().toString()));
 
-        saveOrUpdateCursorToS3Bucket(cursor, packageId);
+        // Each *_orderSummary.json is a file to download, like a ZIP. Discovery writes none of them.
+        Map<String, Download> orderSummaryDownloads = new HashMap<>();
+        datasetDownloadsMap.forEach(
+                (dataset, downloads) -> orderSummaryDownloads.put(dataset.name(), downloads.orderSummaryDownload()));
 
-        String releaseId = releaseManifest.id().toString();
-        LOG.info("Discovery completed successfully", Map.of(RELEASE_ID_FIELD, releaseId));
-
-        return releaseId;
+        return new DownloadPlan(releaseManifest, orderSummaryDownloads);
     }
 
     private SupplyType deriveMode(JsonNode input) {
@@ -239,7 +239,7 @@ public final class DiscoveryService {
         return SupplyType.valueOf(mode);
     }
 
-    private VersionCursor getCurrentCursor(String packageId) throws Exception {
+    private VersionCursor getCurrentCursor(String packageId) throws PermanentFailureException {
         String cursorKey = KeyLayout.downloadCursorKey(packageId);
 
         ResponseInputStream<GetObjectResponse> response =
@@ -249,17 +249,27 @@ public final class DiscoveryService {
                                 .key(cursorKey)
                                 .build());
 
-        check(response != null, MISSING_CURSOR_FILE_MESSAGE);
-        return JSON.readValue(response, VersionCursor.class);
+        check(response != null, () -> PermanentFailureException.builder()
+                .description(MISSING_CURSOR_FILE_MESSAGE).build());
+        VersionCursor versionCursor;
+        try {
+            versionCursor = objectMapper.readValue(response, VersionCursor.class);
+        } catch (IOException e) {
+            throw PermanentFailureException.builder()
+                    .description("Failed to parse Version Cursor")
+                    .cause(e)
+                    .build();
+        }
+        return versionCursor;
     }
 
     private void saveOrUpdateCursorToS3Bucket(Object payload, String packageId)
-            throws JsonProcessingException {
+            throws PermanentFailureException, TransientFailureException {
         saveToS3Bucket(payload, properties.controlBucket(), KeyLayout.downloadCursorKey(packageId));
     }
 
     private void saveToS3Bucket(Object payload, String bucket, String key)
-            throws JsonProcessingException {
+            throws PermanentFailureException, TransientFailureException {
         try {
             s3Client.putObject(
                     PutObjectRequest.builder()
@@ -267,84 +277,107 @@ public final class DiscoveryService {
                             .key(key)
                             .contentType("application/json")
                             .build(),
-                    RequestBody.fromString(JSON.writeValueAsString(payload)));
+                    RequestBody.fromString(objectMapper.writeValueAsString(payload)));
         } catch (S3Exception e) {
-            LOG.error("Failed to save to S3", e, Map.of("bucket", bucket, "key", key));
-            throw e;
+            LOG.error("Failed to save to S3", Map.of("bucket", bucket, "key", key));
+            throw TransientFailureException.builder()
+                    .description(String.format("Failed to save to S3, bucket [%s], key[%s]", bucket, key))
+                    .cause(e)
+                    .build();
+        } catch (JsonProcessingException e) {
+            LOG.error("Failed parse payload", Map.of("payload", payload));
+            throw PermanentFailureException.builder()
+                    .description(String.format("Failed parse payload [%s]", payload))
+                    .cause(e)
+                    .build();
         }
     }
 
-    private String getNextVersionUrl(@NotNull VersionCursor cursor) {
+    private String getNextVersionUrl(@NotNull VersionCursor cursor)
+            throws PermanentFailureException, TransientFailureException, NeedsAttentionException {
         String urlForPrevious =
                 generatePackageVersionDataOsUrl(
                         cursor.lastProcessedVersionId(), cursor.dataPackageId());
 
         PackageVersionData packageVersionData =
-                retrieveOSData(urlForPrevious, PackageVersionData.class);
+                retrieveOSData(urlForPrevious, PackageVersionData.class, null);
         if (packageVersionData == null) {
             return null;
         }
         return packageVersionData.nextVersionUrl();
     }
 
-    private PackageVersionData getPackageVersionData(String url) {
+    private PackageVersionData getPackageVersionData(String url)
+            throws PermanentFailureException, TransientFailureException, NeedsAttentionException {
         LOG.info("Retrieving package version data", Map.of("url", sanitizeUrl(url)));
-        return retrieveOSData(url, PackageVersionData.class);
+        return retrieveOSData(url, PackageVersionData.class, null);
     }
 
     private Map<DatasetDefault, DownloadDoublet> verifyPackageVersionDataAndReturnDownloads(
-            PackageVersionData packageVersionData) {
+            PackageVersionData packageVersionData) throws NeedsAttentionException {
 
         Map<DatasetDefault, DownloadDoublet> datasetDownloadsMap = new HashMap<>();
 
-        datasets.forEach(
-                datasetDefault -> {
-                    Download zipDownload =
-                            findMatchingDownload(
-                                    packageVersionData, datasetDefault.name() + ".zip");
-                    Download orderSummaryDownload =
-                            findMatchingDownload(
-                                    packageVersionData,
-                                    datasetDefault.name() + "_orderSummary.json");
-                    check(
-                            zipDownload.md5() != null,
-                            String.format(
-                                    "md5 value missing for %s ZIP download",
-                                    datasetDefault.name()));
-                    datasetDownloadsMap.put(
-                            datasetDefault, new DownloadDoublet(orderSummaryDownload, zipDownload));
-                });
+        for (DatasetDefault dataset : datasets) {
+            checkDatasets(dataset, packageVersionData, datasetDownloadsMap);
+        }
 
         check(!datasetDownloadsMap.isEmpty(), "No Data to update");
         return datasetDownloadsMap;
     }
 
-    private Download findMatchingDownload(PackageVersionData packageVersionData, String filename) {
+    private void checkDatasets(DatasetDefault dataset, PackageVersionData packageVersionData,
+            Map<DatasetDefault, DownloadDoublet> datasetDownloadsMap) throws NeedsAttentionException {
+        Download zipDownload =
+                findMatchingDownload(
+                        packageVersionData, dataset.name() + ".zip");
+        Download orderSummaryDownload =
+                findMatchingDownload(
+                        packageVersionData,
+                        dataset.name() + "_orderSummary.json");
+        check(
+                zipDownload.md5() != null,
+                String.format(
+                        "md5 value missing for %s ZIP download",
+                        dataset.name()));
+        check(zipDownload.size() > 0, "INVALID_ZIP_SIZE: expected a positive byte count");
+        datasetDownloadsMap.put(
+                dataset, new DownloadDoublet(orderSummaryDownload, zipDownload));
+    }
+
+    private Download findMatchingDownload(PackageVersionData packageVersionData, String filename) throws NeedsAttentionException {
         return packageVersionData.downloads().stream()
                 .filter(download -> matchDownloadToDataset(download, filename))
                 .findFirst()
                 .orElseThrow(
-                        () -> new DiscoveryLambdaException(
-                                String.format("Failed to find entry for [%s]", filename)));
+                        () -> new NeedsAttentionException(
+                                NeedsAttentionException.DATASET_MISSING,
+                                filename,
+                                String.format("Failed to find entry for [%s]", filename),
+                                null));
     }
 
     private Map<String, OrderSummary> retrieveAndValidateOrderSummaries(
-            Map<DatasetDefault, DownloadDoublet> downloads) {
+            Map<DatasetDefault, DownloadDoublet> downloads)
+            throws PermanentFailureException, TransientFailureException, NeedsAttentionException {
         final Map<String, OrderSummary> orderSummaries = new HashMap<>();
 
-        downloads
-                .entrySet()
-                .forEach(entry -> retrieveAndValidateOrderSummary(entry, orderSummaries));
+        for (Map.Entry<DatasetDefault, DownloadDoublet> entry : downloads
+                .entrySet()) {
+            retrieveAndValidateOrderSummary(entry, orderSummaries);
+        }
 
         return orderSummaries;
     }
 
     private void retrieveAndValidateOrderSummary(
             Map.Entry<DatasetDefault, DownloadDoublet> entry,
-            Map<String, OrderSummary> orderSummaries) {
+            Map<String, OrderSummary> orderSummaries)
+            throws PermanentFailureException, TransientFailureException, NeedsAttentionException {
 
         String url = entry.getValue().orderSummaryDownload.url();
-        OrderSummary orderSummary = retrieveOSData(url, OrderSummary.class);
+        String orderSummaryFileName = entry.getValue().orderSummaryDownload.fileName();
+        OrderSummary orderSummary = retrieveOSData(url, OrderSummary.class, orderSummaryFileName);
         if (orderSummary == null) {
             LOG.error("Failed to retrieve order summary", Map.of("url", sanitizeUrl(url)));
             return;
@@ -357,10 +390,10 @@ public final class DiscoveryService {
         if (download == null || StringUtils.isEmpty(download.fileName()))
             return false;
 
-        return (download.fileName().startsWith(dataset));
+        return (dataset != null && dataset.equals(download.fileName()));
     }
 
-    private void verifyOrderSummary(OrderSummary orderSummary, DatasetDefault datasetDefault) {
+    private void verifyOrderSummary(OrderSummary orderSummary, DatasetDefault datasetDefault) throws NeedsAttentionException {
         check(
                 !StringUtils.isEmpty(orderSummary.featureName()),
                 String.format(
@@ -372,14 +405,18 @@ public final class DiscoveryService {
                         "featureName [%s] does not match expected value [%s] for the Order Summary",
                         orderSummary.featureName(), datasetDefault.name()));
 
-        check(
-                datasetDefault.version().equals(orderSummary.schemaVersion()),
-                String.format(
-                        "Order summary version wrong, expecting [%s], actual [%s], for dataset"
-                                + " [%s]",
-                        datasetDefault.version(),
-                        orderSummary.schemaVersion(),
-                        datasetDefault.name()));
+        if (!datasetDefault.version().equals(orderSummary.schemaVersion())) {
+            throw new NeedsAttentionException(
+                    NeedsAttentionException.UNSUPPORTED_SCHEMA_VERSION,
+                    datasetDefault.name() + "_orderSummary.json",
+                    String.format(
+                            "Order summary version wrong, expecting [%s], actual [%s], for dataset"
+                                    + " [%s]",
+                            datasetDefault.version(),
+                            orderSummary.schemaVersion(),
+                            datasetDefault.name()),
+                    null);
+        }
 
         check(
                 orderSummary.recordCount() > -1,
@@ -421,33 +458,30 @@ public final class DiscoveryService {
             PackageVersionData packageVersionData,
             String dataPackageId,
             Map<String, OrderSummary> orderSummaries,
-            LocalDate targetDate,
-            String previousDate)
-            throws Exception {
+            LocalDate targetDate)
+            throws PermanentFailureException {
 
-        final ObjectNode rootNode = JSON.createObjectNode();
+        final ObjectNode rootNode = objectMapper.createObjectNode();
         String mode = packageVersionData.supplyType().name();
         rootNode.set("mode", new TextNode(mode));
         rootNode.set("target", new TextNode(targetDate.format(DateTimeFormatter.ISO_DATE)));
-        if (previousDate != null) {
-            rootNode.set("previous", new TextNode(previousDate));
-        }
         rootNode.set("dataPackageId", new TextNode(dataPackageId));
         rootNode.set("versionId", new TextNode(packageVersionData.id()));
 
         datasets.forEach(
                 (key, value) -> {
-                    ObjectNode datasetNode = JSON.createObjectNode();
+                    ObjectNode datasetNode = objectMapper.createObjectNode();
 
                     Download zipDownload = value.zipDownload();
 
-                    ObjectNode zipNode = JSON.createObjectNode();
+                    ObjectNode zipNode = objectMapper.createObjectNode();
                     zipNode.put("fileName", zipDownload.fileName())
                             .put("url", zipDownload.url())
-                            .put("md5", zipDownload.md5());
+                            .put("md5", zipDownload.md5())
+                            .put("size", zipDownload.size());
 
                     OrderSummary orderSummary = orderSummaries.get(key.name());
-                    JsonNode summaryNode = JSON.valueToTree(orderSummary);
+                    JsonNode summaryNode = objectMapper.valueToTree(orderSummary);
 
                     datasetNode.set("zip", zipNode);
                     datasetNode.set("summary", summaryNode);
@@ -457,66 +491,47 @@ public final class DiscoveryService {
         UUID releaseId = generateReleaseId(rootNode);
 
         ObjectNode manifestNode =
-                JSON.createObjectNode().put("releaseId", releaseId.toString()).setAll(rootNode);
+                objectMapper.createObjectNode().put("releaseId", releaseId.toString()).setAll(rootNode);
         return ReleaseManifest.read(manifestNode);
     }
 
-    private UUID generateReleaseId(JsonNode releaseManifest) throws Exception {
+    private UUID generateReleaseId(JsonNode releaseManifest) throws PermanentFailureException {
 
         JsonNode copyOfReleaseManifest = releaseManifest.deepCopy();
 
-        copyOfReleaseManifest.findValues("zip").forEach(zip -> ((ObjectNode) zip).remove("url"));
+        // Size is validation metadata. Exclude it to keep existing release IDs.
+        copyOfReleaseManifest.findValues("zip")
+                .forEach(zip -> ((ObjectNode) zip).remove(List.of("url", "size")));
 
-        String json = JSON.writeValueAsString(copyOfReleaseManifest);
+        String json;
+        try {
+            json = objectMapper.writeValueAsString(copyOfReleaseManifest);
+        } catch (JsonProcessingException e) {
+            throw PermanentFailureException.builder().description("Failed to parse manifest to derive ReleaseId")
+                    .cause(e).build();
+        }
         return UUID.nameUUIDFromBytes(json.getBytes(StandardCharsets.UTF_8));
     }
 
-    private String saveManifestReturnPlanKey(
-            ReleaseManifest releaseManifest, KeyLayout.PackageVersion packageVersion)
-            throws JsonProcessingException {
-        String pathKey = KeyLayout.dataPackageManifestKey(packageVersion);
-
-        saveToS3Bucket(releaseManifest.json(), properties.landingBucket(), pathKey);
-        return pathKey;
-    }
-
-    private void saveOrderSummaries(
-            Map<String, OrderSummary> orderSummaries, KeyLayout.PackageVersion packageVersion)
-            throws JsonProcessingException {
-        for (var entry : orderSummaries.entrySet()) {
-            saveToS3Bucket(
-                    entry.getValue(),
-                    properties.landingBucket(),
-                    KeyLayout.orderSummaryKey(
-                            packageVersion,
-                            uk.gov.companieshouse.release.model.Dataset.named(entry.getKey())));
-        }
-    }
-
-    private void publishDownloadCommands(String planKey, String dataset)
-            throws DiscoveryLambdaException {
-        try {
-            commands.send(DetailType.DOWNLOAD.name(), planKey, dataset);
-            LOG.info("Published download command", Map.of("dataset", dataset, "plan_key", planKey));
-        } catch (Throwable throwable) {
-            throw new DiscoveryLambdaException(
-                    "An exception occurred whilst attempting to send a DOWNLOAD command to the"
-                            + " EventBridge",
-                    throwable);
-        }
-    }
-
-    private <T> T retrieveOSData(String url, Class<T> clazz) {
+    private <T> T retrieveOSData(String url, Class<T> clazz, String listedFileName)
+            throws PermanentFailureException, TransientFailureException, NeedsAttentionException {
         TreeNode treeNode;
         try {
             treeNode = osClient.json(url);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             LOG.error("Interrupted while getting data from OS", e, Map.of("url", sanitizeUrl(url)));
-            throw new DiscoveryLambdaException(e);
+            throw TransientFailureException.builder().description("Interrupted while getting data from OS")
+                    .cause(e).build();
         } catch (Exception e) {
+            NeedsAttentionException needsAttention =
+                    NeedsAttentionException.fromOsStatus(e, listedFileName);
+            if (needsAttention != null) {
+                throw needsAttention;
+            }
             LOG.error("Failed to get data from OS", e, Map.of("url", sanitizeUrl(url)));
-            throw new DiscoveryLambdaException(e);
+            throw TransientFailureException.builder().description("Failed to get data from OS")
+                    .cause(e).build();
         }
         if (treeNode == null || treeNode.size() == 0) {
             LOG.error("OS returned no data", Map.of("url", sanitizeUrl(url)));
@@ -525,13 +540,13 @@ public final class DiscoveryService {
         T t;
 
         try {
-            t = JSON.treeToValue(treeNode, clazz);
+            t = objectMapper.treeToValue(treeNode, clazz);
         } catch (JsonProcessingException e) {
             LOG.error(
                     "Failed to parse OS response",
                     e,
                     Map.of("response_type", clazz.getName(), "url", sanitizeUrl(url)));
-            throw new DiscoveryLambdaException(e);
+            throw PermanentFailureException.builder().description("Failed to parse OS response").cause(e).build();
         }
 
         return t;

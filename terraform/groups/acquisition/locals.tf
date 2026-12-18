@@ -73,11 +73,22 @@ locals {
   lambda_names         = { for key, function in local.functions : key => "address-lookup-${key}-${var.environment}" }
   upload_function_name = "address-lookup-upload"
 
-  # The one cursor per package is Download's (KeyLayout.downloadCursorKey):
-  # control/cursors/<package>.json. Download writes it; Extraction and Upload
-  # may only read it.
+  # Each package has two cursors (KeyLayout): <package>.json, the last version
+  # Download fully downloaded, and <package>.extraction.json, the version
+  # Extraction is unpacking. Download writes both (HANDOVER, ALS-153);
+  # Extraction reads and writes only its own (ALS-154); Upload has none (ALS-155).
   cursor_prefix = "${local.control_prefix}cursors/"
-  cursor_keys   = { for key, function in local.functions : key => "${local.cursor_prefix}${local.feeds[function.feed].package_id}.json" }
+  cursor_keys = {
+    for key, function in local.functions : key => (
+      function.kind == "download" ? [
+        "${local.cursor_prefix}${local.feeds[function.feed].package_id}.json",
+        "${local.cursor_prefix}${local.feeds[function.feed].package_id}.extraction.json",
+      ] :
+      function.kind == "extraction" ? [
+        "${local.cursor_prefix}${local.feeds[function.feed].package_id}.extraction.json",
+      ] : []
+    )
+  }
 
   # Each function's own package under its feed: landing/<feed>/<package>/.
   feed_prefixes = {

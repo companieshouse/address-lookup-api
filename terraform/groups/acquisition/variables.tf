@@ -52,12 +52,6 @@ variable "os_api_key_secret_name" {
   default     = null
 }
 
-variable "schedule_expression" {
-  type        = string
-  description = "When the Download, Extraction and Upload schedules fire"
-  default     = "rate(1 hour)"
-}
-
 variable "aws_region" {
   type        = string
   description = "The AWS region in which resources will be created"
@@ -120,8 +114,13 @@ variable "extraction_timeout_seconds" {
 
 variable "extraction_ephemeral_storage_size" {
   type        = number
-  description = "Extraction Lambda /tmp size in MB, for unpacking the zips"
-  default     = 10240
+  description = "Extraction Lambda /tmp size in MB (512 to 10240). Extraction streams the zips from S3 (S3ZipChannel) and writes no temp files, so the 512 MB minimum is enough"
+  default     = 512
+
+  validation {
+    condition     = var.extraction_ephemeral_storage_size >= 512 && var.extraction_ephemeral_storage_size <= 10240
+    error_message = "extraction_ephemeral_storage_size must be between 512 and 10240 MB."
+  }
 }
 
 variable "upload_handler" {

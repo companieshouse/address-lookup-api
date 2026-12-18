@@ -71,7 +71,7 @@ resource "aws_lambda_function" "unattached" {
   depends_on = [aws_iam_role_policy.unattached]
 }
 
-# No automatic retry: the next scheduled run resumes from the cursor.
+# No automatic retry: the next run resumes from the cursor.
 resource "aws_lambda_function_event_invoke_config" "unattached" {
   for_each = local.unattached
 

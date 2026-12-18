@@ -1,6 +1,6 @@
 # acquisition
 
-Deploys the acquisition Lambdas, their IAM roles and their schedules (ALS-140,
+Deploys the acquisition Lambdas and their IAM roles (ALS-140,
 ALS-145). The `address-lookup-deploy-lambdas` pipeline applies it.
 
 Download and Extraction each run as two functions from one artefact, one per
@@ -11,40 +11,38 @@ and package from its environment.
 A function is created only when its release artefact key is set. Extraction is
 released (`extraction_artifact_key` is required). `download_artifact_key` and
 `upload_artifact_key` default to `null`, so those functions, roles, alarms,
-schedules, network rules and the OS key lookup are not created until the
+network rules and the OS key lookup are not created until the
 pipeline passes a key. Upload also needs `upload_enabled = true` in
 `terraform/groups/aurora` first.
 
 | Function | Network | Memory / timeout | Reads | Writes |
 |---|---|---|---|---|
-| `address-lookup-download-cou-<env>` | No VPC (egress to `api.os.uk`) | 10240 MB / 1800 s | Cursor `26088.json`, `landing/daily_cou/26088/`, OS API key | Cursor `26088.json`, `landing/daily_cou/26088/` (multipart) |
-| `address-lookup-download-monthly-<env>` | No VPC | 10240 MB / 1800 s | Cursor `26094.json`, `landing/monthly_full/26094/`, OS API key | Cursor `26094.json`, `landing/monthly_full/26094/` (multipart) |
-| `address-lookup-extraction-cou-<env>` | No VPC | 10240 MB, 10240 MB `/tmp` / 1800 s | Cursor `26088.json`, `landing/daily_cou/26088/` and its tags | `landing/daily_cou/26088/` (unpacked CSVs) |
-| `address-lookup-extraction-monthly-<env>` | No VPC | 10240 MB, 10240 MB `/tmp` / 1800 s | Cursor `26094.json`, `landing/monthly_full/26094/` and its tags | `landing/monthly_full/26094/` (unpacked CSVs) |
-| `address-lookup-upload-<env>` | Aurora data subnets | 4096 MB / 1800 s | Cursor `26088.json`, `landing/daily_cou/26088/` and its tags, upload DB credentials | `landing/daily_cou/26088/` receipts, PostgreSQL (direct, no RDS Proxy) |
+| `address-lookup-download-cou-<env>` | No VPC (egress to `api.os.uk`) | 10240 MB / 1800 s | Cursors `26088.json` and `26088.extraction.json`, `landing/daily_cou/26088/`, OS API key | Cursors `26088.json` and `26088.extraction.json`, `landing/daily_cou/26088/` (multipart) |
+| `address-lookup-download-monthly-<env>` | No VPC | 10240 MB / 1800 s | Cursors `26094.json` and `26094.extraction.json`, `landing/monthly_full/26094/`, OS API key | Cursors `26094.json` and `26094.extraction.json`, `landing/monthly_full/26094/` (multipart) |
+| `address-lookup-extraction-cou-<env>` | No VPC | 10240 MB / 1800 s | Cursor `26088.extraction.json`, `landing/daily_cou/26088/` and its tags | Cursor `26088.extraction.json`, `landing/daily_cou/26088/` (unpacked CSVs) |
+| `address-lookup-extraction-monthly-<env>` | No VPC | 10240 MB / 1800 s | Cursor `26094.extraction.json`, `landing/monthly_full/26094/` and its tags | Cursor `26094.extraction.json`, `landing/monthly_full/26094/` (unpacked CSVs) |
+| `address-lookup-upload-<env>` | Aurora data subnets | 4096 MB / 1800 s | `landing/daily_cou/26088/` and its tags, upload DB credentials | PostgreSQL (direct, no RDS Proxy) |
 
-Cursors are `control/cursors/<package>.json`. There is one per package, and
-only Download writes it. Every function has reserved concurrency 1, because the
+Each package has two cursors in `control/cursors/`: `<package>.json`, the last
+version Download fully downloaded, and `<package>.extraction.json`, the version
+Extraction is unpacking. Download writes both (HANDOVER, ALS-153), Extraction
+reads and writes only its own (ALS-154), and Upload has none (ALS-155).
+Every function has reserved concurrency 1, because the
 cursor is not locked, and async retries of 0: the next run resumes from the
 cursor. Each function has an `Errors > 0` alarm to
 `common-services-<env>-cloudwatch-alarms-notify-topic`.
 
-Download and Extraction are plain `aws_lambda_function` resources, as in
-`companieshouse/s3-av-scanner`, because `terraform-modules` `aws/lambda` always
-attaches a VPC. Upload uses `aws/lambda`, as `terraform/groups/db-operation` does.
+All five are plain `aws_lambda_function` resources, as in
+`companieshouse/s3-av-scanner`, not `terraform-modules` `aws/lambda`: that module
+always attaches a VPC and grants `logs:*` actions and `ssm:GetParameters` on
+`Resource "*"`. Each function writes only to its own log group.
 
 ## Schedules
 
-Each function has an EventBridge Scheduler schedule, named after the function,
-in the group `address-lookup-<env>-acquisition`. They run `schedule_expression`
-(default `rate(1 hour)`) with an empty `{}` event, and are created
-**DISABLED**. The `address-lookup-daily-updates` pipeline (ALS-196) turns the
-`cou` and Upload schedules on and off, and `address-lookup-monthly-updates`
-(ALS-197) the `monthly` ones. Terraform ignores a schedule's state after it is
-created, so an apply never turns a feed on or off.
-
-The schedules assume `address-lookup-<env>-acquisition-scheduler`, which may
-only invoke this group's functions.
+This group creates no schedules. Each function's EventBridge Scheduler schedule
+(its expression, payload and retry policy) is added by its own ticket: COU
+Download ALS-153, COU Extraction ALS-154, Upload ALS-155 and the monthly
+functions ALS-157.
 
 ## Contract for the Lambda code
 
@@ -63,10 +61,11 @@ only invoke this group's functions.
 
 IAM limits each function to:
 
-* its package's cursor: read and write for Download, read only for the others;
+* its package's cursors: both for Download, the extraction cursor for
+  Extraction, none for Upload;
 * its own package under its feed, `landing/<feed>/<package>/*`. Packages,
-  manifests, receipts and unpacked CSVs must live there;
-* `s3:ListBucket` only with a `prefix` of its cursor or its package prefix;
+  manifests and unpacked CSVs must live there. Upload only reads;
+* `s3:ListBucket` only with a `prefix` of its cursors or its package prefix;
 * versioned reads (`s3:GetObjectVersion`, and `s3:GetObjectVersionTagging` for
   the GuardDuty tag check in Extraction and Upload), because the code reads by
   `versionId`;
@@ -79,16 +78,17 @@ IAM limits each function to:
 
 ## Deviations from the design
 
-* Names are `address-lookup-<name>-<env>`: `aws/lambda` forces
-  `<function_name>-<environment>`, and all five use the same form.
+* Names are `address-lookup-<name>-<env>`, the `<function_name>-<environment>`
+  form of `aws/lambda`, so all five match the other groups.
 * Upload runs in the Aurora data subnets, not the application subnets. The data
   subnets are proven to reach Aurora and the S3 gateway endpoint (db-operation).
-* The policies in this group have no `s3:*` and no `Resource "*"`. Two AWS-owned
-  parts do: the `aws/lambda` base policy on Upload (`logs:*` actions and
-  `ssm:GetParameters`), and `AWSLambdaVPCAccessExecutionRole` (ENI `ec2:Describe*`
-  only works on `*`).
-* Trivy `AVD-AWS-0017` (log group CMK) and `AVD-AWS-0066` (X-Ray) are ignored inline,
-  with the reason in `unattached.tf`.
+* The policies in this group have no `s3:*` and no `Resource "*"`, with one
+  exception. Upload is in a VPC, so the Lambda service needs the network
+  interface actions (`ec2:CreateNetworkInterface`, `ec2:DescribeNetworkInterfaces`
+  and others), which AWS requires on `*`. A Deny with `lambda:SourceFunctionArn`
+  stops Upload's own code from using them (`iam.tf`, `vpc_access`).
+* Trivy `AVD-AWS-0017` (log group CMK), `AVD-AWS-0066` (X-Ray) and `AVD-AWS-0057`
+  (the network interface actions above) are ignored inline, with the reason.
 
 ## Before the first apply
 

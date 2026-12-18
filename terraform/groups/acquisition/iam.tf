@@ -1,11 +1,12 @@
 # One least-privilege policy per function. Each is scoped to the acquisition
-# bucket, its own package's cursor in Control, its own package under its feed in
-# Landing, its own parameter or secret and the environment KMS key. No s3:* and
-# no Resource "*".
+# bucket, its own package's cursors in Control, its own package under its feed in
+# Landing, its own log group, its own parameter or secret and the environment
+# KMS key. No s3:* and no Resource "*" (Upload's network interface actions in
+# vpc_access below are the one exception).
 #
 # Landing paths are <landing>/<feed>/<package>/<version>/..., so the packages,
-# manifests, receipts and unpacked CSVs all sit under the function's own
-# package prefix. Only the cursor lives in Control.
+# manifests and unpacked CSVs all sit under the function's own
+# package prefix. Only the cursors live in Control.
 
 locals {
   s3_via_service             = "s3.${var.aws_region}.amazonaws.com"
@@ -24,15 +25,11 @@ locals {
   feed_actions = {
     download   = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:PutObjectTagging", "s3:AbortMultipartUpload"]
     extraction = ["s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectTagging", "s3:GetObjectVersionTagging", "s3:PutObject", "s3:AbortMultipartUpload"]
-    upload     = ["s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectTagging", "s3:GetObjectVersionTagging", "s3:PutObject"]
+    upload     = ["s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectTagging", "s3:GetObjectVersionTagging"]
   }
 
-  # Download owns the cursor; the others only read it.
-  cursor_actions = {
-    download   = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
-    extraction = ["s3:GetObject", "s3:GetObjectVersion"]
-    upload     = ["s3:GetObject", "s3:GetObjectVersion"]
-  }
+  # Download and Extraction read and write their cursors (local.cursor_keys).
+  cursor_actions = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
 
   os_api_key_reference_arn = "${local.parameter_arn_prefix}/aws/reference/secretsmanager/${local.os_api_key_secret_name}"
 }
@@ -49,15 +46,19 @@ data "aws_iam_policy_document" "acquisition" {
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = [local.cursor_keys[each.key], "${local.feed_prefixes[each.key]}*"]
+      values   = concat(local.cursor_keys[each.key], ["${local.feed_prefixes[each.key]}*"])
     }
   }
 
-  statement {
-    sid       = "OwnPackageCursor"
-    effect    = "Allow"
-    actions   = local.cursor_actions[each.value.kind]
-    resources = ["${local.bucket_arn}/${local.cursor_keys[each.key]}"]
+  dynamic "statement" {
+    for_each = length(local.cursor_keys[each.key]) > 0 ? [each.key] : []
+
+    content {
+      sid       = "OwnPackageCursors"
+      effect    = "Allow"
+      actions   = local.cursor_actions
+      resources = [for cursor_key in local.cursor_keys[each.key] : "${local.bucket_arn}/${cursor_key}"]
+    }
   }
 
   statement {
@@ -80,15 +81,11 @@ data "aws_iam_policy_document" "acquisition" {
     }
   }
 
-  dynamic "statement" {
-    for_each = each.value.kind == "upload" ? [] : [each.key]
-
-    content {
-      sid       = "WriteOwnLogs"
-      effect    = "Allow"
-      actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-      resources = ["${local.log_group_arns[each.key]}:*"]
-    }
+  statement {
+    sid       = "WriteOwnLogs"
+    effect    = "Allow"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${local.log_group_arns[each.key]}:*"]
   }
 
   # Download reads the OS API key through the Parameter Store reference to the
@@ -157,6 +154,47 @@ data "aws_iam_policy_document" "acquisition" {
         variable = "kms:ViaService"
         values   = [local.ssm_via_service]
       }
+    }
+  }
+}
+
+# A function in a VPC needs these EC2 actions so that the Lambda service can
+# manage its network interfaces. AWS requires them on Resource "*"
+# (docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html). The Deny stops
+# the function's own code from using them (lambda:SourceFunctionArn is set only
+# on calls made by the code), as AWS recommends. This is the only Resource "*".
+locals {
+  vpc_network_interface_actions = [
+    "ec2:CreateNetworkInterface",
+    "ec2:DescribeNetworkInterfaces",
+    "ec2:DescribeSubnets",
+    "ec2:DeleteNetworkInterface",
+    "ec2:AssignPrivateIpAddresses",
+    "ec2:UnassignPrivateIpAddresses",
+  ]
+}
+
+#trivy:ignore:AVD-AWS-0057
+data "aws_iam_policy_document" "vpc_access" {
+  count = local.upload_enabled ? 1 : 0
+
+  statement {
+    sid       = "LambdaManagesNetworkInterfaces"
+    effect    = "Allow"
+    actions   = local.vpc_network_interface_actions
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "DenyNetworkInterfacesToFunctionCode"
+    effect    = "Deny"
+    actions   = concat(local.vpc_network_interface_actions, ["ec2:DetachNetworkInterface"])
+    resources = ["*"]
+
+    condition {
+      test     = "ArnEquals"
+      variable = "lambda:SourceFunctionArn"
+      values   = ["arn:aws:lambda:${var.aws_region}:${local.account_id}:function:${local.lambda_names.upload}"]
     }
   }
 }

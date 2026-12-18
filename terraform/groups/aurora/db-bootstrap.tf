@@ -7,52 +7,101 @@
 #     TLS 1.2 handshake is refused while TLS 1.3 succeeds.
 # Any failure fails the invocation and so this apply. Only Terraform invokes it: there are no event
 # sources and no invoke permissions. Code: lambdas/db-bootstrap in this repository.
-module "db_bootstrap" {
-  source = "git@github.com:companieshouse/terraform-modules//aws/lambda?ref=1.0.442"
+# Plain resources, not terraform-modules aws/lambda: that module grants logs and
+# ssm:GetParameters on Resource "*" and attaches AWSLambdaVPCAccessExecutionRole.
+# The names and tags are the ones the module used, so the moved blocks in moved.tf
+# keep the function, role, security group and log group.
 
-  environment    = var.environment
-  function_name  = local.db_bootstrap_function_name
-  lambda_runtime = "java25"
-  lambda_handler = "uk.gov.companieshouse.addresslookup.dbbootstrap.Handler::handleRequest"
+#trivy:ignore:AVD-AWS-0017
+resource "aws_cloudwatch_log_group" "db_bootstrap" {
+  name              = "/aws/lambda/${local.db_bootstrap_lambda_name}"
+  retention_in_days = 90
 
-  lambda_code_s3_bucket = var.release_bucket_name
-  lambda_code_s3_key    = var.db_bootstrap_release_artifact_key
+  tags = local.db_bootstrap_tags
+}
 
-  lambda_memory_size         = var.db_bootstrap_memory_size
-  lambda_timeout_seconds     = var.db_bootstrap_timeout_seconds
-  lambda_logs_retention_days = 90
+resource "aws_iam_role" "db_bootstrap" {
+  name               = "${local.db_bootstrap_lambda_name}-lambda-role"
+  assume_role_policy = data.aws_iam_policy_document.lambda_assume_role.json
 
-  lambda_env_vars = {
-    MASTER_CREDENTIALS_PARAMETER       = local.master_parameter_name
-    SCHEMA_OWNER_CREDENTIALS_PARAMETER = local.schema_owner_parameter_name
-    AWS_ENDPOINT_URL_SSM               = local.ssm_endpoint_url
+  tags = local.db_bootstrap_tags
+}
+
+resource "aws_iam_role_policy" "db_bootstrap" {
+  name   = "${local.db_bootstrap_lambda_name}-policy"
+  role   = aws_iam_role.db_bootstrap.id
+  policy = data.aws_iam_policy_document.db_bootstrap.json
+}
+
+resource "aws_iam_role_policy" "db_bootstrap_vpc_access" {
+  name   = "${local.db_bootstrap_lambda_name}-vpc-access"
+  role   = aws_iam_role.db_bootstrap.id
+  policy = data.aws_iam_policy_document.db_bootstrap_vpc_access.json
+}
+
+# No CIDR egress, so no route to the internet: Terraform removes the default allow-all egress rule.
+# The egress rules (Aurora, SSM endpoint, VPC DNS resolvers) are in network.tf.
+resource "aws_security_group" "db_bootstrap" {
+  name        = "${local.db_bootstrap_lambda_name}-lambda-function"
+  description = "Security group for Lambda function access to VPC resources"
+  vpc_id      = data.aws_vpc.vpc.id
+
+  tags = {
+    Name        = "${local.db_bootstrap_lambda_name}-lambda-function"
+    Environment = var.environment
+    Service     = local.db_bootstrap_function_name
+  }
+}
+
+# Tracing stays off (X-Ray needs Resource "*").
+#trivy:ignore:AVD-AWS-0066
+resource "aws_lambda_function" "db_bootstrap" {
+  function_name = local.db_bootstrap_lambda_name
+  role          = aws_iam_role.db_bootstrap.arn
+  runtime       = "java25"
+  handler       = "uk.gov.companieshouse.addresslookup.dbbootstrap.Handler::handleRequest"
+
+  s3_bucket = var.release_bucket_name
+  s3_key    = var.db_bootstrap_release_artifact_key
+
+  memory_size = var.db_bootstrap_memory_size
+  timeout     = var.db_bootstrap_timeout_seconds
+
+  reserved_concurrent_executions = 1
+
+  environment {
+    variables = {
+      MASTER_CREDENTIALS_PARAMETER       = local.master_parameter_name
+      SCHEMA_OWNER_CREDENTIALS_PARAMETER = local.schema_owner_parameter_name
+      AWS_ENDPOINT_URL_SSM               = local.ssm_endpoint_url
+    }
   }
 
-  lambda_reserved_concurrent_executions = 1
-  lambda_maximum_retry_attempts         = 0
-
-  additional_policies = [data.aws_iam_policy_document.db_bootstrap.json]
-
-  # No CIDR egress, so no route to the internet; the egress rules (Aurora, SSM endpoint, VPC DNS
-  # resolvers) are in network.tf.
-  lambda_sg_egress_rule = {
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = []
+  vpc_config {
+    subnet_ids         = data.aws_subnets.data.ids
+    security_group_ids = [aws_security_group.db_bootstrap.id]
   }
 
-  lambda_vpc_access_subnet_ids = data.aws_subnets.data.ids
-  lambda_vpc_id                = data.aws_vpc.vpc.id
+  logging_config {
+    log_format = "Text"
+    log_group  = aws_cloudwatch_log_group.db_bootstrap.name
+  }
 
-  tags = merge(module.iac_tags.tags, module.owner_tags.tags)
+  tags = local.db_bootstrap_tags
+
+  depends_on = [aws_iam_role_policy.db_bootstrap, aws_iam_role_policy.db_bootstrap_vpc_access]
+}
+
+resource "aws_lambda_function_event_invoke_config" "db_bootstrap" {
+  function_name          = aws_lambda_function.db_bootstrap.function_name
+  maximum_retry_attempts = 0
 }
 
 # Runs the bootstrap on the first apply and again whenever a trigger changes: a new Lambda release,
 # a new cluster, a schema-owner rotation in Vault or a change to the TLS settings. The result (no
 # credentials) is kept in state and in the db_bootstrap_result output.
 resource "aws_lambda_invocation" "db_bootstrap" {
-  function_name = module.db_bootstrap.lambda_function_name
+  function_name = aws_lambda_function.db_bootstrap.function_name
   input         = jsonencode({ command = "bootstrap" })
 
   triggers = {

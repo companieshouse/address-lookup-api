@@ -32,11 +32,31 @@ locals {
     }
   ]
 
-  # terraform-modules aws/lambda names the function <function_name>-<environment> and its role
-  # <function_name>-<environment>-lambda-role.
+  # Lambda functions are named <function_name>-<environment> and their roles
+  # <function_name>-<environment>-lambda-role, as terraform-modules aws/lambda named them.
   db_bootstrap_function_name = "address-lookup-db-bootstrap"
   db_bootstrap_lambda_name   = "${local.db_bootstrap_function_name}-${var.environment}"
-  db_operation_role_arn      = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.db_operation_function_name}-${var.environment}-lambda-role"
+  db_bootstrap_lambda_arn    = "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.db_bootstrap_lambda_name}"
+
+  # The tags terraform-modules aws/lambda set, so moving off the module changes no tags.
+  db_bootstrap_tags = merge({
+    FunctionName       = local.db_bootstrap_function_name
+    Environment        = var.environment
+    ManagedByTerraform = "true"
+  }, module.iac_tags.tags, module.owner_tags.tags)
+
+  # Lambda creates and deletes the function's network interfaces with the
+  # execution role. EC2 does not support resource-level permissions for these
+  # actions, so they need Resource "*" (data.tf limits them to Lambda itself).
+  vpc_network_interface_actions = [
+    "ec2:CreateNetworkInterface",
+    "ec2:DescribeNetworkInterfaces",
+    "ec2:DescribeSubnets",
+    "ec2:DeleteNetworkInterface",
+    "ec2:AssignPrivateIpAddresses",
+    "ec2:UnassignPrivateIpAddresses",
+  ]
+  db_operation_role_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.db_operation_function_name}-${var.environment}-lambda-role"
 
   database_port = 5432
 

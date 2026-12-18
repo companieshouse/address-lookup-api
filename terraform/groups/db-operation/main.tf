@@ -21,68 +21,117 @@ provider "aws" {
   region = var.aws_region
 }
 
-module "lambda" {
-  source = "git@github.com:companieshouse/terraform-modules//aws/lambda?ref=1.0.442"
+# Plain resources, not terraform-modules aws/lambda: that module grants logs and
+# ssm:GetParameters on Resource "*" and attaches AWSLambdaVPCAccessExecutionRole.
+# The names and tags are the ones the module used, so the moved blocks in moved.tf
+# keep the function, role, security group and log group.
 
-  environment    = var.environment
-  function_name  = local.function_name
-  lambda_runtime = var.lambda_runtime
-  lambda_handler = var.lambda_handler_name
+#trivy:ignore:AVD-AWS-0017
+resource "aws_cloudwatch_log_group" "db_operation" {
+  name              = "/aws/lambda/${local.lambda_name}"
+  retention_in_days = var.lambda_logs_retention_days
 
-  lambda_code_s3_bucket = var.release_bucket_name
-  lambda_code_s3_key    = var.release_artifact_key
+  tags = local.lambda_tags
+}
 
-  lambda_memory_size         = var.lambda_memory_size
-  lambda_timeout_seconds     = var.lambda_timeout_seconds
-  lambda_logs_retention_days = var.lambda_logs_retention_days
+resource "aws_iam_role" "db_operation" {
+  name               = "${local.lambda_name}-lambda-role"
+  assume_role_policy = data.aws_iam_policy_document.lambda_assume_role.json
 
-  lambda_env_vars = {
-    SNAPSHOT_BUCKET          = var.snapshot_bucket_name
-    DB_CREDENTIALS_PARAMETER = local.credentials_parameter_name
-    LOCK_TIMEOUT             = var.lock_timeout
-    # Break-glass only: set to true by hand for a <env>-db-schema-repair run, then back.
-    ALLOW_REPAIR = "false"
-    # The FULL load commands (full-import, full-build-indexes) refuse to run unless this is true.
-    # full-status is always allowed.
-    ALLOW_FULL_LOAD = tostring(var.allow_full_load)
-    LANDING_BUCKET  = local.landing_bucket_name
-    # The SSM endpoint (terraform/groups/aurora) has private DNS off, so the
-    # AWS SDK is pointed at it explicitly.
-    AWS_ENDPOINT_URL_SSM = local.ssm_endpoint_url
+  tags = local.lambda_tags
+}
+
+resource "aws_iam_role_policy" "db_operation" {
+  name   = "${local.lambda_name}-policy"
+  role   = aws_iam_role.db_operation.id
+  policy = data.aws_iam_policy_document.db_operation.json
+}
+
+resource "aws_iam_role_policy" "db_operation_vpc_access" {
+  name   = "${local.lambda_name}-vpc-access"
+  role   = aws_iam_role.db_operation.id
+  policy = data.aws_iam_policy_document.vpc_access.json
+}
+
+# No CIDR egress at all, so no route to the internet: Terraform removes the
+# default allow-all egress rule. The only egress rules are added in network.tf:
+# Aurora, the S3 gateway endpoint, the SSM endpoint and DNS to the VPC resolvers.
+resource "aws_security_group" "db_operation" {
+  name        = "${local.lambda_name}-lambda-function"
+  description = "Security group for Lambda function access to VPC resources"
+  vpc_id      = data.aws_vpc.vpc.id
+
+  tags = {
+    Name        = "${local.lambda_name}-lambda-function"
+    Environment = var.environment
+    Service     = local.function_name
   }
+}
+
+# Tracing stays off (X-Ray needs Resource "*").
+#trivy:ignore:AVD-AWS-0066
+resource "aws_lambda_function" "db_operation" {
+  function_name = local.lambda_name
+  role          = aws_iam_role.db_operation.arn
+  runtime       = var.lambda_runtime
+  handler       = var.lambda_handler_name
+
+  s3_bucket = var.release_bucket_name
+  s3_key    = var.release_artifact_key
+
+  memory_size = var.lambda_memory_size
+  timeout     = var.lambda_timeout_seconds
 
   # One migration at a time and never an automatic retry: Concourse invokes the
   # function synchronously and decides what happens next. There are no event
   # rules, schedules or queues.
-  lambda_reserved_concurrent_executions = 1
-  lambda_maximum_retry_attempts         = 0
+  reserved_concurrent_executions = 1
 
-  additional_policies = [data.aws_iam_policy_document.db_operation.json]
-
-  # No CIDR egress at all, so no route to the internet. The only egress rules
-  # are added in network.tf: Aurora, the S3 gateway endpoint, the SSM endpoint and
-  # DNS to the VPC resolvers.
-  lambda_sg_egress_rule = {
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = []
+  environment {
+    variables = {
+      SNAPSHOT_BUCKET          = var.snapshot_bucket_name
+      DB_CREDENTIALS_PARAMETER = local.credentials_parameter_name
+      LOCK_TIMEOUT             = var.lock_timeout
+      # Break-glass only: set to true by hand for a <env>-db-schema-repair run, then back.
+      ALLOW_REPAIR = "false"
+      # The FULL load commands (full-import, full-build-indexes) refuse to run unless this is true.
+      # full-status is always allowed.
+      ALLOW_FULL_LOAD = tostring(var.allow_full_load)
+      LANDING_BUCKET  = local.landing_bucket_name
+      # The SSM endpoint (terraform/groups/aurora) has private DNS off, so the
+      # AWS SDK is pointed at it explicitly.
+      AWS_ENDPOINT_URL_SSM = local.ssm_endpoint_url
+    }
   }
 
-  lambda_vpc_access_subnet_ids = data.aws_subnets.data.ids
-  lambda_vpc_id                = data.aws_vpc.vpc.id
+  vpc_config {
+    subnet_ids         = data.aws_subnets.data.ids
+    security_group_ids = [aws_security_group.db_operation.id]
+  }
 
-  tags = merge(module.iac_tags.tags, module.owner_tags.tags)
+  logging_config {
+    log_format = "Text"
+    log_group  = aws_cloudwatch_log_group.db_operation.name
+  }
+
+  tags = local.lambda_tags
+
+  depends_on = [aws_iam_role_policy.db_operation, aws_iam_role_policy.db_operation_vpc_access]
+}
+
+resource "aws_lambda_function_event_invoke_config" "db_operation" {
+  function_name          = aws_lambda_function.db_operation.function_name
+  maximum_retry_attempts = 0
 }
 
 resource "aws_cloudwatch_metric_alarm" "errors" {
-  alarm_name        = "${module.lambda.lambda_function_name}-errors"
-  alarm_description = "A ${module.lambda.lambda_function_name} invocation failed. Check the Concourse ${var.environment}-db-operation-migrate job, or the Supply Pipeline FULL load job when a full-* command failed, and the function's logs."
+  alarm_name        = "${aws_lambda_function.db_operation.function_name}-errors"
+  alarm_description = "A ${aws_lambda_function.db_operation.function_name} invocation failed. Check the Concourse ${var.environment}-db-operation-migrate job, or the Supply Pipeline FULL load job when a full-* command failed, and the function's logs."
 
   namespace   = "AWS/Lambda"
   metric_name = "Errors"
   dimensions = {
-    FunctionName = module.lambda.lambda_function_name
+    FunctionName = aws_lambda_function.db_operation.function_name
   }
 
   statistic           = "Sum"

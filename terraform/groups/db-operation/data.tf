@@ -67,7 +67,27 @@ data "aws_sns_topic" "alarms" {
   name = local.alarm_topic_name
 }
 
+data "aws_iam_policy_document" "lambda_assume_role" {
+  statement {
+    sid     = "LambdaCanAssumeThisRole"
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["lambda.amazonaws.com"]
+    }
+  }
+}
+
 data "aws_iam_policy_document" "db_operation" {
+  statement {
+    sid       = "WriteOwnLogs"
+    effect    = "Allow"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.db_operation.arn}:*"]
+  }
+
   statement {
     sid       = "ReadSnapshots"
     effect    = "Allow"
@@ -107,6 +127,32 @@ data "aws_iam_policy_document" "db_operation" {
     effect    = "Allow"
     actions   = ["kms:Decrypt"]
     resources = [data.aws_kms_key.parameters.arn]
+  }
+}
+
+# The only Resource "*" in the role. The Deny stops the function code using these
+# actions: AWS sets lambda:SourceFunctionArn only on calls made with the
+# function's credentials, not on Lambda's own network interface calls.
+#trivy:ignore:AVD-AWS-0057
+data "aws_iam_policy_document" "vpc_access" {
+  statement {
+    sid       = "LambdaManagesNetworkInterfaces"
+    effect    = "Allow"
+    actions   = local.vpc_network_interface_actions
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "DenyNetworkInterfacesToFunctionCode"
+    effect    = "Deny"
+    actions   = concat(local.vpc_network_interface_actions, ["ec2:DetachNetworkInterface"])
+    resources = ["*"]
+
+    condition {
+      test     = "ArnEquals"
+      variable = "lambda:SourceFunctionArn"
+      values   = [local.lambda_arn]
+    }
   }
 }
 

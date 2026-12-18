@@ -5,6 +5,8 @@ data "vault_generic_secret" "stack_secrets" {
 }
 
 data "vault_generic_secret" "database_secrets" {
+  count = local.upload_enabled ? 1 : 0
+
   path = local.database_secrets_path
 }
 
@@ -31,8 +33,12 @@ data "aws_sns_topic" "alarms" {
   name = local.alarm_topic_name
 }
 
-# ---------------- Upload network ----------------
+# ---------------- Upload only ----------------
+# Read only when Upload is enabled, so Download and Extraction can be deployed
+# before terraform/groups/aurora has been applied.
 data "aws_vpc" "vpc" {
+  count = local.upload_enabled ? 1 : 0
+
   filter {
     name   = "tag:Name"
     values = [local.vpc_name]
@@ -42,15 +48,19 @@ data "aws_vpc" "vpc" {
 # The VPC uses its own DNS resolvers rather than AmazonProvidedDNS, so a
 # function with no CIDR egress needs explicit DNS egress to them.
 data "aws_vpc_dhcp_options" "vpc" {
-  dhcp_options_id = data.aws_vpc.vpc.dhcp_options_id
+  count = local.upload_enabled ? 1 : 0
+
+  dhcp_options_id = data.aws_vpc.vpc[0].dhcp_options_id
 }
 
 # The Aurora cluster's data subnets, as db-operation uses: they reach Aurora and
 # the S3 gateway endpoint.
 data "aws_subnets" "data" {
+  count = local.upload_enabled ? 1 : 0
+
   filter {
     name   = "vpc-id"
-    values = [data.aws_vpc.vpc.id]
+    values = [data.aws_vpc.vpc[0].id]
   }
 
   filter {
@@ -60,11 +70,15 @@ data "aws_subnets" "data" {
 }
 
 data "aws_rds_cluster" "aurora" {
+  count = local.upload_enabled ? 1 : 0
+
   cluster_identifier = "${var.environment}-${local.database_service_name}"
 }
 
 data "aws_security_group" "aurora" {
-  vpc_id = data.aws_vpc.vpc.id
+  count = local.upload_enabled ? 1 : 0
+
+  vpc_id = data.aws_vpc.vpc[0].id
 
   filter {
     name   = "group-name"
@@ -74,7 +88,9 @@ data "aws_security_group" "aurora" {
 
 # Owned by the VPC, not by this group.
 data "aws_vpc_endpoint" "s3" {
-  vpc_id       = data.aws_vpc.vpc.id
+  count = local.upload_enabled ? 1 : 0
+
+  vpc_id       = data.aws_vpc.vpc[0].id
   service_name = "com.amazonaws.${var.aws_region}.s3"
   state        = "available"
 
@@ -86,7 +102,9 @@ data "aws_vpc_endpoint" "s3" {
 
 # Created by terraform/groups/aurora, which must be applied first.
 data "aws_vpc_endpoint" "ssm" {
-  vpc_id       = data.aws_vpc.vpc.id
+  count = local.upload_enabled ? 1 : 0
+
+  vpc_id       = data.aws_vpc.vpc[0].id
   service_name = "com.amazonaws.${var.aws_region}.ssm"
   state        = "available"
 
@@ -96,7 +114,9 @@ data "aws_vpc_endpoint" "ssm" {
 }
 
 data "aws_security_group" "ssm_endpoint" {
-  vpc_id = data.aws_vpc.vpc.id
+  count = local.upload_enabled ? 1 : 0
+
+  vpc_id = data.aws_vpc.vpc[0].id
 
   tags = {
     Name = "${local.ssm_endpoint_name}-endpoint"

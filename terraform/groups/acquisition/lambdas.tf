@@ -125,12 +125,13 @@ resource "aws_iam_role_policy" "upload" {
   policy = data.aws_iam_policy_document.acquisition["upload"].json
 }
 
-resource "aws_iam_role_policy" "upload_vpc_access" {
-  count = local.upload_enabled ? 1 : 0
+module "upload_vpc_access" {
+  source = "../module-lambda-vpc-access"
+  count  = local.upload_enabled ? 1 : 0
 
-  name   = "${local.lambda_names.upload}-vpc-access"
-  role   = aws_iam_role.upload[0].id
-  policy = data.aws_iam_policy_document.vpc_access[0].json
+  policy_name  = "${local.lambda_names.upload}-vpc-access"
+  role_name    = aws_iam_role.upload[0].name
+  function_arn = "arn:aws:lambda:${var.aws_region}:${local.account_id}:function:${local.lambda_names.upload}"
 }
 
 # Terraform removes the default allow-all egress rule; network.tf adds the only
@@ -140,7 +141,7 @@ resource "aws_security_group" "upload" {
 
   name        = "${local.lambda_names.upload}-lambda-function"
   description = "Security group for the ${local.lambda_names.upload} Lambda function"
-  vpc_id      = data.aws_vpc.vpc.id
+  vpc_id      = data.aws_vpc.vpc[0].id
 
   tags = merge(local.tags, {
     Name = "${local.lambda_names.upload}-lambda-function"
@@ -176,7 +177,7 @@ resource "aws_lambda_function" "upload" {
   }
 
   vpc_config {
-    subnet_ids         = data.aws_subnets.data.ids
+    subnet_ids         = data.aws_subnets.data[0].ids
     security_group_ids = [aws_security_group.upload[0].id]
   }
 
@@ -187,7 +188,7 @@ resource "aws_lambda_function" "upload" {
 
   tags = local.tags
 
-  depends_on = [aws_iam_role_policy.upload, aws_iam_role_policy.upload_vpc_access]
+  depends_on = [aws_iam_role_policy.upload, module.upload_vpc_access]
 }
 
 resource "aws_lambda_function_event_invoke_config" "upload" {

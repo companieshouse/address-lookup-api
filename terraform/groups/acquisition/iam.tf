@@ -2,7 +2,7 @@
 # bucket, its own package's cursors in Control, its own package under its feed in
 # Landing, its own log group, its own parameter or secret and the environment
 # KMS key. No s3:* and no Resource "*" (Upload's network interface actions in
-# vpc_access below are the one exception).
+# terraform/groups/module-lambda-vpc-access are the one exception).
 #
 # Landing paths are <landing>/<feed>/<package>/<version>/..., so the packages,
 # manifests and unpacked CSVs all sit under the function's own
@@ -65,10 +65,11 @@ data "aws_iam_policy_document" "acquisition" {
     resources = ["${local.bucket_arn}/${local.feed_prefixes[each.key]}*"]
   }
 
+  # Upload only reads, so it needs only kms:Decrypt.
   statement {
     sid       = "BucketKeyThroughS3"
     effect    = "Allow"
-    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    actions   = each.value.kind == "upload" ? ["kms:Decrypt"] : ["kms:Decrypt", "kms:GenerateDataKey"]
     resources = [data.aws_kms_key.environment.arn]
 
     condition {
@@ -139,47 +140,6 @@ data "aws_iam_policy_document" "acquisition" {
         variable = "kms:ViaService"
         values   = [local.ssm_via_service]
       }
-    }
-  }
-}
-
-# A function in a VPC needs these EC2 actions so that the Lambda service can
-# manage its network interfaces. AWS requires them on Resource "*"
-# (docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html). The Deny stops
-# the function's own code from using them (lambda:SourceFunctionArn is set only
-# on calls made by the code), as AWS recommends. This is the only Resource "*".
-locals {
-  vpc_network_interface_actions = [
-    "ec2:CreateNetworkInterface",
-    "ec2:DescribeNetworkInterfaces",
-    "ec2:DescribeSubnets",
-    "ec2:DeleteNetworkInterface",
-    "ec2:AssignPrivateIpAddresses",
-    "ec2:UnassignPrivateIpAddresses",
-  ]
-}
-
-#trivy:ignore:AVD-AWS-0057
-data "aws_iam_policy_document" "vpc_access" {
-  count = local.upload_enabled ? 1 : 0
-
-  statement {
-    sid       = "LambdaManagesNetworkInterfaces"
-    effect    = "Allow"
-    actions   = local.vpc_network_interface_actions
-    resources = ["*"]
-  }
-
-  statement {
-    sid       = "DenyNetworkInterfacesToFunctionCode"
-    effect    = "Deny"
-    actions   = concat(local.vpc_network_interface_actions, ["ec2:DetachNetworkInterface"])
-    resources = ["*"]
-
-    condition {
-      test     = "ArnEquals"
-      variable = "lambda:SourceFunctionArn"
-      values   = ["arn:aws:lambda:${var.aws_region}:${local.account_id}:function:${local.lambda_names.upload}"]
     }
   }
 }

@@ -1,7 +1,7 @@
 locals {
   stack_name            = "common-services"
   database_service_name = "address-rds"
-  database_port         = data.aws_rds_cluster.aurora.port
+  database_port         = one(data.aws_rds_cluster.aurora[*].port)
   account_id            = data.aws_caller_identity.current.account_id
 
   tags = merge(module.iac_tags.tags, module.owner_tags.tags)
@@ -10,10 +10,10 @@ locals {
   database_secrets_path    = "${local.stack_secrets_path}/${local.database_service_name}"
   acquisition_secrets_path = "${local.stack_secrets_path}/address-lookup-acquisition"
   stack_secrets            = data.vault_generic_secret.stack_secrets.data
-  database_secrets         = data.vault_generic_secret.database_secrets.data
+  database_secrets         = one(data.vault_generic_secret.database_secrets[*].data)
 
   vpc_name            = local.stack_secrets["vpc_name"]
-  data_subnet_pattern = local.database_secrets["data_subnet_pattern"]
+  data_subnet_pattern = local.upload_enabled ? local.database_secrets["data_subnet_pattern"] : null
 
   alarm_topic_name = coalesce(var.alarm_topic_name, "${local.stack_name}-${var.environment}-cloudwatch-alarms-notify-topic")
 
@@ -71,8 +71,7 @@ locals {
       }
     } : {},
   )
-  lambda_names         = { for key, function in local.functions : key => "address-lookup-${key}-${var.environment}" }
-  upload_function_name = "address-lookup-upload"
+  lambda_names = { for key, function in local.functions : key => "address-lookup-${key}-${var.environment}" }
 
   # Each package has two cursors (KeyLayout): <package>.json, the last version
   # Download fully downloaded, and <package>.extraction.json, the version
@@ -103,9 +102,6 @@ locals {
       {
         CONTROL_BUCKET = local.bucket_name
         LANDING_BUCKET = local.bucket_name
-        CONTROL_PREFIX = local.control_prefix
-        LANDING_PREFIX = local.landing_prefix
-        CURSOR_PREFIX  = local.cursor_prefix
         FEED           = local.feeds[function.feed].feed
         OS_PACKAGE_ID  = local.feeds[function.feed].package_id
         # What the code on main reads today, until it reads FEED and OS_PACKAGE_ID.
@@ -114,12 +110,6 @@ locals {
       function.kind == "download" ? {
         # The parameter's name, not the key. The code reads the SecureString.
         OS_API_KEY = local.os_api_key_parameter_name
-      } : {},
-      function.kind == "extraction" && function.feed == "monthly" ? {
-        # The FULL extraction code on main reads these.
-        FULL_PACKAGE_ID     = local.feeds.monthly.package_id
-        FULL_CONTROL_PREFIX = local.control_prefix
-        FULL_LANDING_PREFIX = local.landing_prefix
       } : {},
     )
   }
@@ -149,9 +139,9 @@ locals {
   # terraform/groups/aurora names the endpoint address-lookup-<env>-ssm and its
   # security group address-lookup-<env>-ssm-endpoint. Private DNS is off.
   ssm_endpoint_name = "address-lookup-${var.environment}-ssm"
-  ssm_endpoint_url  = "https://${data.aws_vpc_endpoint.ssm.dns_entry[0].dns_name}"
+  ssm_endpoint_url  = local.upload_enabled ? "https://${data.aws_vpc_endpoint.ssm[0].dns_entry[0].dns_name}" : null
 
-  dns_servers = [for server in data.aws_vpc_dhcp_options.vpc.domain_name_servers : server if server != "AmazonProvidedDNS"]
+  dns_servers = [for server in flatten(data.aws_vpc_dhcp_options.vpc[*].domain_name_servers) : server if server != "AmazonProvidedDNS"]
   dns_egress = {
     for pair in setproduct(local.dns_servers, ["udp", "tcp"]) :
     "${pair[1]}-${pair[0]}" => { cidr_ipv4 = "${pair[0]}/32", ip_protocol = pair[1] }

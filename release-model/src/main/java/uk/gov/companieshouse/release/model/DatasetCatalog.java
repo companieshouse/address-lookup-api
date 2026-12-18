@@ -65,7 +65,7 @@ public final class DatasetCatalog {
         return TABLES;
     }
 
-    /** The datasets the import Lambda loads; the FULL procedures use os_control.schema_contract. */
+    /** The datasets in the pinned catalog; the FULL procedures use os_control.schema_contract. */
     public static List<Dataset> datasets() {
         return TABLES.stream()
                 .map(table -> Dataset.named(table.name()))

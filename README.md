@@ -255,7 +255,7 @@ public postcode lookup service (same status codes; for 200 responses, the same s
 Configure only the settings for the component you run. The database-backed
 API does not require `OS_API_KEY`; its lookups read only the database.
 `make db-reset` does require it (environment or `../.env`) because it
-downloads the Royal Mail CSVs for the local seed. Acquisition and importer settings
+downloads the Royal Mail CSVs for the local seed. Acquisition settings
 below apply to the separate upstream pipeline.
 
 Supply secrets through the approved environment or secret store. Do not put
@@ -339,7 +339,7 @@ and missing primary CSVs.
 This repository does not define the Step Function that invokes extraction, so nothing
 here acts on the split yet; its retry policy must be agreed against these names.
 
-### Import and release settings
+### Landing key layout
 
 Landing key support recognises all six Royal Mail, Built Address and Prebuild Address
 feature types, including package `26088`. Primary FULL CSVs use
@@ -347,29 +347,11 @@ feature types, including package `26088`. Primary FULL CSVs use
 database loader. COU CSVs and optional FULL side files use
 `landing/<feed>/<packageId>/<versionId>/downloads/<feature type>/<entry>.csv`.
 `KeyLayout` puts every Landing key under `landing/` and every Control key (cursors,
-reconciliation, checksum evidence) under `control/`, the fixed prefixes of the
-acquisition bucket in `terraform/groups/s3`.
+checksum evidence) under `control/`, the fixed prefixes of the acquisition bucket in
+`terraform/groups/s3`.
 `KeyLayout.LandingObject.isMainCsv()` identifies `<feature type>.csv`; other safe
 CSV entry names are supported as sub-tables. FULL versions extracted with the earlier
 nested primary-CSV layout need their output relocated or re-extracted before database import.
-
-The importer reads `lambdas/import/src/main/resources/importer.properties`
-and requires both `CONTROL_BUCKET` for reconciliation cursors and `LANDING_BUCKET`
-for manifests and scanned data.
-It lists only data-package manifests for processing, validates their package/version
-against the Landing key, and skips finished releases by manifest key before parsing.
-`MAX_PRIMARY_CSV_BYTES` belongs to the release-core local CSV reader.
-These settings do not control the local CSV seed; see `LOCAL_SEED_DIR` and
-`make db-reset` in `COMMANDS.md`.
-
-| Variable | Purpose | Default or requirement |
-| --- | --- | --- |
-| `AWS_REGION` | AWS region used by the importer and AWS clients. | Required by the importer; normally supplied by Lambda. |
-| `JDBC_URL` | Importer's PostgreSQL JDBC URL. | Required for the importer. |
-| `DB_USER` | Importer's database username. | Required for the importer. |
-| `DB_PASSWORD` | Importer's database password. | Required for the importer; supply securely. |
-| `IMPORTER_SWEEP_LIMIT` | Maximum manifests considered per feed in an import sweep; other Landing objects do not consume slots. | `20` |
-| `MAX_PRIMARY_CSV_BYTES` | Release-core local primary CSV size limit, in bytes. | `536870912` (512 MiB) |
 
 ### Database bootstrap Lambda
 

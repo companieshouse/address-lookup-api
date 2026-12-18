@@ -6,10 +6,11 @@ locals {
 
   tags = merge(module.iac_tags.tags, module.owner_tags.tags)
 
-  stack_secrets_path    = "applications/${var.aws_profile}/${var.environment}/${local.stack_name}-stack"
-  database_secrets_path = "${local.stack_secrets_path}/${local.database_service_name}"
-  stack_secrets         = data.vault_generic_secret.stack_secrets.data
-  database_secrets      = data.vault_generic_secret.database_secrets.data
+  stack_secrets_path       = "applications/${var.aws_profile}/${var.environment}/${local.stack_name}-stack"
+  database_secrets_path    = "${local.stack_secrets_path}/${local.database_service_name}"
+  acquisition_secrets_path = "${local.stack_secrets_path}/address-lookup-acquisition"
+  stack_secrets            = data.vault_generic_secret.stack_secrets.data
+  database_secrets         = data.vault_generic_secret.database_secrets.data
 
   vpc_name            = local.stack_secrets["vpc_name"]
   data_subnet_pattern = local.database_secrets["data_subnet_pattern"]
@@ -96,7 +97,6 @@ locals {
     key => "${local.landing_prefix}${local.feeds[function.feed].prefix}/${local.feeds[function.feed].package_id}/"
   }
 
-  os_api_key_secret_name = coalesce(var.os_api_key_secret_name, "address-lookup/${var.environment}/os-api-key")
 
   env_vars = {
     for key, function in local.functions : key => merge(
@@ -112,9 +112,8 @@ locals {
         OS_PACKAGES = "${local.feeds[function.feed].package_id}=${local.feeds[function.feed].prefix}"
       },
       function.kind == "download" ? {
-        # The secret's name, not the key: the code reads it through
-        # /aws/reference/secretsmanager/<name> (ALS-142).
-        OS_API_KEY = local.os_api_key_secret_name
+        # The parameter's name, not the key. The code reads the SecureString.
+        OS_API_KEY = local.os_api_key_parameter_name
       } : {},
       function.kind == "extraction" && function.feed == "monthly" ? {
         # The FULL extraction code on main reads these.
@@ -142,6 +141,10 @@ locals {
   # Written by terraform/groups/aurora from Vault, as {"username","password","jdbcUrl"}.
   upload_credentials_parameter_name = "/address-lookup/${var.environment}/db/upload"
   upload_credentials_parameter_arn  = "${local.parameter_arn_prefix}${local.upload_credentials_parameter_name}"
+
+  acquisition_parameter_prefix = "address-lookup/${var.environment}/acquisition"
+  os_api_key_parameter_name    = "/${local.acquisition_parameter_prefix}/os-api-key"
+  os_api_key_parameter_arn     = "${local.parameter_arn_prefix}${local.os_api_key_parameter_name}"
 
   # terraform/groups/aurora names the endpoint address-lookup-<env>-ssm and its
   # security group address-lookup-<env>-ssm-endpoint. Private DNS is off.

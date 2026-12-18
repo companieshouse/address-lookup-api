@@ -8,20 +8,11 @@ data "vault_generic_secret" "database_secrets" {
   path = local.database_secrets_path
 }
 
-# The OS Data Hub API key, read by the Download functions at run time (ALS-142).
-# It is created outside Terraform, so the key never reaches the state.
-data "aws_secretsmanager_secret" "os_api_key" {
+# The OS Data Hub API key (key os_api_key), copied to Parameter Store in main.tf.
+data "vault_generic_secret" "acquisition_secrets" {
   count = local.download_enabled ? 1 : 0
 
-  name = local.os_api_key_secret_name
-}
-
-# The secret's customer managed key, if it has one. With the AWS managed key
-# (aws/secretsmanager) no KMS grant is needed.
-data "aws_kms_key" "os_api_key" {
-  count = local.download_enabled && try(length(data.aws_secretsmanager_secret.os_api_key[0].kms_key_id), 0) > 0 ? 1 : 0
-
-  key_id = data.aws_secretsmanager_secret.os_api_key[0].kms_key_id
+  path = local.acquisition_secrets_path
 }
 
 # Created by terraform/groups/s3 (ALS-139), which must be applied first: the

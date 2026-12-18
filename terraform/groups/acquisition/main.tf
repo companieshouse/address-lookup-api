@@ -33,3 +33,18 @@ module "owner_tags" {
 
   platform_owner = "development"
 }
+
+# Vault stays the source of truth. Terraform copies the OS Data Hub API key into
+# the SecureString /address-lookup/<environment>/acquisition/os-api-key, as the
+# ecs-service and aurora groups do. Download reads it at run time.
+module "secrets" {
+  count = local.download_enabled ? 1 : 0
+
+  source = "git@github.com:companieshouse/terraform-modules//aws/parameter-store?ref=1.0.442"
+
+  name_prefix = local.acquisition_parameter_prefix
+  kms_key_id  = data.aws_kms_key.environment.id
+  secrets = {
+    "os-api-key" = data.vault_generic_secret.acquisition_secrets[0].data["os_api_key"]
+  }
+}

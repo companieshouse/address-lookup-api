@@ -46,12 +46,6 @@ variable "os_package_ids" {
   }
 }
 
-variable "os_api_key_secret_name" {
-  type        = string
-  description = "Name of the Secrets Manager secret holding the OS Data Hub API key, read by the Download functions. Defaults to address-lookup/<environment>/os-api-key"
-  default     = null
-}
-
 variable "aws_region" {
   type        = string
   description = "The AWS region in which resources will be created"

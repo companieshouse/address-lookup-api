@@ -54,7 +54,7 @@ functions ALS-157.
 | `FEED` | all | `COU` or `MONTHLY` |
 | `OS_PACKAGE_ID` | all | `26088` (COU) or `26094` (monthly), from `os_package_ids` |
 | `OS_PACKAGES` | all | `<package>=<feed prefix>`, for example `26088=daily_cou`. What the code on main reads until it moves to `FEED` and `OS_PACKAGE_ID`; remove it then |
-| `OS_API_KEY` | download | The Secrets Manager secret **name** (`os_api_key_secret_name`, default `address-lookup/<env>/os-api-key`). The code reads it through `/aws/reference/secretsmanager/<name>` (ALS-142) |
+| `OS_API_KEY` | download | The SecureString **name** `/address-lookup/<env>/acquisition/os-api-key`, not the key. The code reads the parameter |
 | `FULL_PACKAGE_ID`, `FULL_CONTROL_PREFIX`, `FULL_LANDING_PREFIX` | extraction-monthly | `26094`, `control/`, `landing/` (read by the FULL extraction code on main) |
 | `DB_CREDENTIALS_PARAMETER` | upload | `/address-lookup/<env>/db/upload` (SecureString `{"username","password","jdbcUrl"}`) |
 | `AWS_ENDPOINT_URL_SSM` | upload | The aurora group's SSM endpoint (private DNS is off) |
@@ -71,10 +71,8 @@ IAM limits each function to:
   `versionId`;
 * `s3:PutObjectTagging` for Download, which tags each ZIP `retention=download`
   so the `terraform/groups/s3` lifecycle rule expires it;
-* for Download, `ssm:GetParameter` on the secret's
-  `/aws/reference/secretsmanager/` path, `secretsmanager:GetSecretValue` on the
-  secret, and `kms:Decrypt` through Secrets Manager if the secret has a
-  customer managed key.
+* for Download, `ssm:GetParameter` on `/address-lookup/<env>/acquisition/os-api-key`
+  and `kms:Decrypt` on the environment KMS key through SSM only.
 
 ## Deviations from the design
 
@@ -97,10 +95,10 @@ IAM limits each function to:
 
 When Download is released:
 
-2. The Secrets Manager secret `address-lookup/<env>/os-api-key` (or
-   `os_api_key_secret_name`) exists and holds the OS Data Hub API key. No
-   Terraform creates it, so the key never reaches the state. The plan fails
-   until it exists.
+2. Vault `applications/<profile>/<env>/common-services-stack/address-lookup-acquisition`
+   has the key `os_api_key`. The plan fails until it exists. This group copies it
+   to the SecureString `/address-lookup/<env>/acquisition/os-api-key`, as the
+   ecs-service and aurora groups do. To rotate, change Vault and apply this group.
 
 When Upload is released:
 

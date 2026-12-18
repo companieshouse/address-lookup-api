@@ -9,9 +9,8 @@
 # package prefix. Only the cursors live in Control.
 
 locals {
-  s3_via_service             = "s3.${var.aws_region}.amazonaws.com"
-  ssm_via_service            = "ssm.${var.aws_region}.amazonaws.com"
-  secretsmanager_via_service = "secretsmanager.${var.aws_region}.amazonaws.com"
+  s3_via_service  = "s3.${var.aws_region}.amazonaws.com"
+  ssm_via_service = "ssm.${var.aws_region}.amazonaws.com"
 
   log_group_arns = {
     for key, name in local.lambda_names :
@@ -30,8 +29,6 @@ locals {
 
   # Download and Extraction read and write their cursors (local.cursor_keys).
   cursor_actions = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
-
-  os_api_key_reference_arn = "${local.parameter_arn_prefix}/aws/reference/secretsmanager/${local.os_api_key_secret_name}"
 }
 
 data "aws_iam_policy_document" "acquisition" {
@@ -88,43 +85,31 @@ data "aws_iam_policy_document" "acquisition" {
     resources = ["${local.log_group_arns[each.key]}:*"]
   }
 
-  # Download reads the OS API key through the Parameter Store reference to the
-  # secret (ALS-142).
-  dynamic "statement" {
-    for_each = each.value.kind == "download" ? [each.key] : []
-
-    content {
-      sid       = "ReadOsApiKeyReference"
-      effect    = "Allow"
-      actions   = ["ssm:GetParameter"]
-      resources = [local.os_api_key_reference_arn]
-    }
-  }
-
+  # Download reads the OS API key SecureString (main.tf).
   dynamic "statement" {
     for_each = each.value.kind == "download" ? [each.key] : []
 
     content {
       sid       = "ReadOsApiKey"
       effect    = "Allow"
-      actions   = ["secretsmanager:GetSecretValue"]
-      resources = [data.aws_secretsmanager_secret.os_api_key[0].arn]
+      actions   = ["ssm:GetParameter"]
+      resources = [local.os_api_key_parameter_arn]
     }
   }
 
   dynamic "statement" {
-    for_each = each.value.kind == "download" ? data.aws_kms_key.os_api_key : []
+    for_each = each.value.kind == "download" ? [each.key] : []
 
     content {
       sid       = "DecryptOsApiKey"
       effect    = "Allow"
       actions   = ["kms:Decrypt"]
-      resources = [statement.value.arn]
+      resources = [data.aws_kms_key.environment.arn]
 
       condition {
         test     = "StringEquals"
         variable = "kms:ViaService"
-        values   = [local.secretsmanager_via_service]
+        values   = [local.ssm_via_service]
       }
     }
   }

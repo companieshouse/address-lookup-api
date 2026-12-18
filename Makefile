@@ -15,6 +15,11 @@ db_operation_lambda_module   := lambdas/db-operation
 db_operation_lambda_jar      := address-lookup-lambda-db-operation
 db_operation_lambda_artifact := address-lookup-db-operation
 
+# The Upload Lambda applies COUs to the active tables (lambdas/upload/version).
+upload_lambda_module   := lambdas/upload
+upload_lambda_jar      := address-lookup-lambda-upload-latest
+upload_lambda_artifact := address-lookup-upload
+
 # Flyway migrations in database/migrations, released on the db-schema-X.Y.Z tag
 # stream. Local repeatable seeds in database/local are never packaged.
 db_schema_artifact  := address-lookup-db-schema
@@ -58,6 +63,7 @@ clean:
 	rm -f $(artifact_name)-*.zip
 	rm -f $(db_bootstrap_lambda_artifact)-*.zip
 	rm -f $(db_operation_lambda_artifact)-*.zip
+	rm -f $(upload_lambda_artifact)-*.zip
 	rm -f $(db_schema_artifact)-*.zip
 	rm -f $(artifact_name).jar
 	rm -rf ./build-*
@@ -217,6 +223,27 @@ endif
 	$(MVN) versions:set -DnewVersion=$(version) -DgenerateBackupPoms=false
 	$(MVN) -pl $(db_operation_lambda_module) -am package -DskipTests=true
 	cp ./$(db_operation_lambda_module)/target/$(db_operation_lambda_jar)-$(version)-lambda.jar ./$(db_operation_lambda_artifact)-$(version).zip
+
+.PHONY: package-upload-lambda
+package-upload-lambda:
+	@# Help: Build the Upload Lambda release as $(upload_lambda_artifact)-<version>.zip
+ifndef version
+	$(error No version given. Aborting)
+endif
+	$(info Packaging Upload Lambda version: $(version))
+	$(MVN) versions:set -DnewVersion=$(version) -DgenerateBackupPoms=false
+	$(MVN) -pl $(upload_lambda_module) -am package -Dskip.unit.tests=true -Dskip.integration.tests=true
+	cp ./$(upload_lambda_module)/target/$(upload_lambda_jar).jar ./$(upload_lambda_artifact)-$(version).zip
+
+.PHONY: test-upload-lambda
+test-upload-lambda:
+	@# Help: Run Upload Lambda unit tests (no Docker required)
+	$(MVN) -pl $(upload_lambda_module) -am test -Dskip.integration.tests=true
+
+.PHONY: test-upload-lambda-integration
+test-upload-lambda-integration:
+	@# Help: Run Upload Lambda integration tests against PostGIS (requires Docker)
+	$(MVN) -pl $(upload_lambda_module) -am verify -Dskip.unit.tests=true
 
 .PHONY: package-db-schema
 package-db-schema:

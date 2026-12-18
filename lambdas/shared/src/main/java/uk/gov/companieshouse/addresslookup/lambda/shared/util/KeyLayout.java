@@ -88,13 +88,6 @@ public class KeyLayout {
                 + ".extraction.json";
     }
 
-    public static String reconciliationCursorKey(String name) {
-        return CONTROL_PREFIX
-                + "reconciliation/"
-                + requireComponent(name, "reconciliation name")
-                + JSON_EXTENSION;
-    }
-
     public static String checksumKey(String key) {
         return CONTROL_PREFIX
                 + "metadata/checksums/"

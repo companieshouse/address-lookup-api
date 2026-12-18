@@ -15,13 +15,11 @@
 
     <modules>
         <module>release-model</module>
-        <module>release-core</module>
         <module>address-lookup-api</module>
         <module>lambdas/shared</module>
         <module>lambdas/download</module>
         <module>lambdas/extraction</module>
         <module>lambdas/scan</module>
-        <module>lambdas/import</module>
         <module>lambdas/db-bootstrap</module>
         <module>lambdas/db-operation</module>
     </modules>

@@ -9,8 +9,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.IntConsumer;
 import java.util.function.UnaryOperator;
@@ -174,7 +177,12 @@ public final class ReleaseStore {
     }
 
     public List<String> keys(String bucket, String prefix) {
-        var keys = new ArrayList<String>();
+        return new ArrayList<>(keysWithLastModified(bucket, prefix).keySet());
+    }
+
+    /** Every key under the prefix, in listing order, with its S3 LastModified time. */
+    public Map<String, Instant> keysWithLastModified(String bucket, String prefix) {
+        var keys = new LinkedHashMap<String, Instant>();
         String token = null;
         do {
             var page =
@@ -184,7 +192,7 @@ public final class ReleaseStore {
                                     .prefix(prefix)
                                     .continuationToken(token)
                                     .build());
-            page.contents().forEach(o -> keys.add(o.key()));
+            page.contents().forEach(o -> keys.put(o.key(), o.lastModified()));
             token = page.nextContinuationToken();
         } while (token != null);
         return keys;

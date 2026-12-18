@@ -34,8 +34,8 @@ class StructuredLoggingTest {
             var configurator = new JoranConfigurator();
             configurator.setContext(productionContext);
             configurator.doConfigure(productionConfiguration);
-            var consoleAppender = (OutputStreamAppender<ILoggingEvent>)
-                    productionContext.getLogger("uk.gov").getAppender("ConsoleAppender");
+            var consoleAppender =
+                    (OutputStreamAppender<ILoggingEvent>) productionContext.getLogger("uk.gov").getAppender("ConsoleAppender");
             assertNotNull(consoleAppender);
             assertTrue(consoleAppender.isStarted());
 
@@ -62,4 +62,3 @@ class StructuredLoggingTest {
         }
     }
 }
-

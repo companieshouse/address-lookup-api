@@ -128,7 +128,7 @@ class DiscoveryServiceTest {
     @Mock private UUID testUUID;
 
     @BeforeEach
-    void setUp() throws Exception{
+    void setUp() throws Exception {
         when(properties.datasets())
                 .thenReturn(
                         List.of(
@@ -169,9 +169,9 @@ class DiscoveryServiceTest {
                 .thenAnswer(
                         call -> {
                             call.getArgument(0, GetObjectRequest.class)
-                                            .key()
-                                            .replace("control/cursors/", "")
-                                            .replace(".json", "");
+                                    .key()
+                                    .replace("control/cursors/", "")
+                                    .replace(".json", "");
                             return TestUtils.createResponseInputStream(
                                     "INVALID JSON");
                         });
@@ -406,8 +406,7 @@ class DiscoveryServiceTest {
                         jsonFileToJsonNode(
                                 "OsData/COU/add_isl_royalmailaddress_orderSummary.json", JSON));
 
-        assertThrows(PermanentFailureException.class, () ->
-                discoveryService.discover(COU_REQUEST_JSON));
+        assertThrows(PermanentFailureException.class, () -> discoveryService.discover(COU_REQUEST_JSON));
 
         verify(s3Client).getObject(request);
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/150035");
@@ -445,8 +444,7 @@ class DiscoveryServiceTest {
                 .thenReturn(
                         "https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}");
 
-        assertThrows(PermanentFailureException.class, () ->
-                discoveryService.discover(FULL_REQUEST_JSON));
+        assertThrows(PermanentFailureException.class, () -> discoveryService.discover(FULL_REQUEST_JSON));
 
         verify(osClient).json("https://api.os.uk/downloads/v1/dataPackages/20780/versions/130989");
         verify(osClient)
@@ -567,15 +565,15 @@ class DiscoveryServiceTest {
 
         when(properties.controlBucket()).thenReturn(CONTROL_BUCKET);
 
-        PermanentFailureException exception = assertThrows(PermanentFailureException.class, () ->
-                    discoveryService.discover(COU_REQUEST_JSON));
-       assertTrue(exception.getMessage().contains("The active.json Cursor file could not be found in the S3 bucket."));
+        PermanentFailureException exception =
+                assertThrows(PermanentFailureException.class, () -> discoveryService.discover(COU_REQUEST_JSON));
+        assertTrue(exception.getMessage().contains("The active.json Cursor file could not be found in the S3 bucket."));
         verify(s3Client)
-                    .getObject(
-                            GetObjectRequest.builder()
-                                    .bucket(CONTROL_BUCKET)
-                                    .key(CURSOR_KEY)
-                                    .build());
+                .getObject(
+                        GetObjectRequest.builder()
+                                .bucket(CONTROL_BUCKET)
+                                .key(CURSOR_KEY)
+                                .build());
     }
 
     @Test
@@ -671,8 +669,8 @@ class DiscoveryServiceTest {
                                 "OsData/COU/previous-data-package-20780-version-150035-data.json",
                                 JSON));
 
-        PermanentFailureException exception = assertThrows(PermanentFailureException.class, () ->
-                discoveryService.discover(COU_REQUEST_JSON));
+        PermanentFailureException exception =
+                assertThrows(PermanentFailureException.class, () -> discoveryService.discover(COU_REQUEST_JSON));
 
         assertTrue(exception.getMessage().contains("No Package Version Data for"
                 + " [https://api.os.uk/downloads/v1/dataPackages/20780/versions/150104]"));
@@ -730,7 +728,7 @@ class DiscoveryServiceTest {
         method.setAccessible(true);
         JsonNode manifestNode = JSON.readTree(readFileFromClasspath("example-download-lambda/download-test-manifest.json"));
 
-        UUID uuid = (UUID)(method.invoke(discoveryService, manifestNode));
+        UUID uuid = (UUID) (method.invoke(discoveryService, manifestNode));
 
         assertNotNull(uuid);
         assertFalse(uuid.toString().isBlank());
@@ -768,7 +766,8 @@ class DiscoveryServiceTest {
         JsonNode manifestNode = JSON.readTree(readFileFromClasspath("example-download-lambda/download-test-manifest.json"));
 
         ObjectMapper mockJson = mock(ObjectMapper.class);
-        when(mockJson.writeValueAsString(any(JsonNode.class))).thenThrow(new JsonParseException(null, "Error writing manifest String"));
+        when(mockJson.writeValueAsString(any(JsonNode.class)))
+                .thenThrow(new JsonParseException(null, "Error writing manifest String"));
 
         discoveryService = new DiscoveryService(s3Client, osClient, properties, mockJson);
 
@@ -808,9 +807,9 @@ class DiscoveryServiceTest {
     @ParameterizedTest
     @CsvSource(
             value = {
-                "NULL, Missing OS_PACKAGE_ID",
-                "'', Missing OS_PACKAGE_ID",
-                "../26094, 'Invalid OS_PACKAGE_ID: expected digits only'"
+                    "NULL, Missing OS_PACKAGE_ID",
+                    "'', Missing OS_PACKAGE_ID",
+                    "../26094, 'Invalid OS_PACKAGE_ID: expected digits only'"
             },
             nullValues = "NULL")
     void missingOrInvalidOsPackageIdFailsAtStartUp(String osPackageId, String expectedMessage) {
@@ -878,7 +877,7 @@ class DiscoveryServiceTest {
         try {
             method.invoke(discoveryService, payload, bucket, key);
         } catch (InvocationTargetException e) {
-            throw (Exception)e.getCause();
+            throw (Exception) e.getCause();
         }
 
     }
@@ -886,24 +885,24 @@ class DiscoveryServiceTest {
     private record S3PutRequestBodyMatcher<T>(String expectedBodyJson, Class<T> clazz) implements ArgumentMatcher<RequestBody> {
 
         @Override
-            public boolean matches(RequestBody requestBody) {
-                boolean valid = false;
-                try {
-                    T expected = JSON.readValue(expectedBodyJson, clazz);
-                    T test = JSON.readValue(requestBody.contentStreamProvider().newStream(), clazz);
-                    if (expected != null && expected.equals(test)) {
-                        valid = true;
-                    }
-                } catch (Exception exception) {
-                    exception.printStackTrace();
-                    return false;
+        public boolean matches(RequestBody requestBody) {
+            boolean valid = false;
+            try {
+                T expected = JSON.readValue(expectedBodyJson, clazz);
+                T test = JSON.readValue(requestBody.contentStreamProvider().newStream(), clazz);
+                if (expected != null && expected.equals(test)) {
+                    valid = true;
                 }
-                return valid;
+            } catch (Exception exception) {
+                exception.printStackTrace();
+                return false;
             }
-
-            @Override
-            public Class<RequestBody> type() {
-                return RequestBody.class;
-            }
+            return valid;
         }
+
+        @Override
+        public Class<RequestBody> type() {
+            return RequestBody.class;
+        }
+    }
 }

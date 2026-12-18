@@ -109,12 +109,12 @@ public final class DiscoveryService {
     }
 
     public DownloadPlan discover(Map<String, Object> event) throws PermanentFailureException,
-            TransientFailureException {
+            TransientFailureException, NeedsAttentionException {
         return discover(detail(event));
     }
 
     public DownloadPlan discover(String event) throws PermanentFailureException,
-            TransientFailureException {
+            TransientFailureException, NeedsAttentionException {
         JsonNode input;
         try {
             input = detail(event);
@@ -125,7 +125,7 @@ public final class DiscoveryService {
     }
 
     private DownloadPlan discover(JsonNode input) throws PermanentFailureException,
-            TransientFailureException {
+            TransientFailureException, NeedsAttentionException {
         SupplyType mode = deriveMode(input);
 
         LOG.debug("Starting discovery", Map.of("mode", mode.name()));
@@ -161,8 +161,7 @@ public final class DiscoveryService {
             packageId = osPackageId;
             cursor = getCurrentCursor(packageId);
             check(
-                    packageId.equals(cursor.dataPackageId()), () ->
-                    PermanentFailureException.builder()
+                    packageId.equals(cursor.dataPackageId()), () -> PermanentFailureException.builder()
                             .description("Cursor package ID does not match configured package")
                             .build());
 
@@ -178,7 +177,7 @@ public final class DiscoveryService {
 
         check(
                 packageVersionData != null, () -> PermanentFailureException.builder()
-                .description(String.format("No Package Version Data for [%s]", urlPackageVersionData))
+                        .description(String.format("No Package Version Data for [%s]", urlPackageVersionData))
                         .build());
 
         LOG.debug(
@@ -229,8 +228,7 @@ public final class DiscoveryService {
         // Each *_orderSummary.json is a file to download, like a ZIP. Discovery writes none of them.
         Map<String, Download> orderSummaryDownloads = new HashMap<>();
         datasetDownloadsMap.forEach(
-                (dataset, downloads) ->
-                        orderSummaryDownloads.put(dataset.name(), downloads.orderSummaryDownload()));
+                (dataset, downloads) -> orderSummaryDownloads.put(dataset.name(), downloads.orderSummaryDownload()));
 
         return new DownloadPlan(releaseManifest, orderSummaryDownloads);
     }
@@ -295,7 +293,8 @@ public final class DiscoveryService {
         }
     }
 
-    private String getNextVersionUrl(@NotNull VersionCursor cursor) throws PermanentFailureException, TransientFailureException {
+    private String getNextVersionUrl(@NotNull VersionCursor cursor)
+            throws PermanentFailureException, TransientFailureException, NeedsAttentionException {
         String urlForPrevious =
                 generatePackageVersionDataOsUrl(
                         cursor.lastProcessedVersionId(), cursor.dataPackageId());
@@ -308,13 +307,14 @@ public final class DiscoveryService {
         return packageVersionData.nextVersionUrl();
     }
 
-    private PackageVersionData getPackageVersionData(String url) throws PermanentFailureException, TransientFailureException {
+    private PackageVersionData getPackageVersionData(String url)
+            throws PermanentFailureException, TransientFailureException, NeedsAttentionException {
         LOG.info("Retrieving package version data", Map.of("url", sanitizeUrl(url)));
         return retrieveOSData(url, PackageVersionData.class, null);
     }
 
     private Map<DatasetDefault, DownloadDoublet> verifyPackageVersionDataAndReturnDownloads(
-            PackageVersionData packageVersionData) {
+            PackageVersionData packageVersionData) throws NeedsAttentionException {
 
         Map<DatasetDefault, DownloadDoublet> datasetDownloadsMap = new HashMap<>();
 
@@ -327,7 +327,7 @@ public final class DiscoveryService {
     }
 
     private void checkDatasets(DatasetDefault dataset, PackageVersionData packageVersionData,
-                               Map<DatasetDefault, DownloadDoublet> datasetDownloadsMap) {
+            Map<DatasetDefault, DownloadDoublet> datasetDownloadsMap) throws NeedsAttentionException {
         Download zipDownload =
                 findMatchingDownload(
                         packageVersionData, dataset.name() + ".zip");
@@ -345,21 +345,21 @@ public final class DiscoveryService {
                 dataset, new DownloadDoublet(orderSummaryDownload, zipDownload));
     }
 
-    private Download findMatchingDownload(PackageVersionData packageVersionData, String filename) {
+    private Download findMatchingDownload(PackageVersionData packageVersionData, String filename) throws NeedsAttentionException {
         return packageVersionData.downloads().stream()
                 .filter(download -> matchDownloadToDataset(download, filename))
                 .findFirst()
                 .orElseThrow(
-                        () ->
-                                new NeedsAttentionException(
-                                        NeedsAttentionException.DATASET_MISSING,
-                                        filename,
-                                        String.format("Failed to find entry for [%s]", filename),
-                                        null));
+                        () -> new NeedsAttentionException(
+                                NeedsAttentionException.DATASET_MISSING,
+                                filename,
+                                String.format("Failed to find entry for [%s]", filename),
+                                null));
     }
 
     private Map<String, OrderSummary> retrieveAndValidateOrderSummaries(
-            Map<DatasetDefault, DownloadDoublet> downloads) throws PermanentFailureException, TransientFailureException {
+            Map<DatasetDefault, DownloadDoublet> downloads)
+            throws PermanentFailureException, TransientFailureException, NeedsAttentionException {
         final Map<String, OrderSummary> orderSummaries = new HashMap<>();
 
         for (Map.Entry<DatasetDefault, DownloadDoublet> entry : downloads
@@ -370,9 +370,10 @@ public final class DiscoveryService {
         return orderSummaries;
     }
 
-    private void retrieveAndValidateOrderSummary (
+    private void retrieveAndValidateOrderSummary(
             Map.Entry<DatasetDefault, DownloadDoublet> entry,
-            Map<String, OrderSummary> orderSummaries) throws PermanentFailureException, TransientFailureException {
+            Map<String, OrderSummary> orderSummaries)
+            throws PermanentFailureException, TransientFailureException, NeedsAttentionException {
 
         String url = entry.getValue().orderSummaryDownload.url();
         String orderSummaryFileName = entry.getValue().orderSummaryDownload.fileName();
@@ -392,7 +393,7 @@ public final class DiscoveryService {
         return (dataset != null && dataset.equals(download.fileName()));
     }
 
-    private void verifyOrderSummary(OrderSummary orderSummary, DatasetDefault datasetDefault) {
+    private void verifyOrderSummary(OrderSummary orderSummary, DatasetDefault datasetDefault) throws NeedsAttentionException {
         check(
                 !StringUtils.isEmpty(orderSummary.featureName()),
                 String.format(
@@ -410,7 +411,7 @@ public final class DiscoveryService {
                     datasetDefault.name() + "_orderSummary.json",
                     String.format(
                             "Order summary version wrong, expecting [%s], actual [%s], for dataset"
-                                + " [%s]",
+                                    + " [%s]",
                             datasetDefault.version(),
                             orderSummary.schemaVersion(),
                             datasetDefault.name()),
@@ -506,18 +507,14 @@ public final class DiscoveryService {
         try {
             json = objectMapper.writeValueAsString(copyOfReleaseManifest);
         } catch (JsonProcessingException e) {
-            throw PermanentFailureException.builder().
-            description("Failed to parse manifest to derive ReleaseId")
+            throw PermanentFailureException.builder().description("Failed to parse manifest to derive ReleaseId")
                     .cause(e).build();
         }
         return UUID.nameUUIDFromBytes(json.getBytes(StandardCharsets.UTF_8));
     }
 
-
-
-
     private <T> T retrieveOSData(String url, Class<T> clazz, String listedFileName)
-            throws PermanentFailureException, TransientFailureException {
+            throws PermanentFailureException, TransientFailureException, NeedsAttentionException {
         TreeNode treeNode;
         try {
             treeNode = osClient.json(url);

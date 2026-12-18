@@ -52,9 +52,8 @@ class ReleaseManifestTest {
     @ValueSource(strings = "2026-10-05")
     void readRejectsAManifestWithPrevious(String previousDate) throws Exception {
         ObjectNode manifestNode =
-                (ObjectNode)
-                        jsonFileToJsonNode(
-                                "manifests/output-manifest-COU.json", ReleaseJson.MAPPER);
+                (ObjectNode) jsonFileToJsonNode(
+                        "manifests/output-manifest-COU.json", ReleaseJson.MAPPER);
         manifestNode.put("previous", previousDate);
 
         IllegalArgumentException exception =

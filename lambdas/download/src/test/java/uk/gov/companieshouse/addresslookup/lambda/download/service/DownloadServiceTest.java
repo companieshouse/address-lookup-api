@@ -6,10 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
@@ -183,9 +183,8 @@ final class DownloadServiceTest {
         s3.objects.put(PLAN_KEY, fixtureBytes("4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56.json"));
         when(os.download(anyString()))
                 .thenAnswer(
-                        _ ->
-                                new ByteArrayInputStream(
-                                        "wrong content".getBytes(StandardCharsets.UTF_8)));
+                        _ -> new ByteArrayInputStream(
+                                "wrong content".getBytes(StandardCharsets.UTF_8)));
         when(context.getRemainingTimeInMillis()).thenReturn(900000);
 
         var service = new DownloadService(s3.client(), os, properties());
@@ -216,9 +215,8 @@ final class DownloadServiceTest {
         s3.objects.put(PLAN_KEY, fixtureBytes("4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56.json"));
         when(os.download(anyString()))
                 .thenAnswer(
-                        _ ->
-                                new ByteArrayInputStream(
-                                        "wrong content".getBytes(StandardCharsets.UTF_8)));
+                        _ -> new ByteArrayInputStream(
+                                "wrong content".getBytes(StandardCharsets.UTF_8)));
         var service = new DownloadService(s3.client(), os, properties());
         var downloadEvent = plan();
         when(context.getRemainingTimeInMillis()).thenReturn(900000);
@@ -293,7 +291,7 @@ final class DownloadServiceTest {
         var s3 = new FakeS3();
         presentOrderSummary(s3);
         when(os.download(anyString()))
-                .thenReturn(new ByteArrayInputStream(new byte[] {1}))
+                .thenReturn(new ByteArrayInputStream(new byte[]{1}))
                 .thenReturn(new ByteArrayInputStream(zip));
         var service = new DownloadService(s3.client(), os, properties());
 
@@ -315,8 +313,7 @@ final class DownloadServiceTest {
         }
         var supplierFixed = new AtomicBoolean();
         var s3 = new FakeS3();
-        when(os.download(anyString())).thenAnswer(_ ->
-                new ByteArrayInputStream(supplierFixed.get() ? zip : new byte[] {1}));
+        when(os.download(anyString())).thenAnswer(_ -> new ByteArrayInputStream(supplierFixed.get() ? zip : new byte[]{1}));
         var service = new DownloadService(s3.client(), os, properties());
         var downloadEvent = plan(manifest);
 
@@ -392,9 +389,9 @@ final class DownloadServiceTest {
 
     @ParameterizedTest
     @CsvSource({
-        "429, IN_PROGRESS, TRANSIENT_FAILURE, 2",
-        "500, IN_PROGRESS, TRANSIENT_FAILURE, 2",
-        "400, NEEDS_ATTENTION, PERMANENT_FAILURE, 1"
+            "429, IN_PROGRESS, TRANSIENT_FAILURE, 2",
+            "500, IN_PROGRESS, TRANSIENT_FAILURE, 2",
+            "400, NEEDS_ATTENTION, PERMANENT_FAILURE, 1"
     })
     void otherOsStatusReturnsJsonInsteadOfFailing(
             int statusCode,
@@ -644,18 +641,17 @@ final class DownloadServiceTest {
         try (var _ =
                 mockConstruction(
                         StreamingS3.class,
-                        (mock, ignore) ->
-                                when(mock.putOverwrite(
-                                                any(InputStream.class),
-                                                anyString(),
-                                                anyString(),
-                                                anyString(),
-                                                isNull(),
-                                                anyLong(),
-                                                anyString()))
-                                        .thenThrow(
-                                                new StreamingS3.ExistingObjectVerificationException(
-                                                        cause)))) {
+                        (mock, ignore) -> when(mock.putOverwrite(
+                                any(InputStream.class),
+                                anyString(),
+                                anyString(),
+                                anyString(),
+                                isNull(),
+                                anyLong(),
+                                anyString()))
+                                .thenThrow(
+                                        new StreamingS3.ExistingObjectVerificationException(
+                                                cause)))) {
             var service = new DownloadService(new FakeS3().client(), os, properties());
 
             ILoggingEvent failureLog =
@@ -731,15 +727,14 @@ final class DownloadServiceTest {
         try (var _ =
                 mockConstruction(
                         StreamingS3.class,
-                        (mock, ignore) ->
-                                when(mock.putOverwrite(
-                                                any(InputStream.class),
-                                                anyString(),
-                                                anyString(),
-                                                anyString(),
-                                                isNull(),
-                                                anyLong(), anyString()))
-                                        .thenThrow(digestFailure))) {
+                        (mock, ignore) -> when(mock.putOverwrite(
+                                any(InputStream.class),
+                                anyString(),
+                                anyString(),
+                                anyString(),
+                                isNull(),
+                                anyLong(), anyString()))
+                                .thenThrow(digestFailure))) {
             var service = new DownloadService(s3.client(), os, properties());
 
             ILoggingEvent failureLog =
@@ -866,7 +861,7 @@ final class DownloadServiceTest {
 
         assertEquals(List.of(ZIP_KEY, ORDER_SUMMARY_KEY), s3.completedKeys);
         assertArrayEquals(ORDER_SUMMARY_BYTES, s3.objects.get(ORDER_SUMMARY_KEY));
-        assertEquals(DownloadService.RETENTION_TAGGING, s3.tagging.get(ORDER_SUMMARY_KEY));
+        assertEquals(FileDownloader.RETENTION_TAGGING, s3.tagging.get(ORDER_SUMMARY_KEY));
         assertEquals(
                 Map.of(StreamingS3.MD5_METADATA_KEY, md5(ORDER_SUMMARY_BYTES)),
                 s3.metadata.get(ORDER_SUMMARY_KEY));
@@ -1231,7 +1226,6 @@ final class DownloadServiceTest {
                 BUCKET,
                 "event-bus",
                 "redacted",
-                "{}",
                 512L * 1024L * 1024L,
                 datasets,
                 null,

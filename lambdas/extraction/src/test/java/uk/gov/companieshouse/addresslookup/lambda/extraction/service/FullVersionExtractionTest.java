@@ -94,7 +94,6 @@ final class FullVersionExtractionTest {
                         "landing-bucket",
                         "events",
                         "key",
-                        null,
                         1024 * 1024,
                         null,
                         null,

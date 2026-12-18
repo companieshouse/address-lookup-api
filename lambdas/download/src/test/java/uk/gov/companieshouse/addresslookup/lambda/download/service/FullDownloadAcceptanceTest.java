@@ -134,7 +134,7 @@ class FullDownloadAcceptanceTest {
 
     private void startHandler() {
         var properties = new AcquisitionProperties(
-                "test-control", LANDING_BUCKET, null, null, null, 1024 * 1024, DATASETS,
+                "test-control", LANDING_BUCKET, null, null, 1024 * 1024, DATASETS,
                 VERSION_URL_TEMPLATE, 1024 * 1024, 1, Duration.ofSeconds(1), Duration.ofSeconds(1),
                 MONTHLY, PACKAGE_ID);
         discovery = new DiscoveryService(s3, os, properties, JSON);
@@ -355,7 +355,7 @@ class FullDownloadAcceptanceTest {
                   "recordCount" : 1
                 }
                 """.formatted(dataset.replace('_', '-'), dataset.contains("_isl_") ? "4258" : "27700",
-                        dataset.endsWith("royalmailaddress") ? "2.0" : "3.0").getBytes(UTF_8);
+                dataset.endsWith("royalmailaddress") ? "2.0" : "3.0").getBytes(UTF_8);
     }
 
     private static void assertComplete(DownloadResponse response) {
@@ -392,5 +392,3 @@ class FullDownloadAcceptanceTest {
         @Serial private static final long serialVersionUID = 1L;
     }
 }
-
-

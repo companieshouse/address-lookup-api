@@ -4,9 +4,10 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsHttpStatusExceptio
 
 /**
  * A failure that a person must look at. The run returns NEEDS_ATTENTION instead of failing. The
- * file is downloaded again on every later run.
+ * file is downloaded again on every later run. It is checked, because the Handler and
+ * DownloadService must always turn it into a NEEDS_ATTENTION result.
  */
-public final class NeedsAttentionException extends RuntimeException {
+public final class NeedsAttentionException extends Exception {
     public static final String OS_ACCESS_DENIED = "OS_ACCESS_DENIED";
     public static final String OS_FILE_NOT_FOUND = "OS_FILE_NOT_FOUND";
     public static final String UNSUPPORTED_SCHEMA_VERSION = "UNSUPPORTED_SCHEMA_VERSION";
@@ -53,4 +54,3 @@ public final class NeedsAttentionException extends RuntimeException {
         return fileName;
     }
 }
-

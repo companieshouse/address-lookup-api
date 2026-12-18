@@ -13,4 +13,3 @@ public final class OsHttpStatusException extends IllegalArgumentException {
         return statusCode;
     }
 }
-

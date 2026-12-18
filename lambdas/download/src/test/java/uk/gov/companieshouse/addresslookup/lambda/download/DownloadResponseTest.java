@@ -3,11 +3,11 @@ package uk.gov.companieshouse.addresslookup.lambda.download;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadResponse;
 import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport;
 import uk.gov.companieshouse.release.model.SupplyType;
-import java.util.List;
 
 class DownloadResponseTest {
     @Test
@@ -59,14 +59,14 @@ class DownloadResponseTest {
         assertEquals(
                 RuntimeSupport.JSON.readTree(
                         """
-                        {"status":"NEEDS_ATTENTION","mode":"FULL","feed":"MONTHLY",\
-                        "reason":"DOWNLOAD_FAILED",\
-                        "version":{"data_package":"26094","version_id":"158437"},\
-                        "filesDone":10,"filesRemaining":2,"failed":[\
-                        {"file":"add_isl_royalmailaddress.zip","needsAttention":true,\
-                        "lastError":"HTTP 404"},\
-                        {"file":"add_isl_royalmailaddress_orderSummary.json",\
-                        "needsAttention":false,"lastError":"Not started"}]}"""),
+                                {"status":"NEEDS_ATTENTION","mode":"FULL","feed":"MONTHLY",\
+                                "reason":"DOWNLOAD_FAILED",\
+                                "version":{"data_package":"26094","version_id":"158437"},\
+                                "filesDone":10,"filesRemaining":2,"failed":[\
+                                {"file":"add_isl_royalmailaddress.zip","needsAttention":true,\
+                                "lastError":"HTTP 404"},\
+                                {"file":"add_isl_royalmailaddress_orderSummary.json",\
+                                "needsAttention":false,"lastError":"Not started"}]}"""),
                 RuntimeSupport.JSON.valueToTree(downloadResponse));
     }
 }

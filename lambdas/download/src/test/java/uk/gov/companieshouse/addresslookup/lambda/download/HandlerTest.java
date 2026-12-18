@@ -13,7 +13,9 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.amazonaws.services.lambda.runtime.Context;
 import com.fasterxml.jackson.databind.JsonNode;
-
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,7 +28,6 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.s3.model.S3Exception;
-
 import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadPlan;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadResponse;
 import uk.gov.companieshouse.addresslookup.lambda.download.service.DiscoveryService;
@@ -42,10 +43,6 @@ import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.ReleaseManifest;
 import uk.gov.companieshouse.release.model.SupplyType;
 
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Stream;
-
 @ExtendWith(MockitoExtension.class)
 class HandlerTest {
 
@@ -54,21 +51,18 @@ class HandlerTest {
     private static final String RELEASE_ID = "4b845f1a-b0dc-33f1-b76b-b76bb7cd0c56";
     private static final String DATASET_NAME = "add_gb_royalmailaddress";
 
-    @Mock
-    private DownloadService downloadService;
+    @Mock private DownloadService downloadService;
 
-    @Mock
-    private DiscoveryService discoveryService;
+    @Mock private DiscoveryService discoveryService;
 
-    @Mock
-    private Context context;
+    @Mock private Context context;
 
     private Handler handler;
 
     private static final Map<String, Object> TEST_FULL_UPDATE_CURSOR_JSON =
             Map.of("dataPackageId", "20780",
-            "lastProcessedVersionId", "130989",
-            "lastProcessedDate", "2026-05-01");
+                    "lastProcessedVersionId", "130989",
+                    "lastProcessedDate", "2026-05-01");
 
     private static final String FEED = "MONTHLY";
 
@@ -134,10 +128,10 @@ class HandlerTest {
         assertEquals(
                 RuntimeSupport.JSON.readTree(
                         """
-                        {"status":"NEEDS_ATTENTION","mode":"FULL","feed":"MONTHLY",\
-                        "reason":"FEED_MISMATCH",\
-                        "version":{"data_package":"26088","version_id":"158759"},\
-                        "filesDone":0,"filesRemaining":0,"failed":[]}"""),
+                                {"status":"NEEDS_ATTENTION","mode":"FULL","feed":"MONTHLY",\
+                                "reason":"FEED_MISMATCH",\
+                                "version":{"data_package":"26088","version_id":"158759"},\
+                                "filesDone":0,"filesRemaining":0,"failed":[]}"""),
                 response);
         verifyNoInteractions(downloadService);
     }

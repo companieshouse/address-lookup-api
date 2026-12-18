@@ -64,7 +64,6 @@ class ScanResultsServiceTest {
                         BUCKET,
                         "event-bus",
                         null,
-                        null,
                         1024L,
                         null,
                         null,

@@ -206,7 +206,7 @@ final class StreamingS3Test {
     @ValueSource(longs = {0, -1})
     void rejectsInvalidExpectedSizeBeforeStartingUpload(long expectedSizeBytes) {
         var s3 = mock(S3Client.class);
-        var source = new ByteArrayInputStream(new byte[] {1});
+        var source = new ByteArrayInputStream(new byte[]{1});
         var upload = new StreamingS3(s3, () -> 900_000);
 
         assertThrows(IllegalArgumentException.class,

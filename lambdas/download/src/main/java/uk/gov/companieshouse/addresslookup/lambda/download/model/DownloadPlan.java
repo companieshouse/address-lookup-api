@@ -10,4 +10,3 @@ import uk.gov.companieshouse.release.model.ReleaseManifest;
  * manifest does not change.
  */
 public record DownloadPlan(ReleaseManifest manifest, Map<String, Download> orderSummaryDownloads) {}
-

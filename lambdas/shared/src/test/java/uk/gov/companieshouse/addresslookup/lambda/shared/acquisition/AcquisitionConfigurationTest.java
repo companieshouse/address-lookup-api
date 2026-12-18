@@ -68,7 +68,6 @@ final class AcquisitionConfigurationTest {
                 "landing-bucket",
                 null,
                 osApiKeySecret,
-                "{}",
                 1024L,
                 null,
                 null,

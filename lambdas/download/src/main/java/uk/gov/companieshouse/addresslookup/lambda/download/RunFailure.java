@@ -25,9 +25,9 @@ public record RunFailure(Status status, String reasonCode) {
         String defaultReasonCode = isTransient ? TRANSIENT_FAILURE : PERMANENT_FAILURE;
         String reasonCode =
                 failure instanceof AbstractLambdaFailureException lambdaFailure
-                                && lambdaFailure.reasonCode() != null
-                        ? lambdaFailure.reasonCode()
-                        : defaultReasonCode;
+                        && lambdaFailure.reasonCode() != null
+                                ? lambdaFailure.reasonCode()
+                                : defaultReasonCode;
         return new RunFailure(isTransient ? Status.IN_PROGRESS : Status.NEEDS_ATTENTION, reasonCode);
     }
 
@@ -55,4 +55,3 @@ public record RunFailure(Status status, String reasonCode) {
         return statusCode == 429 || statusCode >= 500;
     }
 }
-

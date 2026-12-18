@@ -1,7 +1,7 @@
 package uk.gov.companieshouse.addresslookup.lambda.download.model;
 
-import uk.gov.companieshouse.release.model.SupplyType;
 import java.util.List;
+import uk.gov.companieshouse.release.model.SupplyType;
 
 /**
  * The result of one run (ALS-147). feed is the function's FEED. reason is set only for

@@ -286,7 +286,6 @@ handlers that use them; they are not API startup requirements.
 | Variable | Purpose | Default or requirement |
 | --- | --- | --- |
 | `OS_API_KEY` | Secrets Manager secret name (not the key itself, and not an ARN) holding the OS API key. The key is read through `/aws/reference/secretsmanager/<name>` at cold start and re-read every 15 minutes, so a rotated key is picked up without a redeploy. It is never set in the environment. | No default; required when the OS client is used. |
-| `OS_PACKAGES` | Comma-separated package/feed mappings, e.g. `20780=daily_cou,24833=monthly_full`. | Not used by Download or Extraction. |
 | `FEED` | Download and Extraction function feed: `MONTHLY` or `COU`. `MONTHLY` selects `monthly_full` Landing keys. A FULL payload is accepted only when `FEED` is `MONTHLY`. | No default. Download and Extraction fail at start-up when it is missing or invalid. |
 | `OS_PACKAGE_ID` | OS data package of the Download and Extraction function, for example `26094`. A FULL payload must name this package. | No default. Download and Extraction fail at start-up when it is missing. Download also fails when it is not digits only. |
 | `CONTROL_BUCKET` | Unscanned storage for acquisition cursors and operational control state. | Unset; configure for handlers using control storage. |

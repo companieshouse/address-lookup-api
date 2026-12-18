@@ -549,12 +549,15 @@ Command-line `name=value` overrides Make variables, not Maven properties.
 | `make test-flyway` | Feed-layout shell checks then API/required-module `DatabaseFeedIT` via Failsafe. Requires Docker/PostGIS Testcontainers. |
 | `make test-db-bootstrap` | DB-bootstrap/required-module unit tests, integration tests skipped. |
 | `make test-db-bootstrap-integration` | DB-bootstrap/required-module `verify` selecting `DatabaseBootstrapIT`; also runs unit tests. Docker required. |
+| `make test-upload-lambda` | Upload/required-module unit tests, integration tests skipped. |
+| `make test-upload-lambda-integration` | Upload/required-module `verify` running `UploadCouApplyIT` against real migrations on PostGIS Testcontainers; unit tests skipped. Docker required. |
 | `make m2-check` | Runs Perl helper; may prompt for a JFrog token/create `~/.m2/settings.xml`, sets permissions to `0600`, validates Git identity, then runs the API dependency-tree goal. Not read-only. |
 | `make build-container version=1.2.3` | Runs `build`, then `docker build .`; currently lacks a root Dockerfile. No explicit image tag. |
 | `make docker-image` | Cleans first, then Maven package/Jib `dockerBuild` with test-skip properties. Uses configured private ECR base image and local daemon output tag `address-lookup-api:latest` under its configured registry name. Does not push/deploy or set POM versions. |
 | `make package version=1.2.3` | Sets POM versions, builds API, ZIPs `address-lookup-api.jar` at archive root into `address-lookup-api-1.2.3.zip`; removes temporary build directory. |
 | `make package-db-bootstrap-lambda version=1.2.3` | Sets POM versions, packages DB-bootstrap and dependencies, copies `-lambda.jar` to `address-lookup-db-bootstrap-1.2.3.zip`. |
 | `make package-db-operation-lambda version=1.2.3` | Sets POM versions, packages DB-operation and dependencies, copies `-lambda.jar` to `address-lookup-db-operation-1.2.3.zip`. |
+| `make package-upload-lambda version=1.2.3` | Sets POM versions, packages Upload and dependencies (tests skipped), copies the JAR to `address-lookup-upload-1.2.3.zip`. |
 | `make package-db-schema version=1.2.3` | Replaces same-version `address-lookup-db-schema-1.2.3.zip` with production `migrations/` only, using `zip -X`; no Java build, SQL version rewriting, migration application, or deployment. Excludes local fixtures. |
 | `make deps` | `brew install kafka` only; not a full development setup. |
 | `make dependency-check version=1.2.3` | Runs `build` and `package`, Maven install with tests/integration tests skipped, then external dependency checker. Changes versions/local Maven repository. |
@@ -573,6 +576,9 @@ Command-line `name=value` overrides Make variables, not Maven properties.
 | `db_operation_lambda_module` | `lambdas/db-operation` | DB-operation packaging. |
 | `db_operation_lambda_jar` | `address-lookup-lambda-db-operation` | DB-operation Maven JAR name. |
 | `db_operation_lambda_artifact` | `address-lookup-db-operation` | DB-operation artifact paths/cleanup. |
+| `upload_lambda_module` | `lambdas/upload` | Upload packaging and tests. |
+| `upload_lambda_jar` | `address-lookup-lambda-upload-latest` | Upload Maven JAR name. |
+| `upload_lambda_artifact` | `address-lookup-upload` | Upload artifact paths/cleanup. |
 | `db_schema_artifact` | `address-lookup-db-schema` | Schema archive name/cleanup. |
 | `db_schema_root` | `database` | Schema packaging source directory. |
 | `db_schema_contents` | `migrations` | Paths inside schema archive. Keep production default; adding `local` would ship fixtures. |

@@ -34,6 +34,7 @@ shape, with no create-then-alter, and each file carries a `Jira:`/`Purpose:` hea
 | `V2026.008` | `os_ingest.import_version` and `os_ingest.build_indexes`, the manual FULL load procedures (ALS-189) |
 | `V2026.009` | Adds `description` to `address_lookup.address_lookup` for response filtering (ALS-179) |
 | `V2026.010` | Replaces the FULL load procedures with one-unit-per-transaction procedures `full_prepare`, `full_import_dataset`, `full_check`, `full_build_index` and `full_record_release` (ALS-195) |
+| `V2026.011` | `als_upload` COU apply grants: DML on the six active tables, append to `release_history`, read of `os_control.schema_contract` (ALS-155) |
 
 There are no `os_prev` or `os_stage_full` schemas, no per-dataset staging tables and no `promote`
 procedure: a FULL is a manual load that only runs when nothing is live, so it loads straight into the

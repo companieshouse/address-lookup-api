@@ -88,6 +88,11 @@ public class KeyLayout {
                 + ".extraction.json";
     }
 
+    /** True when the value is a single safe path component, as package and version IDs must be. */
+    public static boolean isValidComponent(String value) {
+        return value != null && COMPONENT.matcher(value).matches();
+    }
+
     public static String checksumKey(String key) {
         return CONTROL_PREFIX
                 + "metadata/checksums/"

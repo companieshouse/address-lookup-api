@@ -2,6 +2,7 @@ package uk.gov.companieshouse.addresslookup.lambda.shared.testsupport;
 
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.Proxy;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -45,11 +46,20 @@ public final class FakeS3 {
     public final Map<String, Upload> uploads = new HashMap<>();
     public final List<String> completedKeys = new ArrayList<>();
 
+    /**
+     * Every read request in order — "list &lt;prefix&gt;", "head &lt;key&gt;", "get &lt;key&gt;@&lt;versionId&gt;"
+     * or "tag &lt;key&gt;@&lt;versionId&gt;" — for prefix-isolation and version-pinning assertions.
+     */
+    public final List<String> reads = new ArrayList<>();
+
     /** GuardDuty scan status by object key; objects without an entry have no scan tag yet. */
     public final Map<String, String> scanStatus = new HashMap<>();
 
     /** Version id returned by headObject; defaults to {@link #DEFAULT_VERSION}. */
     public final Map<String, String> versions = new HashMap<>();
+
+    /** LastModified per key in listings; a key without one lists without a time. */
+    public final Map<String, Instant> lastModified = new HashMap<>();
 
     /** Tagging set on multipart uploads, by object key once completed. */
     public final Map<String, String> tagging = new HashMap<>();
@@ -61,6 +71,12 @@ public final class FakeS3 {
 
     /** When set, putObject fails with this HTTP status. */
     public Integer putErrorStatus;
+
+    /** When set, headObject fails with this HTTP status, simulating a transient S3 failure. */
+    public Integer headErrorStatus;
+
+    /** Per-key headObject failures, e.g. 404 for an object that does not exist yet. */
+    public final Map<String, Integer> headErrorStatusByKey = new HashMap<>();
 
     public int uploadCounter;
     public int abortedUploads;
@@ -95,6 +111,7 @@ public final class FakeS3 {
     }
 
     private ListObjectsV2Response listObjects(ListObjectsV2Request request) {
+        reads.add("list " + request.prefix());
         var matches =
                 objects.keySet().stream()
                         .filter(k -> k.startsWith(request.prefix()))
@@ -103,12 +120,13 @@ public final class FakeS3 {
                                         || k.compareTo(request.startAfter()) > 0)
                         .sorted()
                         .limit(request.maxKeys() == null ? Long.MAX_VALUE : request.maxKeys())
-                        .map(k -> S3Object.builder().key(k).build())
+                        .map(k -> S3Object.builder().key(k).lastModified(lastModified.get(k)).build())
                         .toList();
         return ListObjectsV2Response.builder().contents(matches).build();
     }
 
     private ResponseInputStream<GetObjectResponse> getObject(GetObjectRequest request) {
+        reads.add("get " + request.key() + "@" + request.versionId());
         byte[] bytes = objects.get(request.key());
         if (bytes == null)
             throw S3Exception.builder().statusCode(404).message("Not found").build();
@@ -134,6 +152,12 @@ public final class FakeS3 {
     }
 
     private HeadObjectResponse headObject(HeadObjectRequest request) {
+        reads.add("head " + request.key());
+        if (headErrorStatus != null)
+            throw S3Exception.builder().statusCode(headErrorStatus).message("error").build();
+        Integer keyStatus = headErrorStatusByKey.get(request.key());
+        if (keyStatus != null)
+            throw S3Exception.builder().statusCode(keyStatus).message("error").build();
         byte[] bytes = objects.get(request.key());
         return HeadObjectResponse.builder()
                 .versionId(versions.getOrDefault(request.key(), DEFAULT_VERSION))
@@ -143,6 +167,7 @@ public final class FakeS3 {
     }
 
     private GetObjectTaggingResponse getObjectTagging(GetObjectTaggingRequest request) {
+        reads.add("tag " + request.key() + "@" + request.versionId());
         String status = scanStatus.get(request.key());
         var tags =
                 status == null

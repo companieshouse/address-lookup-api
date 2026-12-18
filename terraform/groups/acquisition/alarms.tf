@@ -22,5 +22,5 @@ resource "aws_cloudwatch_metric_alarm" "errors" {
 
   tags = local.tags
 
-  depends_on = [aws_lambda_function.unattached, aws_lambda_function.upload]
+  depends_on = [aws_lambda_function.download_extraction, aws_lambda_function.upload]
 }

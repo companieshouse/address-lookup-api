@@ -6,7 +6,7 @@ output "lambda_function_names" {
 output "lambda_function_arns" {
   description = "The deployed functions' ARNs"
   value = merge(
-    { for key, function in aws_lambda_function.unattached : key => function.arn },
+    { for key, function in aws_lambda_function.download_extraction : key => function.arn },
     { for upload in aws_lambda_function.upload : "upload" => upload.arn },
   )
 }
@@ -14,7 +14,7 @@ output "lambda_function_arns" {
 output "lambda_role_names" {
   description = "The deployed functions' execution roles, for later tickets that add workload permissions"
   value = merge(
-    { for key, role in aws_iam_role.unattached : key => role.name },
+    { for key, role in aws_iam_role.download_extraction : key => role.name },
     { for upload in aws_iam_role.upload : "upload" => upload.name },
   )
 }

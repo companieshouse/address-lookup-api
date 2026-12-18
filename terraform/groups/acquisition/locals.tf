@@ -125,8 +125,8 @@ locals {
     )
   }
 
-  # The functions outside the VPC, built with plain resources (unattached.tf).
-  unattached = {
+  # Download and Extraction: outside the VPC (lambdas.tf).
+  download_extraction = {
     for key, function in local.functions : key => merge(function, {
       handler           = function.kind == "download" ? var.download_handler : var.extraction_handler
       memory_size       = function.kind == "download" ? var.download_memory_size : var.extraction_memory_size

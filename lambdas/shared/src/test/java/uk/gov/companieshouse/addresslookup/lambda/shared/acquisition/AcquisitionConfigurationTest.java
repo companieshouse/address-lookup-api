@@ -62,12 +62,12 @@ final class AcquisitionConfigurationTest {
         verifyNoInteractions(keys);
     }
 
-    private static AcquisitionProperties properties(String osApiKeySecret) {
+    private static AcquisitionProperties properties(String osApiKeyParameter) {
         return new AcquisitionProperties(
                 "control-bucket",
                 "landing-bucket",
                 null,
-                osApiKeySecret,
+                osApiKeyParameter,
                 1024L,
                 null,
                 null,

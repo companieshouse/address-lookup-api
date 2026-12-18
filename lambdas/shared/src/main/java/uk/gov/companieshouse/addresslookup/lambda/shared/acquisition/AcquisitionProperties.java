@@ -13,7 +13,7 @@ public record AcquisitionProperties(
         String controlBucket,
         String landingBucket,
         String eventBus,
-        String osApiKeySecret,
+        String osApiKeyParameter,
         @DefaultValue("21474836480") long maxZipBytes,
         List<DatasetDefault> datasets,
         @DefaultValue("https://api.os.uk/downloads/v1/dataPackages/{dataPackage}/versions/{version}") String osHttpURLTemplate,

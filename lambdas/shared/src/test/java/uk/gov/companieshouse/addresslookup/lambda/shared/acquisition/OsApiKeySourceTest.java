@@ -24,50 +24,50 @@ import software.amazon.awssdk.services.ssm.model.ParameterNotFoundException;
 
 @ExtendWith(MockitoExtension.class)
 final class OsApiKeySourceTest {
-    private static final String SECRET = "address-lookup/cidev/os-api-key";
+    private static final String PARAMETER = "/address-lookup/cidev/acquisition/os-api-key";
 
     @Mock private SsmClient ssm;
 
     @Test
     @SuppressWarnings("unchecked")
-    void readsTheSecretThroughTheSecretsManagerReferencePath() {
-        givenSecret("os-key");
+    void readsTheParameterWithDecryption() {
+        givenParameter("os-key");
 
-        assertEquals("os-key", new OsApiKeySource(ssm).read(SECRET));
+        assertEquals("os-key", new OsApiKeySource(ssm).read(PARAMETER));
 
         var captor = ArgumentCaptor.forClass(Consumer.class);
         verify(ssm).getParameter(captor.capture());
         var request = GetParameterRequest.builder();
         captor.getValue().accept(request);
-        assertEquals("/aws/reference/secretsmanager/" + SECRET, request.build().name());
+        assertEquals(PARAMETER, request.build().name());
         assertTrue(request.build().withDecryption());
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void missingSecretFails() {
+    void missingParameterFails() {
         when(ssm.getParameter(any(Consumer.class))).thenThrow(ParameterNotFoundException.builder().build());
         var source = new OsApiKeySource(ssm);
 
-        var failure = assertThrows(IllegalStateException.class, () -> source.read(SECRET));
+        var failure = assertThrows(IllegalStateException.class, () -> source.read(PARAMETER));
 
-        assertEquals("Secret " + SECRET + " does not exist", failure.getMessage());
+        assertEquals("Parameter " + PARAMETER + " does not exist", failure.getMessage());
     }
 
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", " "})
-    void emptySecretFailsWithoutExposingIt(String value) {
-        givenSecret(value);
+    void emptyParameterFailsWithoutExposingIt(String value) {
+        givenParameter(value);
         var source = new OsApiKeySource(ssm);
 
-        var failure = assertThrows(IllegalArgumentException.class, () -> source.read(SECRET));
+        var failure = assertThrows(IllegalArgumentException.class, () -> source.read(PARAMETER));
 
-        assertEquals("Secret " + SECRET + " is empty", failure.getMessage());
+        assertEquals("Parameter " + PARAMETER + " is empty", failure.getMessage());
     }
 
     @SuppressWarnings("unchecked")
-    private void givenSecret(String value) {
+    private void givenParameter(String value) {
         when(ssm.getParameter(any(Consumer.class)))
                 .thenReturn(GetParameterResponse.builder().parameter(Parameter.builder().value(value).build()).build());
     }

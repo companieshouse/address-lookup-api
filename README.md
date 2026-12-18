@@ -285,7 +285,7 @@ handlers that use them; they are not API startup requirements.
 
 | Variable | Purpose | Default or requirement |
 | --- | --- | --- |
-| `OS_API_KEY` | Secrets Manager secret name (not the key itself, and not an ARN) holding the OS API key. The key is read through `/aws/reference/secretsmanager/<name>` at cold start and re-read every 15 minutes, so a rotated key is picked up without a redeploy. It is never set in the environment. | No default; required when the OS client is used. |
+| `OS_API_KEY` | Name of the Parameter Store SecureString (not the key itself, and not an ARN) holding the OS API key, e.g. `/address-lookup/<env>/acquisition/os-api-key`. Terraform copies the key from Vault. It is read at cold start and re-read every 15 minutes, so a rotated key is picked up without a redeploy. It is never set in the environment. | No default; required when the OS client is used. |
 | `FEED` | Download and Extraction function feed: `MONTHLY` or `COU`. `MONTHLY` selects `monthly_full` Landing keys. A FULL payload is accepted only when `FEED` is `MONTHLY`. | No default. Download and Extraction fail at start-up when it is missing or invalid. |
 | `OS_PACKAGE_ID` | OS data package of the Download and Extraction function, for example `26094`. A FULL payload must name this package. | No default. Download and Extraction fail at start-up when it is missing. Download also fails when it is not digits only. |
 | `CONTROL_BUCKET` | Unscanned storage for acquisition cursors and operational control state. | Unset; configure for handlers using control storage. |

@@ -33,10 +33,12 @@ resource "aws_iam_role_policy" "db_bootstrap" {
   policy = data.aws_iam_policy_document.db_bootstrap.json
 }
 
-resource "aws_iam_role_policy" "db_bootstrap_vpc_access" {
-  name   = "${local.db_bootstrap_lambda_name}-vpc-access"
-  role   = aws_iam_role.db_bootstrap.id
-  policy = data.aws_iam_policy_document.db_bootstrap_vpc_access.json
+module "db_bootstrap_vpc_access" {
+  source = "../module-lambda-vpc-access"
+
+  policy_name  = "${local.db_bootstrap_lambda_name}-vpc-access"
+  role_name    = aws_iam_role.db_bootstrap.name
+  function_arn = local.db_bootstrap_lambda_arn
 }
 
 # No CIDR egress, so no route to the internet: Terraform removes the default allow-all egress rule.
@@ -89,7 +91,7 @@ resource "aws_lambda_function" "db_bootstrap" {
 
   tags = local.db_bootstrap_tags
 
-  depends_on = [aws_iam_role_policy.db_bootstrap, aws_iam_role_policy.db_bootstrap_vpc_access]
+  depends_on = [aws_iam_role_policy.db_bootstrap, module.db_bootstrap_vpc_access]
 }
 
 resource "aws_lambda_function_event_invoke_config" "db_bootstrap" {

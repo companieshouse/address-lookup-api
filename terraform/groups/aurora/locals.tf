@@ -45,17 +45,6 @@ locals {
     ManagedByTerraform = "true"
   }, module.iac_tags.tags, module.owner_tags.tags)
 
-  # Lambda creates and deletes the function's network interfaces with the
-  # execution role. EC2 does not support resource-level permissions for these
-  # actions, so they need Resource "*" (data.tf limits them to Lambda itself).
-  vpc_network_interface_actions = [
-    "ec2:CreateNetworkInterface",
-    "ec2:DescribeNetworkInterfaces",
-    "ec2:DescribeSubnets",
-    "ec2:DeleteNetworkInterface",
-    "ec2:AssignPrivateIpAddresses",
-    "ec2:UnassignPrivateIpAddresses",
-  ]
   db_operation_role_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.db_operation_function_name}-${var.environment}-lambda-role"
 
   database_port = 5432

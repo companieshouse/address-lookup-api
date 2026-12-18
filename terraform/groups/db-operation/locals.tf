@@ -15,18 +15,6 @@ locals {
     ManagedByTerraform = "true"
   }, module.iac_tags.tags, module.owner_tags.tags)
 
-  # Lambda creates and deletes the function's network interfaces with the
-  # execution role. EC2 does not support resource-level permissions for these
-  # actions, so they need Resource "*" (data.tf limits them to Lambda itself).
-  vpc_network_interface_actions = [
-    "ec2:CreateNetworkInterface",
-    "ec2:DescribeNetworkInterfaces",
-    "ec2:DescribeSubnets",
-    "ec2:DeleteNetworkInterface",
-    "ec2:AssignPrivateIpAddresses",
-    "ec2:UnassignPrivateIpAddresses",
-  ]
-
   stack_secrets_path    = "applications/${var.aws_profile}/${var.environment}/${local.stack_name}-stack"
   database_secrets_path = "${local.stack_secrets_path}/${local.database_service_name}"
   stack_secrets         = data.vault_generic_secret.stack_secrets.data

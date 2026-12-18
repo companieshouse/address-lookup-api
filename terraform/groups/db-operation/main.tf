@@ -47,10 +47,12 @@ resource "aws_iam_role_policy" "db_operation" {
   policy = data.aws_iam_policy_document.db_operation.json
 }
 
-resource "aws_iam_role_policy" "db_operation_vpc_access" {
-  name   = "${local.lambda_name}-vpc-access"
-  role   = aws_iam_role.db_operation.id
-  policy = data.aws_iam_policy_document.vpc_access.json
+module "db_operation_vpc_access" {
+  source = "../module-lambda-vpc-access"
+
+  policy_name  = "${local.lambda_name}-vpc-access"
+  role_name    = aws_iam_role.db_operation.name
+  function_arn = local.lambda_arn
 }
 
 # No CIDR egress at all, so no route to the internet: Terraform removes the
@@ -116,7 +118,7 @@ resource "aws_lambda_function" "db_operation" {
 
   tags = local.lambda_tags
 
-  depends_on = [aws_iam_role_policy.db_operation, aws_iam_role_policy.db_operation_vpc_access]
+  depends_on = [aws_iam_role_policy.db_operation, module.db_operation_vpc_access]
 }
 
 resource "aws_lambda_function_event_invoke_config" "db_operation" {

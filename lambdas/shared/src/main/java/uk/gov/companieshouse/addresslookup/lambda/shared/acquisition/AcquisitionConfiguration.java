@@ -32,9 +32,9 @@ public class AcquisitionConfiguration {
     // The key is read at cold start, then re-read after CachedOsApiKey.TTL so rotation needs no redeploy.
     @Bean
     OsClient osClient(AcquisitionProperties properties, OsApiKeySource keys) {
-        String secret = AcquisitionProperties.required(properties.osApiKeySecret(), "OS_API_KEY");
+        String parameter = AcquisitionProperties.required(properties.osApiKeyParameter(), "OS_API_KEY");
         return new OsClient(
-                new CachedOsApiKey(() -> keys.read(secret), CachedOsApiKey.TTL, Clock.systemUTC()),
+                new CachedOsApiKey(() -> keys.read(parameter), CachedOsApiKey.TTL, Clock.systemUTC()),
                 properties.connectTimeout(),
                 properties.requestTimeout());
     }

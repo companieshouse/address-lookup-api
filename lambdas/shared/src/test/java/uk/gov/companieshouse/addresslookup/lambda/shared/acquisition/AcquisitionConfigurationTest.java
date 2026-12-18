@@ -76,12 +76,12 @@ final class AcquisitionConfigurationTest {
         assertEquals("Missing EVENT_BUS", failure.getMessage());
     }
 
-    private static AcquisitionProperties properties(String osApiKeySecret, String eventBus) {
+    private static AcquisitionProperties properties(String osApiKeyParameter, String eventBus) {
         return new AcquisitionProperties(
                 "control-bucket",
                 "landing-bucket",
                 eventBus,
-                osApiKeySecret,
+                osApiKeyParameter,
                 "{}",
                 1024L,
                 null,

@@ -1,5 +1,6 @@
 package uk.gov.companieshouse.addresslookup.lambda.upload.config;
 
+import org.springframework.boot.Banner;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
@@ -23,6 +24,9 @@ public class UploadApplication {
         var context =
                 new SpringApplicationBuilder(UploadApplication.class)
                         .web(org.springframework.boot.WebApplicationType.NONE)
+                        // banner-mode in upload.properties cannot suppress the banner: @PropertySource
+                        // loads after SpringApplication has decided whether to print it.
+                        .bannerMode(Banner.Mode.OFF)
                         .run();
         return context.getBean(entryService);
     }

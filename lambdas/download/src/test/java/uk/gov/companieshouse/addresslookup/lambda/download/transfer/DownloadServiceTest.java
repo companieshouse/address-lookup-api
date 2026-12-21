@@ -1,4 +1,4 @@
-package uk.gov.companieshouse.addresslookup.lambda.download.service;
+package uk.gov.companieshouse.addresslookup.lambda.download.transfer;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -56,7 +56,7 @@ import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
-import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadPlan;
+import uk.gov.companieshouse.addresslookup.lambda.download.discovery.DownloadPlan;
 import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadResponse;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
@@ -641,14 +641,15 @@ final class DownloadServiceTest {
         try (var _ =
                 mockConstruction(
                         StreamingS3.class,
-                        (mock, ignore) -> when(mock.putOverwrite(
+                        (mock, ignore) -> when(mock.putOverwriteWithProgress(
                                 any(InputStream.class),
                                 anyString(),
                                 anyString(),
                                 anyString(),
                                 isNull(),
                                 anyLong(),
-                                anyString()))
+                                anyString(),
+                                any()))
                                 .thenThrow(
                                         new StreamingS3.ExistingObjectVerificationException(
                                                 cause)))) {
@@ -727,13 +728,13 @@ final class DownloadServiceTest {
         try (var _ =
                 mockConstruction(
                         StreamingS3.class,
-                        (mock, ignore) -> when(mock.putOverwrite(
+                        (mock, ignore) -> when(mock.putOverwriteWithProgress(
                                 any(InputStream.class),
                                 anyString(),
                                 anyString(),
                                 anyString(),
                                 isNull(),
-                                anyLong(), anyString()))
+                                anyLong(), anyString(), any()))
                                 .thenThrow(digestFailure))) {
             var service = new DownloadService(s3.client(), os, properties());
 

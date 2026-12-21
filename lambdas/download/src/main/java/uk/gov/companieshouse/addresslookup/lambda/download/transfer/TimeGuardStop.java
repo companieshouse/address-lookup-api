@@ -1,4 +1,4 @@
-package uk.gov.companieshouse.addresslookup.lambda.download.service;
+package uk.gov.companieshouse.addresslookup.lambda.download.transfer;
 
 /**
  * The time guard stopped the run before a file. Not a failure: the file and the files after it

@@ -1,4 +1,4 @@
-package uk.gov.companieshouse.addresslookup.lambda.download.service;
+package uk.gov.companieshouse.addresslookup.lambda.download.transfer;
 
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.getExceptionText;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.sanitizeUrl;
@@ -14,8 +14,8 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Exception;
-import uk.gov.companieshouse.addresslookup.lambda.download.NeedsAttentionException;
-import uk.gov.companieshouse.addresslookup.lambda.download.RunFailure;
+import uk.gov.companieshouse.addresslookup.lambda.download.failure.NeedsAttentionException;
+import uk.gov.companieshouse.addresslookup.lambda.download.failure.RunFailure;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsClient;
@@ -68,58 +68,44 @@ final class FileDownloader {
         this.retryWait = retryWait;
     }
 
-    void downloadIfMissing(
-            ListedFile file, String manifestReleaseId, String landingBucket, RunTimeGuard timeGuard)
+    void downloadIfMissing(ListedFile file, DownloadRun run)
             throws PermanentFailureException,
             TransientFailureException,
             NeedsAttentionException,
             TimeGuardStop {
-        if (isPresent(landingBucket, file)) {
+        if (isPresent(run.landingBucket(), file)) {
             LOG.info("Download already present", Map.of(LOG_S3_KEY, file.s3Key()));
             return;
         }
+        RunTimeGuard timeGuard = run.timeGuard();
         timeGuard.checkBeforeStart(file, Duration.ZERO);
 
-        String sanitizedDatasetUrl = sanitizeUrl(file.url());
         LOG.info(
                 "Download started",
                 Map.of(
-                        LOG_RELEASE_ID,
-                        Objects.toString(manifestReleaseId),
-                        LOG_DATASET,
-                        Objects.toString(file.dataset()),
-                        LOG_FILE_NAME,
-                        file.fileName(),
-                        "source_url",
-                        sanitizedDatasetUrl));
+                        LOG_RELEASE_ID, Objects.toString(run.releaseId()),
+                        LOG_DATASET, Objects.toString(file.dataset()),
+                        LOG_FILE_NAME, file.fileName(),
+                        "source_url", sanitizeUrl(file.url())));
 
         // StreamingS3 validates the size and MD5 before completing the multipart upload.
         long startRemainingMillis = timeGuard.remainingMillis();
-        StreamingS3.Uploaded upload = upload(file, timeGuard, landingBucket, manifestReleaseId);
-        timeGuard.recordDownload(
-                upload.bytes(), startRemainingMillis - timeGuard.remainingMillis());
+        StreamingS3.Uploaded upload = upload(file, run);
+        timeGuard.recordDownload(upload.bytes(), startRemainingMillis - timeGuard.remainingMillis());
 
         LOG.info(
                 "Download completed",
                 Map.of(
-                        LOG_RELEASE_ID,
-                        Objects.toString(manifestReleaseId),
-                        LOG_DATASET,
-                        Objects.toString(file.dataset()),
-                        LOG_S3_KEY,
-                        Objects.toString(upload.key())));
+                        LOG_RELEASE_ID, Objects.toString(run.releaseId()),
+                        LOG_DATASET, Objects.toString(file.dataset()),
+                        LOG_S3_KEY, Objects.toString(upload.key())));
     }
 
     // A file is present when it exists with the expected size and x-amz-meta-md5.
     private boolean isPresent(String landingBucket, ListedFile file) {
         HeadObjectResponse head;
         try {
-            head =
-                    s3.headObject(
-                            HeadObjectRequest.builder()
-                                    .bucket(landingBucket)
-                                    .key(file.s3Key())
-                                    .build());
+            head = s3.headObject(HeadObjectRequest.builder().bucket(landingBucket).key(file.s3Key()).build());
         } catch (S3Exception headFailure) {
             if (headFailure.statusCode() == 404) {
                 return false;
@@ -130,82 +116,88 @@ final class FileDownloader {
                 && (file.sizeBytes() == null || file.sizeBytes().equals(head.contentLength()));
     }
 
-    private StreamingS3.Uploaded upload(
-            ListedFile file, RunTimeGuard timeGuard, String landingBucket, String manifestReleaseId)
+    // A size or MD5 mismatch is retried once in the same run, with no wait. A 429, a 5xx or an I/O
+    // error is retried once in the same run, after TRANSIENT_RETRY_WAIT.
+    private StreamingS3.Uploaded upload(ListedFile file, DownloadRun run)
             throws TransientFailureException,
             PermanentFailureException,
             NeedsAttentionException,
             TimeGuardStop {
-
-        String dataset = file.dataset();
-        String uploadS3Key = file.s3Key();
         Exception lastIntegrityMismatch = null;
         int integrityAttempts = 0;
         boolean transientFailureRetried = false;
         boolean waitBeforeDownload = false;
-        // A size or MD5 mismatch is retried once in the same run, with no wait. A 429, a 5xx or
-        // an I/O error is retried once in the same run, after TRANSIENT_RETRY_WAIT.
         while (integrityAttempts < MAX_INTEGRITY_ATTEMPTS) {
             try (var inputStream = openDownload(file.url(), waitBeforeDownload)) {
-                return new StreamingS3(s3, timeGuard::remainingMillis)
-                        .putOverwrite(
-                                inputStream,
-                                landingBucket,
-                                uploadS3Key,
-                                file.md5(),
-                                file.sizeBytes(),
-                                maxZipBytes,
-                                RETENTION_TAGGING);
+                return streamToLanding(inputStream, file, run);
             } catch (StreamingS3.ChecksumMismatchException | StreamingS3.SizeMismatchException e) {
                 lastIntegrityMismatch = e;
                 integrityAttempts++;
                 waitBeforeDownload = false;
                 LOG.info(
                         "Integrity mismatch on download attempt",
-                        Map.of(
-                                LOG_DATASET, dataset,
-                                "attempt", integrityAttempts,
-                                LOG_S3_KEY, uploadS3Key));
+                        Map.of(LOG_DATASET, file.dataset(), "attempt", integrityAttempts, LOG_S3_KEY, file.s3Key()));
             } catch (OsHttpStatusException | IOException failure) {
-                checkTransientRetryAllowed(failure, transientFailureRetried, file, manifestReleaseId);
-                timeGuard.checkBeforeStart(file, TRANSIENT_RETRY_WAIT);
+                checkTransientRetryAllowed(failure, transientFailureRetried, file, run.releaseId());
+                run.timeGuard().checkBeforeStart(file, TRANSIENT_RETRY_WAIT);
                 transientFailureRetried = true;
                 waitBeforeDownload = true;
-                logTransientRetry(dataset, uploadS3Key);
+                logTransientRetry(file.dataset(), file.s3Key());
             } catch (StreamingS3.ExistingObjectVerificationException exception) {
-                throw existingObjectVerificationFailure(exception, dataset, manifestReleaseId);
+                throw existingObjectVerificationFailure(exception, file.dataset(), run.releaseId());
             } catch (NoSuchAlgorithmException exception) {
                 throw PermanentFailureException.builder()
                         .description(exception.getMessage())
                         .cause(exception)
-                        .dataset(Dataset.named(dataset))
+                        .dataset(Dataset.named(file.dataset()))
                         .reasonCode("UNRECOGNISED_DIGEST_SCHEME")
-                        .releaseId(manifestReleaseId)
+                        .releaseId(run.releaseId())
                         .build();
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
-                throw transientUploadFailure(exception, file, manifestReleaseId);
+                throw transientUploadFailure(exception, file, run.releaseId());
             }
         }
+        throw integrityFailure(lastIntegrityMismatch, file);
+    }
+
+    // The progress listener selects the pipelined upload: the OS read overlaps parallel part
+    // uploads instead of waiting for each part to finish.
+    private StreamingS3.Uploaded streamToLanding(InputStream inputStream, ListedFile file, DownloadRun run)
+            throws IOException,
+            NoSuchAlgorithmException,
+            StreamingS3.ChecksumMismatchException,
+            StreamingS3.ExistingObjectVerificationException {
+        RunTimeGuard timeGuard = run.timeGuard();
+        return new StreamingS3(s3, timeGuard::remainingMillis)
+                .putOverwriteWithProgress(
+                        inputStream,
+                        run.landingBucket(),
+                        file.s3Key(),
+                        file.md5(),
+                        file.sizeBytes(),
+                        maxZipBytes,
+                        RETENTION_TAGGING,
+                        progress -> logProgress(file.s3Key(), timeGuard, progress));
+    }
+
+    private static NeedsAttentionException integrityFailure(Exception lastIntegrityMismatch, ListedFile file) {
         String reasonCode =
                 lastIntegrityMismatch instanceof StreamingS3.SizeMismatchException
                         ? NeedsAttentionException.SIZE_MISMATCH
                         : NeedsAttentionException.CHECKSUM_MISMATCH;
-        throw new NeedsAttentionException(
+        return new NeedsAttentionException(
                 reasonCode,
                 file.fileName(),
                 "Download integrity check failed after retry: "
                         + getExceptionText(lastIntegrityMismatch)
                         + " s3Key="
-                        + uploadS3Key,
+                        + file.s3Key(),
                 lastIntegrityMismatch);
     }
 
     private static void checkTransientRetryAllowed(
-            Exception failure,
-            boolean transientFailureRetried,
-            ListedFile file,
-            String manifestReleaseId)
+            Exception failure, boolean transientFailureRetried, ListedFile file, String releaseId)
             throws TransientFailureException, NeedsAttentionException {
         if (failure instanceof OsHttpStatusException osFailure) {
             NeedsAttentionException needsAttention =
@@ -218,18 +210,18 @@ final class FileDownloader {
             }
         } else if (failure instanceof IOException ioFailure
                 && (transientFailureRetried || isRunStopping(ioFailure))) {
-            throw transientUploadFailure(ioFailure, file, manifestReleaseId);
+            throw transientUploadFailure(ioFailure, file, releaseId);
         }
     }
 
     private static TransientFailureException transientUploadFailure(
-            Exception failure, ListedFile file, String manifestReleaseId) {
+            Exception failure, ListedFile file, String releaseId) {
         return TransientFailureException.builder()
                 .description(failure.getMessage())
                 .cause(failure)
                 .dataset(Dataset.named(file.dataset()))
                 .reasonCode(REASON_CODE_ZIP_FILE_UPLOAD_FAILURE)
-                .releaseId(manifestReleaseId)
+                .releaseId(releaseId)
                 .build();
     }
 
@@ -241,6 +233,22 @@ final class FileDownloader {
             retryWait.pause(TRANSIENT_RETRY_WAIT);
         }
         return os.download(url);
+    }
+
+    // read_ms near elapsed_ms means the OS download is the limit; upload_ms is cumulative S3 time.
+    private static void logProgress(
+            String s3Key, RunTimeGuard timeGuard, StreamingS3.PartProgress progress) {
+        LOG.info(
+                "Download progress",
+                Map.of(
+                        LOG_S3_KEY, s3Key,
+                        "part", progress.partNumber(),
+                        "bytes", progress.bytes(),
+                        "read_ms", progress.readNanos() / 1_000_000,
+                        "digest_ms", progress.digestNanos() / 1_000_000,
+                        "upload_ms", progress.uploadNanos() / 1_000_000,
+                        "elapsed_ms", progress.elapsedNanos() / 1_000_000,
+                        "remaining_ms", timeGuard.remainingMillis()));
     }
 
     private static void logTransientRetry(String dataset, String s3Key) {

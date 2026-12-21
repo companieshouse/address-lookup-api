@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import uk.gov.companieshouse.addresslookup.lambda.download.failure.NeedsAttentionException;
 import uk.gov.companieshouse.logging.StructuredLogger;
 
 class StructuredLoggingTest {
@@ -40,7 +41,7 @@ class StructuredLoggingTest {
             assertTrue(consoleAppender.isStarted());
 
             uk.gov.companieshouse.logging.LoggerFactory.getLogger(Handler.class.getName())
-                    .error(Handler.RUN_FAILED_MESSAGE,
+                    .error(FailedRunReporter.RUN_FAILED_MESSAGE,
                             Map.of("reason_code", NeedsAttentionException.SIZE_MISMATCH,
                                     "status", "NEEDS_ATTENTION"));
 
@@ -53,7 +54,7 @@ class StructuredLoggingTest {
             assertEquals("error", logJson.path("event").asText());
             assertEquals(NeedsAttentionException.SIZE_MISMATCH,
                     logJson.path("data").path("reason_code").asText());
-            assertEquals(Handler.RUN_FAILED_MESSAGE,
+            assertEquals(FailedRunReporter.RUN_FAILED_MESSAGE,
                     logJson.path("data").path("message").asText());
         } finally {
             productionContext.stop();

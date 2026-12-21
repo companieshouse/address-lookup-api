@@ -1,4 +1,4 @@
-package uk.gov.companieshouse.addresslookup.lambda.download.service;
+package uk.gov.companieshouse.addresslookup.lambda.download.transfer;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;

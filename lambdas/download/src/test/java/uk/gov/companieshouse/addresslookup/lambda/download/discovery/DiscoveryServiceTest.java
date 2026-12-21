@@ -1,8 +1,7 @@
-package uk.gov.companieshouse.addresslookup.lambda.download.service;
+package uk.gov.companieshouse.addresslookup.lambda.download.discovery;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -13,7 +12,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -23,13 +21,9 @@ import static uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils.js
 import static uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils.jsonFileToObject;
 import static uk.gov.companieshouse.addresslookup.lambda.test.utils.TestUtils.readFileFromClasspath;
 
-import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -48,10 +42,7 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
-import software.amazon.awssdk.services.s3.model.S3Exception;
-import uk.gov.companieshouse.addresslookup.lambda.download.NeedsAttentionException;
-import uk.gov.companieshouse.addresslookup.lambda.download.model.DownloadPlan;
-import uk.gov.companieshouse.addresslookup.lambda.download.model.VersionCursor;
+import uk.gov.companieshouse.addresslookup.lambda.download.failure.NeedsAttentionException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.acquisition.AcquisitionProperties;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.PermanentFailureException;
 import uk.gov.companieshouse.addresslookup.lambda.shared.exception.TransientFailureException;
@@ -722,64 +713,6 @@ class DiscoveryServiceTest {
     }
 
     @Test
-    void testReleaseIdGeneration() throws Exception {
-        Method method = DiscoveryService.class.getDeclaredMethod("generateReleaseId", JsonNode.class);
-
-        method.setAccessible(true);
-        JsonNode manifestNode = JSON.readTree(readFileFromClasspath("example-download-lambda/download-test-manifest.json"));
-
-        UUID uuid = (UUID) (method.invoke(discoveryService, manifestNode));
-
-        assertNotNull(uuid);
-        assertFalse(uuid.toString().isBlank());
-    }
-
-    @ParameterizedTest
-    @ValueSource(longs = {471, 2147483648L})
-    void addingZipSizeKeepsTheHistoricalReleaseId(long sizeBytes) throws Exception {
-        Method method = DiscoveryService.class.getDeclaredMethod("generateReleaseId", JsonNode.class);
-        method.setAccessible(true);
-        JsonNode historicalManifest = jsonFileToJsonNode(
-                "example-download-lambda/download-test-manifest.json", JSON);
-        JsonNode historicalIdentity = historicalManifest.deepCopy();
-        historicalIdentity.findValues("zip")
-                .forEach(zip -> ((ObjectNode) zip).remove("url"));
-        UUID expectedReleaseId = UUID.nameUUIDFromBytes(JSON.writeValueAsBytes(historicalIdentity));
-
-        JsonNode sizedManifest = historicalManifest.deepCopy();
-        sizedManifest.findValues("zip")
-                .forEach(zip -> ((ObjectNode) zip).put("size", sizeBytes));
-
-        assertEquals(expectedReleaseId, method.invoke(discoveryService, historicalManifest));
-        assertEquals(expectedReleaseId, method.invoke(discoveryService, sizedManifest));
-        assertEquals(sizeBytes, sizedManifest.path("add_gb_royalmailaddress")
-                .path("zip").path("size").longValue());
-        assertTrue(historicalManifest.path("add_gb_royalmailaddress")
-                .path("zip").path("size").isMissingNode());
-    }
-
-    @Test
-    void testReleaseIdGenerationParseFailure() throws Exception {
-        Method method = DiscoveryService.class.getDeclaredMethod("generateReleaseId", JsonNode.class);
-
-        method.setAccessible(true);
-        JsonNode manifestNode = JSON.readTree(readFileFromClasspath("example-download-lambda/download-test-manifest.json"));
-
-        ObjectMapper mockJson = mock(ObjectMapper.class);
-        when(mockJson.writeValueAsString(any(JsonNode.class)))
-                .thenThrow(new JsonParseException(null, "Error writing manifest String"));
-
-        discoveryService = new DiscoveryService(s3Client, osClient, properties, mockJson);
-
-        InvocationTargetException exception = assertThrows(InvocationTargetException.class,
-                () -> method.invoke(discoveryService, manifestNode));
-
-        assertInstanceOf(PermanentFailureException.class, exception.getCause());
-        assertTrue(exception.getCause().getMessage()
-                .contains("Failed to parse manifest to derive ReleaseId"));
-    }
-
-    @Test
     void shouldThrowExceptionEmptyDatasets() {
         when(properties.datasets()).thenReturn(new ArrayList<>());
 
@@ -849,37 +782,6 @@ class DiscoveryServiceTest {
 
         assertEquals(NeedsAttentionException.FEED_MISMATCH, failure.reasonCode());
         verifyNoInteractions(s3Client, osClient);
-    }
-
-    @Test
-    void shouldThrowsTransientFailureExceptionFailToPutObjectSaveToS3Bucket() {
-        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class))).thenThrow(S3Exception.builder().build());
-        discoveryService = new DiscoveryService(s3Client, osClient, properties, JSON);
-        assertThrows(TransientFailureException.class, () -> doCallSaveToS3Bucket(discoveryService));
-    }
-
-    @Test
-    void shouldThrowsPermanentFailureExceptionFailToParsePayloadSaveToS3Bucket() throws Exception {
-        ObjectMapper mockJson = mock(ObjectMapper.class);
-        when(mockJson.writeValueAsString(any())).thenThrow(new JsonParseException(null, "Error writing payload String"));
-        discoveryService = new DiscoveryService(s3Client, osClient, properties, mockJson);
-        assertThrows(PermanentFailureException.class, () -> doCallSaveToS3Bucket(discoveryService));
-    }
-
-    private void doCallSaveToS3Bucket(DiscoveryService discoveryService) throws Exception {
-        String payload = "{}";
-        String bucket = "bucket";
-        String key = "key";
-        Method method = DiscoveryService.class.getDeclaredMethod("saveToS3Bucket", Object.class,
-                String.class, String.class);
-        method.setAccessible(true);
-
-        try {
-            method.invoke(discoveryService, payload, bucket, key);
-        } catch (InvocationTargetException e) {
-            throw (Exception) e.getCause();
-        }
-
     }
 
     private record S3PutRequestBodyMatcher<T>(String expectedBodyJson, Class<T> clazz) implements ArgumentMatcher<RequestBody> {

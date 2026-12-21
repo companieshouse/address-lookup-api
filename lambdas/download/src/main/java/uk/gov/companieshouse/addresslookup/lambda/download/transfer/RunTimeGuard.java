@@ -1,4 +1,4 @@
-package uk.gov.companieshouse.addresslookup.lambda.download.service;
+package uk.gov.companieshouse.addresslookup.lambda.download.transfer;
 
 import com.amazonaws.services.lambda.runtime.Context;
 import java.time.Duration;

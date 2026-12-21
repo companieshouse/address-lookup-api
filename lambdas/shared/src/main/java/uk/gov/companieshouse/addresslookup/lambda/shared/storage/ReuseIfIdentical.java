@@ -6,7 +6,6 @@ import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeS
 import java.io.IOException;
 import java.io.OutputStream;
 import java.security.DigestInputStream;
-import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -31,7 +30,7 @@ final class ReuseIfIdentical implements ExistingObjectPolicy {
         s3.abortMultipartUpload(
                 b -> b.bucket(target.bucket()).key(target.key()).uploadId(uploadId));
         String version =
-                StreamingS3.requireVersioned(
+                MultipartS3.requireVersioned(
                         s3.headObject(
                                 HeadObjectRequest.builder()
                                         .bucket(target.bucket())
@@ -57,7 +56,7 @@ final class ReuseIfIdentical implements ExistingObjectPolicy {
     private String sha256OfExisting(ObjectTarget target, String version)
             throws StreamingS3.ExistingObjectVerificationException {
         try {
-            var digest = MessageDigest.getInstance(StreamingS3.SHA_256);
+            var digest = Digests.sha256();
             try (var existing =
                     new DigestInputStream(
                             s3.getObject(

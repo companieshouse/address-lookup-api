@@ -2,16 +2,12 @@ package uk.gov.companieshouse.addresslookup.lambda.shared.storage;
 
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
-final class FailOnConflict implements ExistingObjectPolicy {
-    private final boolean overwrite;
-
-    FailOnConflict(boolean overwrite) {
-        this.overwrite = overwrite;
-    }
+/** Writes at the same key unconditionally; an unexpected conditional conflict still fails. */
+final class OverwriteExisting implements ExistingObjectPolicy {
 
     @Override
     public boolean overwritesExisting() {
-        return overwrite;
+        return true;
     }
 
     @Override

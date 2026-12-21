@@ -1,4 +1,4 @@
-package uk.gov.companieshouse.addresslookup.lambda.download.model;
+package uk.gov.companieshouse.addresslookup.lambda.download.discovery;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 

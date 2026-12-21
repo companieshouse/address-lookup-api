@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -84,51 +85,6 @@ final class StreamingS3Test {
     }
 
     @Test
-    void validatesRemainingInputBeforeCompletingUpload() throws Exception {
-        var s3 = mock(S3Client.class);
-        stubMultipartUpload(s3, "new-version");
-        when(s3.putObject(any(Consumer.class), any(RequestBody.class)))
-                .thenReturn(PutObjectResponse.builder().build());
-
-        new StreamingS3(s3, () -> 900_000)
-                .putIdempotent(
-                        new ByteArrayInputStream("csv".getBytes(StandardCharsets.UTF_8)),
-                        BUCKET,
-                        KEY,
-                        100,
-                        () -> {
-                            verify(s3, never()).completeMultipartUpload(any(Consumer.class));
-                            verify(s3).uploadPart(any(Consumer.class), any(RequestBody.class));
-                        });
-
-        verify(s3).completeMultipartUpload(any(Consumer.class));
-    }
-
-    @Test
-    void abortsUploadWhenRemainingInputIsInvalid() throws Exception {
-        var s3 = mock(S3Client.class);
-        stubMultipartUpload(s3, "unused");
-        var failure = new IOException("invalid ZIP entry");
-
-        var thrown =
-                assertThrows(
-                        IOException.class,
-                        () -> new StreamingS3(s3, () -> 900_000)
-                                .putIdempotent(
-                                        new ByteArrayInputStream("csv".getBytes(StandardCharsets.UTF_8)),
-                                        BUCKET,
-                                        KEY,
-                                        100,
-                                        () -> {
-                                            throw failure;
-                                        }));
-
-        assertSame(failure, thrown);
-        verify(s3, never()).completeMultipartUpload(any(Consumer.class));
-        verify(s3).abortMultipartUpload(any(Consumer.class));
-    }
-
-    @Test
     void rejectsChecksumMismatchAndAbortsMultipartUpload() throws Exception {
         var s3 = mock(S3Client.class);
         stubMultipartUpload(s3, "new-version");
@@ -139,7 +95,7 @@ final class StreamingS3Test {
         var failure =
                 assertThrows(
                         StreamingS3.ChecksumMismatchException.class,
-                        () -> upload.put(source, BUCKET, KEY, "incorrect", 100));
+                        () -> upload.putOverwriteWithProgress(source, BUCKET, KEY, "incorrect", null, 100, null, null));
 
         assertTrue(failure.getMessage().contains("OS MD5 checksum mismatch"));
         verify(s3).abortMultipartUpload(any(Consumer.class));
@@ -155,13 +111,33 @@ final class StreamingS3Test {
         var source = new ByteArrayInputStream(zip);
         var upload = new StreamingS3(s3, () -> 900_000, new ReleaseStore(s3), 2);
 
-        var uploaded = upload.putOverwrite(source, BUCKET, KEY, md5, (long) zip.length,
-                100, "retention=download");
+        var uploaded = upload.putOverwriteWithProgress(source, BUCKET, KEY, md5, (long) zip.length,
+                100, "retention=download", null);
 
         assertEquals(zip.length, uploaded.bytes());
         assertEquals(md5, uploaded.md5());
         verify(s3).completeMultipartUpload(any(Consumer.class));
         verify(s3).putObject(any(Consumer.class), any(RequestBody.class));
+        verify(s3, never()).abortMultipartUpload(any(Consumer.class));
+    }
+
+    @Test
+    void overwriteWithProgressUploadsPartsConcurrentlyAndVerifiesSizeAndMd5() throws Exception {
+        var s3 = mock(S3Client.class);
+        stubMultipartUpload(s3, "new-version");
+        byte[] zip = "abcde".getBytes(StandardCharsets.UTF_8);
+        String md5 = HexFormat.of().formatHex(MessageDigest.getInstance("MD5").digest(zip));
+        var progress = new ArrayList<StreamingS3.PartProgress>();
+        var upload = new StreamingS3(s3, () -> 900_000, new ReleaseStore(s3), 2);
+
+        var uploaded = upload.putOverwriteWithProgress(new ByteArrayInputStream(zip), BUCKET, KEY,
+                md5, (long) zip.length, 100, "retention=download", progress::add);
+
+        assertEquals(zip.length, uploaded.bytes());
+        assertEquals(md5, uploaded.md5());
+        assertEquals(List.of(1, 2, 3), progress.stream().map(StreamingS3.PartProgress::partNumber).toList());
+        verify(s3, times(3)).uploadPart(any(Consumer.class), any(RequestBody.class));
+        verify(s3).completeMultipartUpload(any(Consumer.class));
         verify(s3, never()).abortMultipartUpload(any(Consumer.class));
     }
 
@@ -176,11 +152,35 @@ final class StreamingS3Test {
         var upload = new StreamingS3(s3, () -> 900_000, new ReleaseStore(s3), 2);
 
         var failure = assertThrows(StreamingS3.SizeMismatchException.class,
-                () -> upload.putOverwrite(source, BUCKET, KEY, md5, 3L,
-                        100, "retention=download"));
+                () -> upload.putOverwriteWithProgress(source, BUCKET, KEY, md5, 3L,
+                        100, "retention=download", null));
 
         assertEquals("SIZE_MISMATCH: expectedBytes=3 actualBytes=" + zip.length,
                 failure.getMessage());
+        verify(s3).abortMultipartUpload(any(Consumer.class));
+        verify(s3, never()).completeMultipartUpload(any(Consumer.class));
+        verify(s3, never()).putObject(any(Consumer.class), any(RequestBody.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void pipelinedOverwriteAbortsWhenSizeOrMd5Differs(boolean wrongSize) throws Exception {
+        var s3 = mock(S3Client.class);
+        stubMultipartUpload(s3, "unused");
+        byte[] zip = "abcde".getBytes(StandardCharsets.UTF_8);
+        String md5 = wrongSize ? HexFormat.of().formatHex(MessageDigest.getInstance("MD5").digest(zip)) : "incorrect";
+        long size = wrongSize ? 4L : zip.length;
+        var upload = new StreamingS3(s3, () -> 900_000, new ReleaseStore(s3), 2);
+
+        Class<? extends Exception> expected =
+                wrongSize ? StreamingS3.SizeMismatchException.class : StreamingS3.ChecksumMismatchException.class;
+
+        assertThrows(
+                expected,
+                () -> upload.putOverwriteWithProgress(
+                        new ByteArrayInputStream(zip), BUCKET, KEY, md5, size, 100, null, part -> {}));
+
+        verify(s3, times(3)).uploadPart(any(Consumer.class), any(RequestBody.class));
         verify(s3).abortMultipartUpload(any(Consumer.class));
         verify(s3, never()).completeMultipartUpload(any(Consumer.class));
         verify(s3, never()).putObject(any(Consumer.class), any(RequestBody.class));
@@ -194,8 +194,8 @@ final class StreamingS3Test {
         var upload = new StreamingS3(s3, () -> 900_000, new ReleaseStore(s3), 2);
 
         assertThrows(StreamingS3.ChecksumMismatchException.class,
-                () -> upload.putOverwrite(source, BUCKET, KEY, "incorrect", 3L,
-                        100, "retention=download"));
+                () -> upload.putOverwriteWithProgress(source, BUCKET, KEY, "incorrect", 3L,
+                        100, "retention=download", null));
 
         verify(s3).abortMultipartUpload(any(Consumer.class));
         verify(s3, never()).completeMultipartUpload(any(Consumer.class));
@@ -210,8 +210,8 @@ final class StreamingS3Test {
         var upload = new StreamingS3(s3, () -> 900_000);
 
         assertThrows(IllegalArgumentException.class,
-                () -> upload.putOverwrite(source, BUCKET, KEY, null, expectedSizeBytes,
-                        100, null));
+                () -> upload.putOverwriteWithProgress(source, BUCKET, KEY, null, expectedSizeBytes,
+                        100, null, null));
 
         verify(s3, never()).createMultipartUpload(any(Consumer.class));
     }
@@ -235,9 +235,9 @@ final class StreamingS3Test {
     @Test
     void rejectsBufferPoolLargerThanHalfTheHeap() {
         long mb = 1024 * 1024;
-        StreamingS3.checkBufferBudget(32 * mb, 8, 2048 * mb);
+        UploadSettings.checkBufferBudget(32 * mb, 8, 2048 * mb);
         assertThrows(
-                RuntimeException.class, () -> StreamingS3.checkBufferBudget(256 * mb, 16, 8192 * mb));
+                RuntimeException.class, () -> UploadSettings.checkBufferBudget(256 * mb, 16, 8192 * mb));
     }
 
     @Test
@@ -264,7 +264,7 @@ final class StreamingS3Test {
                     }
                 };
 
-        assertEquals("part", StreamingS3.awaitAll(1_000, slowUpload, digest, digest));
+        assertEquals("part", PipelinedPartStreamer.awaitAll(1_000, slowUpload, digest, digest));
 
         assertEquals(TimeUnit.MILLISECONDS.toNanos(1_000), requestedNanos.getFirst());
         assertTrue(requestedNanos.get(1) <= TimeUnit.MILLISECONDS.toNanos(900));
@@ -373,7 +373,7 @@ final class StreamingS3Test {
 
         var uploaded =
                 new StreamingS3(s3, () -> 900_000, new ReleaseStore(s3), 2)
-                        .put(new ByteArrayInputStream(csv), BUCKET, KEY, md5, 100);
+                        .putOverwriteWithProgress(new ByteArrayInputStream(csv), BUCKET, KEY, md5, null, 100, null, null);
 
         assertEquals(5, uploaded.bytes());
         verify(s3, times(3)).uploadPart(any(Consumer.class), any(RequestBody.class));
@@ -569,22 +569,6 @@ final class StreamingS3Test {
     }
 
     @Test
-    void nonIdempotentUploadFailsWhenObjectAlreadyExists() {
-        var s3 = mock(S3Client.class);
-        stubMultipartUpload(s3, "unused");
-        var conflict = S3Exception.builder().statusCode(412).build();
-        when(s3.completeMultipartUpload(any(Consumer.class))).thenThrow(conflict);
-
-        var upload = new StreamingS3(s3, () -> 900_000);
-        var source = new ByteArrayInputStream("csv".getBytes(StandardCharsets.UTF_8));
-
-        var thrown = assertThrows(S3Exception.class, () -> upload.put(source, BUCKET, KEY, null, 100));
-
-        assertSame(conflict, thrown);
-        verify(s3, never()).headObject(any(HeadObjectRequest.class));
-    }
-
-    @Test
     void rethrowsUnexpectedCompleteFailureEvenForIdempotentUpload() {
         var s3 = mock(S3Client.class);
         stubMultipartUpload(s3, "unused");
@@ -615,21 +599,6 @@ final class StreamingS3Test {
                 assertThrows(S3Exception.class, () -> upload.putIdempotent(source, BUCKET, KEY, 100));
 
         assertSame(serverError, thrown);
-    }
-
-    @Test
-    void nonIdempotentUploadFailsWhenEvidenceAlreadyExists() {
-        var s3 = mock(S3Client.class);
-        stubMultipartUpload(s3, "new-version");
-        var conflict = S3Exception.builder().statusCode(412).build();
-        when(s3.putObject(any(Consumer.class), any(RequestBody.class))).thenThrow(conflict);
-
-        var upload = new StreamingS3(s3, () -> 900_000);
-        var source = new ByteArrayInputStream("csv".getBytes(StandardCharsets.UTF_8));
-
-        var thrown = assertThrows(S3Exception.class, () -> upload.put(source, BUCKET, KEY, null, 100));
-
-        assertSame(conflict, thrown);
     }
 
     @Test
@@ -758,8 +727,9 @@ final class StreamingS3Test {
         assertEquals("upload-id", abortRequest.build().uploadId());
     }
 
-    @Test
-    void overwriteUploadTagsObjectAndWritesUnconditionally() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void overwriteUploadTagsObjectAndWritesUnconditionally(boolean pipelined) throws Exception {
         var s3 = mock(S3Client.class);
         var create = ArgumentCaptor.forClass(Consumer.class);
         var complete = ArgumentCaptor.forClass(Consumer.class);
@@ -776,8 +746,15 @@ final class StreamingS3Test {
 
         var uploaded =
                 new StreamingS3(s3, () -> 900_000)
-                        .putOverwrite(
-                                new ByteArrayInputStream(zip), BUCKET, KEY, md5, 100, "retention=download");
+                        .putOverwriteWithProgress(
+                                new ByteArrayInputStream(zip),
+                                BUCKET,
+                                KEY,
+                                md5,
+                                null,
+                                100,
+                                "retention=download",
+                                pipelined ? part -> {} : null);
 
         assertEquals("v2", uploaded.version());
         assertEquals(md5, uploaded.md5());
@@ -802,8 +779,9 @@ final class StreamingS3Test {
 
         var uploaded =
                 new StreamingS3(s3, () -> 900_000)
-                        .putOverwrite(
-                                new ByteArrayInputStream("zip".getBytes(StandardCharsets.UTF_8)), BUCKET, KEY, 100);
+                        .putOverwriteWithProgress(
+                                new ByteArrayInputStream("zip".getBytes(StandardCharsets.UTF_8)),
+                                BUCKET, KEY, null, null, 100, null, null);
 
         assertEquals("v3", uploaded.version());
         verify(s3, never()).abortMultipartUpload(any(Consumer.class));

@@ -1,4 +1,4 @@
-package uk.gov.companieshouse.addresslookup.lambda.download.model;
+package uk.gov.companieshouse.addresslookup.lambda.download.discovery;
 
 import java.util.Map;
 import uk.gov.companieshouse.release.model.Download;

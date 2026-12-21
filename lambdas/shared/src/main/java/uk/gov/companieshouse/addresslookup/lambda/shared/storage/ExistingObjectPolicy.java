@@ -20,14 +20,9 @@ interface ExistingObjectPolicy {
             ObjectTarget target, String checksumKey, String evidence, S3Exception conflict)
             throws IOException;
 
-    /** Existing objects are an error. */
-    static ExistingObjectPolicy failOnConflict() {
-        return new FailOnConflict(false);
-    }
-
     /** Overwrite at the same key; unexpected conditional conflicts still fail the invocation. */
     static ExistingObjectPolicy overwrite() {
-        return new FailOnConflict(true);
+        return new OverwriteExisting();
     }
 
     /** Existing objects are accepted only when identical to the freshly streamed bytes. */

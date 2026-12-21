@@ -48,8 +48,8 @@ final class ExistingObjectPolicyTest {
     }
 
     @Test
-    void failOnConflictRethrowsObjectConflict() {
-        var policy = ExistingObjectPolicy.failOnConflict();
+    void overwriteRethrowsObjectConflict() {
+        var policy = ExistingObjectPolicy.overwrite();
 
         var thrown =
                 assertThrows(
@@ -60,8 +60,8 @@ final class ExistingObjectPolicyTest {
     }
 
     @Test
-    void failOnConflictRethrowsEvidenceConflict() {
-        var policy = ExistingObjectPolicy.failOnConflict();
+    void overwriteRethrowsEvidenceConflict() {
+        var policy = ExistingObjectPolicy.overwrite();
 
         var thrown =
                 assertThrows(

@@ -1,4 +1,4 @@
-package uk.gov.companieshouse.addresslookup.lambda.download;
+package uk.gov.companieshouse.addresslookup.lambda.download.failure;
 
 import uk.gov.companieshouse.addresslookup.lambda.shared.os.OsHttpStatusException;
 

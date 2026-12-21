@@ -1,4 +1,4 @@
-package uk.gov.companieshouse.addresslookup.lambda.download;
+package uk.gov.companieshouse.addresslookup.lambda.download.failure;
 
 import java.io.IOException;
 import software.amazon.awssdk.core.exception.SdkClientException;

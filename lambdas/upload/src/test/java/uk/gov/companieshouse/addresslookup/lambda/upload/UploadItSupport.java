@@ -28,6 +28,7 @@ import org.flywaydb.core.Flyway;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
+import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport;
 import uk.gov.companieshouse.addresslookup.lambda.upload.apply.TableSchema;
 import uk.gov.companieshouse.logging.StructuredLogger;
 import uk.gov.companieshouse.release.model.Dataset;
@@ -120,7 +121,7 @@ final class UploadItSupport {
                                     + " VALUES (?, 'FULL', ?, ?::jsonb)")) {
                 statement.setString(1, FULL_ID);
                 statement.setString(2, FULL_TARGET.toString());
-                statement.setString(3, new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(rowCounts));
+                statement.setString(3, RuntimeSupport.JSON.writeValueAsString(rowCounts));
                 statement.executeUpdate();
             }
         }

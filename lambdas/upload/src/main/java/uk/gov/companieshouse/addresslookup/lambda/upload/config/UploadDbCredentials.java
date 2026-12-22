@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
+import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport;
 
 /**
  * The Upload Lambda's database credentials, as JSON in the Parameter Store parameter that
@@ -21,7 +22,7 @@ public record UploadDbCredentials(String jdbcUrl, String username, String passwo
     public static UploadDbCredentials fromJson(String json) {
         JsonNode node;
         try {
-            node = new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+            node = RuntimeSupport.JSON.readTree(json);
         } catch (Exception _) {
             // Never include the credentials JSON in the error.
             throw new IllegalArgumentException("Database credentials are not valid JSON");

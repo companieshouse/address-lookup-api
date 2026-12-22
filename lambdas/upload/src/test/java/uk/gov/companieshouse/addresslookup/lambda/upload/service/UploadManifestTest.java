@@ -3,8 +3,10 @@ package uk.gov.companieshouse.addresslookup.lambda.upload.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
+import java.util.EnumMap;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import uk.gov.companieshouse.release.model.Dataset;
@@ -89,8 +91,8 @@ class UploadManifestTest {
                 """.formatted(mode, RELEASE_ID, dataPackageId);
     }
 
-    private static java.util.EnumMap<Dataset, OrderSummary> summaries(int count) {
-        var summaries = new java.util.EnumMap<Dataset, OrderSummary>(Dataset.class);
+    private static EnumMap<Dataset, OrderSummary> summaries(int count) {
+        var summaries = new EnumMap<Dataset, OrderSummary>(Dataset.class);
         var datasets = Dataset.values();
         for (int i = 0; i < count; i++)
             summaries.put(
@@ -105,7 +107,7 @@ class UploadManifestTest {
         return summaries;
     }
 
-    private static com.fasterxml.jackson.databind.JsonNode json(String document) throws Exception {
+    private static JsonNode json(String document) throws Exception {
         return JSON.readTree(document);
     }
 }

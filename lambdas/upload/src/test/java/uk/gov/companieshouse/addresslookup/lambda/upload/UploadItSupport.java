@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.flywaydb.core.Flyway;
 import org.slf4j.LoggerFactory;
@@ -174,7 +175,7 @@ final class UploadItSupport {
                     + schema.srid()
                     + ")";
         }
-        String normalised = type.toLowerCase(java.util.Locale.ROOT);
+        String normalised = type.toLowerCase(Locale.ROOT);
         if (normalised.startsWith("timestamp") || normalised.startsWith("date"))
             return "'" + FULL_TARGET + "'";
         if (normalised.startsWith("boolean"))

@@ -22,17 +22,20 @@ import static uk.gov.companieshouse.addresslookup.lambda.upload.UploadItSupport.
 import static uk.gov.companieshouse.addresslookup.lambda.upload.UploadItSupport.structuredField;
 import static uk.gov.companieshouse.addresslookup.lambda.upload.UploadItSupport.uploadUser;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -51,6 +54,7 @@ import uk.gov.companieshouse.addresslookup.lambda.upload.csv.ReasonCode;
 import uk.gov.companieshouse.addresslookup.lambda.upload.service.CouRelease;
 import uk.gov.companieshouse.addresslookup.lambda.upload.service.Preconditions;
 import uk.gov.companieshouse.addresslookup.lambda.upload.service.ReleaseJournal;
+import uk.gov.companieshouse.addresslookup.lambda.upload.service.ReleaseSelector;
 import uk.gov.companieshouse.addresslookup.lambda.upload.service.UploadManifest;
 import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.DatasetCatalog;
@@ -148,10 +152,9 @@ class UploadCouApplyIT {
         // validFromDate does not continue the FULL target.
         var gapped = cou("cou-gap", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 11, 25));
         var decision =
-                uk.gov.companieshouse.addresslookup.lambda.upload.service.ReleaseSelector.select(
-                        List.of(gapped), FULL_TARGET, java.util.Set.of(FULL_ID), java.time.Instant.now());
+                ReleaseSelector.select(List.of(gapped), FULL_TARGET, Set.of(FULL_ID), Instant.now());
         assertTrue(
-                decision instanceof uk.gov.companieshouse.addresslookup.lambda.upload.service.ReleaseSelector.Decision.NeedsAttention attention
+                decision instanceof ReleaseSelector.Decision.NeedsAttention attention
                         && attention.reason() == ReasonCode.COU_CONTINUITY_GAP);
 
         try (Connection connection = admin()) {
@@ -540,7 +543,7 @@ class UploadCouApplyIT {
             assertEquals(day.plusDays(3), journal.lastAppliedTarget());
             assertEquals(third.releaseId(), journal.lastAppliedReleaseId());
             assertEquals(
-                    java.util.Set.of(FULL_ID, first.releaseId(), third.releaseId()),
+                    Set.of(FULL_ID, first.releaseId(), third.releaseId()),
                     ReleaseJournal.applied(connection, List.of(FULL_ID, first.releaseId(), third.releaseId(), "unknown")));
         }
     }
@@ -776,7 +779,7 @@ class UploadCouApplyIT {
         var manifest =
                 new UploadManifest(
                         UUID.nameUUIDFromBytes(
-                                releaseId.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                                releaseId.getBytes(StandardCharsets.UTF_8)),
                         target,
                         PACKAGE_ID,
                         releaseId,

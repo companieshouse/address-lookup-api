@@ -2,6 +2,7 @@ package uk.gov.companieshouse.addresslookup.lambda.upload.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.io.IOException;
 import java.io.InputStream;
 import java.time.DateTimeException;
 import java.time.Instant;
@@ -178,7 +179,7 @@ public final class LandingReader {
             return store.read(bucket, key, version);
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("not valid JSON", e);
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             throw new IllegalStateException("Cannot read s3://" + bucket + "/" + key, e);
         } catch (S3Exception e) {
             if (e.statusCode() == 404)

@@ -1,9 +1,11 @@
 package uk.gov.companieshouse.addresslookup.lambda.upload.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import uk.gov.companieshouse.addresslookup.lambda.upload.csv.ReasonCode;
 import uk.gov.companieshouse.release.model.Dataset;
@@ -16,10 +18,17 @@ import uk.gov.companieshouse.release.model.OrderSummary;
  * already-applied releases are skipped, so a re-run is harmless). The earliest later candidate that
  * is not ready makes Upload wait; it is never skipped ahead of. A version whose manifest is not
  * readable yet (or is invalid) has no known target, so it is ignored when the earliest known
- * release continues the chain, and otherwise makes Upload wait (or need attention, if invalid).
+ * release continues the chain, and otherwise makes Upload wait (or need attention, if invalid). It
+ * holds back a continuity gap for at most a day after it landed.
  * Among copies of the same target, a ready one is taken first, so a blocked copy cannot stall it.
  */
 public final class ReleaseSelector {
+    /**
+     * COUs are daily, so a version still not readable after a day needs an operator. NOT IN THE SPEC
+     * YET: agreed on 2026-12-22, after the ALS-155 spec was written.
+     */
+    private static final Duration UNREADABLE_WAIT = Duration.ofHours(24);
+
     private ReleaseSelector() {}
 
     public sealed interface Decision {
@@ -36,9 +45,10 @@ public final class ReleaseSelector {
      * @param lastAppliedTarget the target of the most recent applied release; never null once a
      *     FULL has been applied (Preconditions rejects an empty release_history first)
      * @param appliedReleaseIds the candidates already recorded in release_history, for idempotency
+     * @param now the time a version that is not readable yet is aged against
      */
     public static Decision select(
-            List<CouRelease> candidates, LocalDate lastAppliedTarget, Set<String> appliedReleaseIds) {
+            List<CouRelease> candidates, LocalDate lastAppliedTarget, Set<String> appliedReleaseIds, Instant now) {
         List<CouRelease> unknown = candidates.stream().filter(release -> !release.hasManifest()).toList();
         List<CouRelease> later =
                 candidates.stream()
@@ -55,17 +65,24 @@ public final class ReleaseSelector {
 
         CouRelease earliest = later.getFirst();
         // Continuity: every dataset must start exactly where the last applied release ended. The
-        // missing link may be a version whose manifest is not readable yet, so a gap defers to it.
+        // missing link may be a version whose manifest is not readable yet, so a gap defers to it for
+        // a limited time: an abandoned directory must not hide the gap for good.
+        List<CouRelease> possibleLinks =
+                unknown.stream()
+                        .filter(release -> release.rejected()
+                                || release.landedAt() == null
+                                || release.landedAt().isAfter(now.minus(UNREADABLE_WAIT)))
+                        .toList();
         for (var entry : earliest.manifest().summaries().entrySet()) {
             OrderSummary summary = entry.getValue();
             if (!lastAppliedTarget.equals(summary.validFromDate()))
-                return unknown.isEmpty()
+                return possibleLinks.isEmpty()
                         ? new Decision.NeedsAttention(
                                 ReasonCode.COU_CONTINUITY_GAP,
                                 entry.getKey(),
                                 "validFromDate " + summary.validFromDate() + ", last applied target "
                                         + lastAppliedTarget)
-                        : blockedBy(unknown);
+                        : blockedBy(possibleLinks);
         }
         if (!earliest.ready())
             return new Decision.Wait(earliest.notReadyDetail());
@@ -73,18 +90,29 @@ public final class ReleaseSelector {
     }
 
     /**
-     * Drops versions without a manifest whose directory has not changed since the last apply. Such a
-     * directory cannot hold the next link: had it continued the chain, that apply could not have
-     * passed the continuity check. Without either time the version is kept, so the selector waits.
+     * Drops versions without a manifest that landed before the last applied release did. Discovery
+     * downloads COUs one at a time in target order, so such a directory holds an older release and
+     * cannot be the next link. One that landed later may be the next link, even if it landed before
+     * the last apply ran. Every version is kept when the last applied release is not a dated candidate
+     * (after a FULL, for example), so the selector waits rather than miss a link.
      *
-     * @param lastAppliedAt the latest applied_at in release_history, or null when none
+     * @param lastAppliedReleaseId the release_id at the tail of release_history, or null when none
      */
-    public static List<CouRelease> withoutStale(List<CouRelease> candidates, Instant lastAppliedAt) {
+    public static List<CouRelease> withoutStale(List<CouRelease> candidates, String lastAppliedReleaseId) {
+        Instant lastAppliedLanded =
+                candidates.stream()
+                        .filter(CouRelease::hasManifest)
+                        .filter(release -> release.releaseId().equals(lastAppliedReleaseId))
+                        .map(CouRelease::landedAt)
+                        .filter(Objects::nonNull)
+                        .min(Comparator.naturalOrder())
+                        .orElse(null);
+        if (lastAppliedLanded == null)
+            return candidates;
         return candidates.stream()
                 .filter(release -> release.hasManifest()
-                        || lastAppliedAt == null
-                        || release.lastModified() == null
-                        || release.lastModified().isAfter(lastAppliedAt))
+                        || release.landedAt() == null
+                        || !release.landedAt().isBefore(lastAppliedLanded))
                 .toList();
     }
 

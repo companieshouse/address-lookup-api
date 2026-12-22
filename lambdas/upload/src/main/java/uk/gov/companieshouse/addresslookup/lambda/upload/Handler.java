@@ -9,9 +9,9 @@ import uk.gov.companieshouse.logging.Logger;
 import uk.gov.companieshouse.logging.LoggerFactory;
 
 /**
- * Invoked hourly at :40 after Extraction. The payload is ignored: Upload works out its own position
+ * Invoked on a schedule after Extraction. The payload is ignored: Upload works out its own position
  * from release_history and Landing. Unexpected errors are rethrown so the Lambda error metric fires;
- * NEEDS_ATTENTION is a normal result carrying a reason code for the metric filter and alarm.
+ * NEEDS_ATTENTION is a normal result, logged with a reason_code that a metric filter can match.
  */
 public final class Handler implements RequestHandler<Map<String, Object>, UploadResult> {
     private static final Logger LOG = LoggerFactory.getLogger(Handler.class.getName());
@@ -27,7 +27,7 @@ public final class Handler implements RequestHandler<Map<String, Object>, Upload
                 Map.of(
                         "status", result.status().name(),
                         "applied", String.valueOf(result.applied()),
-                        "reason", result.reason() == null ? "none" : result.reason().name(),
+                        "reason_code", result.reason() == null ? "none" : result.reason().name(),
                         "dataset", result.dataset() == null ? "none" : result.dataset(),
                         // Details name keys, columns and versions, never address values.
                         "detail", result.detail() == null ? "none" : result.detail(),

@@ -17,8 +17,6 @@ import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
@@ -28,7 +26,6 @@ import org.mockito.ArgumentCaptor;
 /** Upload's position is the tail of release_history, found by the database, not by reading every row. */
 class ReleaseJournalTest {
     private static final LocalDate D1 = LocalDate.of(2026, 12, 1);
-    private static final Instant APPLIED_AT = Instant.parse("2026-12-02T03:40:00Z");
 
     private final Connection connection = mock(Connection.class);
     private final PreparedStatement statement = mock(PreparedStatement.class);
@@ -36,29 +33,29 @@ class ReleaseJournalTest {
 
     @Test
     void emptyHistoryHasNoPosition() throws Exception {
-        stubTail(null, null, null);
+        when(connection.prepareStatement(anyString())).thenReturn(statement);
+        when(statement.executeQuery()).thenReturn(rows);
+        when(rows.next()).thenReturn(false);
 
         var state = ReleaseJournal.read(connection);
 
         assertNull(state.lastAppliedTarget());
         assertNull(state.lastAppliedReleaseId());
-        assertNull(state.lastAppliedAt());
     }
 
     @Test
-    void readsTheTailAndTheLatestAppliedAt() throws Exception {
-        stubTail("r2", D1, APPLIED_AT);
+    void readsTheTail() throws Exception {
+        stubTail("r2", D1);
 
         var state = ReleaseJournal.read(connection);
 
         assertEquals(D1, state.lastAppliedTarget());
         assertEquals("r2", state.lastAppliedReleaseId());
-        assertEquals(APPLIED_AT, state.lastAppliedAt());
     }
 
     @Test
     void theTailIsOrderedByTargetThenAppliedAtThenReleaseIdAndLimitedToOneRow() throws Exception {
-        stubTail("r2", D1, APPLIED_AT);
+        stubTail("r2", D1);
 
         ReleaseJournal.read(connection);
 
@@ -94,12 +91,11 @@ class ReleaseJournalTest {
         verifyNoInteractions(connection);
     }
 
-    private void stubTail(String releaseId, LocalDate target, Instant appliedAt) throws Exception {
+    private void stubTail(String releaseId, LocalDate target) throws Exception {
         when(connection.prepareStatement(anyString())).thenReturn(statement);
         when(statement.executeQuery()).thenReturn(rows);
         when(rows.next()).thenReturn(true);
         when(rows.getString("release_id")).thenReturn(releaseId);
-        when(rows.getDate("target")).thenReturn(target == null ? null : Date.valueOf(target));
-        when(rows.getTimestamp("last_applied_at")).thenReturn(appliedAt == null ? null : Timestamp.from(appliedAt));
+        when(rows.getDate("target")).thenReturn(Date.valueOf(target));
     }
 }

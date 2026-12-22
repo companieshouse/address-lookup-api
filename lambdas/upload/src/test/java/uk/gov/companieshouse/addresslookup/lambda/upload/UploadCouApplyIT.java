@@ -149,7 +149,7 @@ class UploadCouApplyIT {
         var gapped = cou("cou-gap", LocalDate.of(2026, 12, 1), LocalDate.of(2026, 11, 25));
         var decision =
                 uk.gov.companieshouse.addresslookup.lambda.upload.service.ReleaseSelector.select(
-                        List.of(gapped), FULL_TARGET, java.util.Set.of(FULL_ID));
+                        List.of(gapped), FULL_TARGET, java.util.Set.of(FULL_ID), java.time.Instant.now());
         assertTrue(
                 decision instanceof uk.gov.companieshouse.addresslookup.lambda.upload.service.ReleaseSelector.Decision.NeedsAttention attention
                         && attention.reason() == ReasonCode.COU_CONTINUITY_GAP);

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.InputStream;
 import java.time.DateTimeException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,15 +41,18 @@ public final class LandingReader {
     }
 
     /**
-     * Lists the COU prefix and inspects every version directory found under it.
+     * Lists the COU prefix and inspects every version directory found under it. The CSVs of a release
+     * at or before the last applied target are not checked, so the cost of a run does not grow with
+     * six CSV checks for every release ever landed.
      *
+     * @param lastAppliedTarget the target at the tail of release_history
      * @return one candidate per version directory, ready or not; an invalid manifest is a rejected
      *  candidate rather than an exception, so one bad directory cannot hide the others
      * @throws S3Exception on any S3 failure other than a missing object
      */
-    public List<CouRelease> discover() {
+    public List<CouRelease> discover(LocalDate lastAppliedTarget) {
         String prefix = KeyLayout.feedManifestPrefix(KeyLayout.Feed.DAILY_COU) + packageId + "/";
-        // Each version directory with the newest LastModified of its objects (null when none has one).
+        // Each version directory with the oldest LastModified of its objects (null when none has one).
         var versions = new TreeMap<String, Instant>();
         for (var listed : store.keysWithLastModified(bucket, prefix).entrySet()) {
             String key = listed.getKey();
@@ -66,16 +70,17 @@ public final class LandingReader {
             if (time == null)
                 versions.putIfAbsent(versionId, null);
             else
-                versions.merge(versionId, time, LandingReader::newer);
+                versions.merge(versionId, time, LandingReader::older);
         }
         var releases = new ArrayList<CouRelease>();
         versions.forEach(
-                (versionId, lastModified) -> releases.add(inspect(newPackageVersion(versionId)).withLastModified(lastModified)));
+                (versionId, landedAt) -> releases.add(
+                        inspect(newPackageVersion(versionId), lastAppliedTarget).withLandedAt(landedAt)));
         return releases;
     }
 
-    private static Instant newer(Instant first, Instant second) {
-        return second.isAfter(first) ? second : first;
+    private static Instant older(Instant first, Instant second) {
+        return second.isBefore(first) ? second : first;
     }
 
     /**
@@ -89,7 +94,7 @@ public final class LandingReader {
         return store.open(bucket, key, release.csvVersions().get(dataset));
     }
 
-    private CouRelease inspect(KeyLayout.PackageVersion version) {
+    private CouRelease inspect(KeyLayout.PackageVersion version, LocalDate lastAppliedTarget) {
         String unpackKey = KeyLayout.unpackStateKey(version);
         String unpackVersion = versionOrNull(bucket, unpackKey);
         if (unpackVersion == null)
@@ -121,6 +126,10 @@ public final class LandingReader {
         } catch (IllegalArgumentException | DateTimeException e) {
             return CouRelease.rejected(version, "manifest: " + e.getMessage());
         }
+
+        // Still a candidate: the selector needs the last applied release to date the others.
+        if (!manifest.target().isAfter(lastAppliedTarget))
+            return CouRelease.notReady(version, manifest, "at or before the last applied target");
 
         var csvVersions = new LinkedHashMap<Dataset, String>();
         for (Dataset dataset : Dataset.values()) {

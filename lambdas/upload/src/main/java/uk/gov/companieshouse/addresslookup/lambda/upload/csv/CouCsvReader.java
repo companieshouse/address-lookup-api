@@ -3,6 +3,8 @@ package uk.gov.companieshouse.addresslookup.lambda.upload.csv;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -14,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import org.apache.commons.csv.CSVException;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
@@ -49,6 +52,8 @@ public final class CouCsvReader {
 
     private static final Set<String> ALL_CHANGETYPES = union(DELETE_CHANGETYPES, UPSERT_CHANGETYPES);
 
+    private static final String MALFORMED = "not a well-formed UTF-8 CSV";
+
     private final Dataset dataset;
     private final DatasetCatalog.Table table;
     private final AtomicLong collapsedTotal;
@@ -69,8 +74,9 @@ public final class CouCsvReader {
      * Reads the whole CSV and collapses it to one surviving row per key.
      *
      * @param manifestSchemaVersion the dataset's schemaVersion from the release manifest
-     * @throws CouRejectedException when the schema is unsupported, a row is invalid or the release is
-     *      over the row limit
+     * @throws CouRejectedException when the schema is unsupported, the CSV is malformed, a row is
+     *      invalid or the release is over the row limit
+     * @throws IOException when the input cannot be read; {@link UncheckedIOException} part way through
      */
     public DatasetLoad read(InputStream input, String manifestSchemaVersion) throws IOException {
         if (!table.version().equals(manifestSchemaVersion))
@@ -89,7 +95,7 @@ public final class CouCsvReader {
                         .setHeader()
                         .setSkipHeaderRecord(true)
                         .get();
-        try (CSVParser parser = CSVParser.parse(new InputStreamReader(input, StandardCharsets.UTF_8), format)) {
+        try (CSVParser parser = open(input, format)) {
             List<String> header = parser.getHeaderNames();
             requireHeader(header);
             Columns columns = Columns.of(header, table.key());
@@ -105,6 +111,26 @@ public final class CouCsvReader {
             checkLimit(collapsed.size(), rawRows);
             collapsedTotal.addAndGet(collapsed.size());
             return new DatasetLoad(dataset, DatasetLoad.mainFileName(dataset), rawRows, collapsed);
+        } catch (CharacterCodingException | CSVException e) {
+            throw invalid(MALFORMED, e);
+        } catch (UncheckedIOException e) {
+            // Iterating the parser wraps its IOExceptions. Only a malformed file rejects the release;
+            // an S3 read failure must stay an error, because the next run may succeed.
+            if (e.getCause() instanceof CharacterCodingException || e.getCause() instanceof CSVException)
+                throw invalid(MALFORMED, e);
+            throw e;
+        }
+    }
+
+    private CSVParser open(InputStream input, CSVFormat format) throws IOException {
+        // A new decoder reports bytes that are not UTF-8, as COPY does; passing the Charset itself
+        // would silently replace them with U+FFFD.
+        var reader = new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder());
+        try {
+            return CSVParser.parse(reader, format);
+        } catch (IllegalArgumentException e) {
+            // Commons CSV refuses a header with an empty name before it can be compared.
+            throw new CouRejectedException(ReasonCode.SCHEMA_UNSUPPORTED, dataset, "unusable CSV header", e);
         }
     }
 

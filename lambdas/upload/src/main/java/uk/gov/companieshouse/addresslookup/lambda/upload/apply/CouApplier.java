@@ -2,7 +2,6 @@ package uk.gov.companieshouse.addresslookup.lambda.upload.apply;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.sql.Connection;
@@ -17,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport;
 import uk.gov.companieshouse.addresslookup.lambda.upload.csv.CollapsedRow;
 import uk.gov.companieshouse.addresslookup.lambda.upload.csv.CouRejectedException;
 import uk.gov.companieshouse.addresslookup.lambda.upload.csv.DatasetLoad;
@@ -42,7 +42,6 @@ import uk.gov.companieshouse.release.model.Dataset;
  */
 public final class CouApplier {
     private static final Logger LOG = LoggerFactory.getLogger(CouApplier.class.getName());
-    private static final ObjectMapper JSON = new ObjectMapper();
     private static final String DATASET_FIELD = "dataset";
     private static final String TABLE_FIELD = "table";
 
@@ -204,7 +203,7 @@ public final class CouApplier {
                             DatasetLoad.mainFileName(dataset),
                             cou.manifest().summaries().get(dataset).recordCount()));
         }
-        ArrayNode expected = JSON.valueToTree(expectedEntries);
+        ArrayNode expected = RuntimeSupport.JSON.valueToTree(expectedEntries);
         try (PreparedStatement statement =
                 connection.prepareStatement(
                         "INSERT INTO os_stage.data_package_manifest"
@@ -301,7 +300,7 @@ public final class CouApplier {
     private void recordHistory(CouRelease cou, String previousReleaseId, Map<Dataset, Long> netChange)
             throws SQLException {
         JsonNode prior = rowCountsOf(previousReleaseId);
-        ObjectNode counts = JSON.createObjectNode();
+        ObjectNode counts = RuntimeSupport.JSON.createObjectNode();
         for (Dataset dataset : Dataset.values()) {
             JsonNode priorCount = prior.path(dataset.datasetName());
             long count =
@@ -329,7 +328,9 @@ public final class CouApplier {
                         "SELECT row_counts FROM os_data.release_history WHERE release_id = ?")) {
             statement.setString(1, releaseId);
             try (ResultSet rows = statement.executeQuery()) {
-                return rows.next() ? JSON.readTree(rows.getString(1)) : JSON.missingNode();
+                return rows.next()
+                        ? RuntimeSupport.JSON.readTree(rows.getString(1))
+                        : RuntimeSupport.JSON.missingNode();
             }
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Unreadable row_counts for release " + releaseId, e);

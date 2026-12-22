@@ -2,11 +2,15 @@ package uk.gov.companieshouse.addresslookup.lambda.upload.csv;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static uk.gov.companieshouse.addresslookup.lambda.upload.csv.CouCsvReader.NEW_CHANGETYPE;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -109,7 +113,49 @@ final class CouCsvReaderTest {
                 Arguments.of(
                         "delete changetype without toDate",
                         csv(row(1L, from(), "", "End Of Life")),
-                        ReasonCode.INVALID_COU));
+                        ReasonCode.INVALID_COU),
+                Arguments.of(
+                        "text after a closing quote",
+                        csv(row(1L, from(), "", NEW_CHANGETYPE, Map.of("description", "\"abc\"def"))),
+                        ReasonCode.INVALID_COU),
+                Arguments.of(
+                        "unterminated quote",
+                        csv(row(1L, from(), "", NEW_CHANGETYPE, Map.of("description", "\"abc"))),
+                        ReasonCode.INVALID_COU),
+                Arguments.of(
+                        "header with a trailing empty name",
+                        String.join(",", HEADER) + ",\n" + row(1L, from(), "", NEW_CHANGETYPE) + ",\n",
+                        ReasonCode.SCHEMA_UNSUPPORTED));
+    }
+
+    @Test
+    void bytesThatAreNotUtf8AreRejectedInsteadOfReplaced() {
+        var content = csv(row(1L, from(), "", NEW_CHANGETYPE, Map.of("description", "Caf\u00e9")));
+        var latin1 = new ByteArrayInputStream(content.getBytes(StandardCharsets.ISO_8859_1));
+        var reader = new CouCsvReader(DATASET, collapsedTotal, 1_000_000);
+
+        var e = assertThrows(CouRejectedException.class, () -> reader.read(latin1, SCHEMA_VERSION));
+
+        assertEquals(ReasonCode.INVALID_COU, e.reasonCode());
+    }
+
+    @Test
+    void aReadFailureIsNotReportedAsAnInvalidRelease() {
+        var failure = new IOException("connection reset");
+        var broken =
+                new InputStream() {
+                    @Override
+                    public int read() throws IOException {
+                        throw failure;
+                    }
+                };
+        var content = csv(row(1L, from(), "", NEW_CHANGETYPE));
+        var input = new SequenceInputStream(stream(content), broken);
+        var reader = new CouCsvReader(DATASET, collapsedTotal, 1_000_000);
+
+        var e = assertThrows(UncheckedIOException.class, () -> reader.read(input, SCHEMA_VERSION));
+
+        assertSame(failure, e.getCause());
     }
 
     @Test

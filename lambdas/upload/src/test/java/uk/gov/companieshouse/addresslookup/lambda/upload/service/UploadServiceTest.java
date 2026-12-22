@@ -17,6 +17,7 @@ import com.amazonaws.services.lambda.runtime.Context;
 import java.io.ByteArrayInputStream;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -86,13 +87,13 @@ final class UploadServiceTest {
         journal = mockStatic(ReleaseJournal.class);
         journal
                 .when(() -> ReleaseJournal.read(connection))
-                .thenReturn(new ReleaseJournal.State(D0, "previous", null));
+                .thenReturn(new ReleaseJournal.State(D0, "previous"));
         journal.when(() -> ReleaseJournal.applied(eq(connection), any())).thenReturn(Set.of());
         readers =
                 mockConstruction(
                         LandingReader.class,
                         (mock, ctx) -> {
-                            when(mock.discover()).thenReturn(List.of());
+                            when(mock.discover(any())).thenReturn(List.of());
                             when(mock.openMainCsv(any(), any()))
                                     .thenReturn(new ByteArrayInputStream(new byte[0]));
                         });
@@ -157,7 +158,7 @@ final class UploadServiceTest {
 
     @Test
     void waitsForTheEarliestNotReadyReleaseWithoutSkippingAhead() {
-        when(landingReader.discover()).thenReturn(List.of(release(D1, D0, false)));
+        when(landingReader.discover(D0)).thenReturn(List.of(release(D1, D0, false)));
 
         var result = service.run(context);
 
@@ -167,7 +168,7 @@ final class UploadServiceTest {
 
     @Test
     void aContinuityGapNeedsAttention() {
-        when(landingReader.discover()).thenReturn(List.of(release(D1, LocalDate.of(2026, 11, 25), true)));
+        when(landingReader.discover(D0)).thenReturn(List.of(release(D1, LocalDate.of(2026, 11, 25), true)));
 
         var result = service.run(context);
 
@@ -179,7 +180,7 @@ final class UploadServiceTest {
     @SuppressWarnings("unchecked")
     void appliesTheReleaseAndThenReportsWhatItDid() throws Exception {
         var cou = release(D1, D0, true);
-        when(landingReader.discover()).thenReturn(List.of(cou)).thenReturn(List.of());
+        when(landingReader.discover(D0)).thenReturn(List.of(cou)).thenReturn(List.of());
 
         var result = service.run(context);
 
@@ -194,7 +195,7 @@ final class UploadServiceTest {
     @Test
     void reportsWaitingWhenTheChainMovedDuringTheApply() {
         outcome = CouApplier.Outcome.STALE;
-        when(landingReader.discover()).thenReturn(List.of(release(D1, D0, true)));
+        when(landingReader.discover(D0)).thenReturn(List.of(release(D1, D0, true)));
 
         var result = service.run(context);
 
@@ -205,7 +206,7 @@ final class UploadServiceTest {
     @Test
     void reportsWaitingWhenTheReleaseLockIsBusy() {
         outcome = CouApplier.Outcome.BUSY;
-        when(landingReader.discover()).thenReturn(List.of(release(D1, D0, true)));
+        when(landingReader.discover(D0)).thenReturn(List.of(release(D1, D0, true)));
 
         var result = service.run(context);
 
@@ -228,7 +229,7 @@ final class UploadServiceTest {
     @SuppressWarnings("unchecked")
     void anAlreadyAppliedReleaseIsLookedUpByIdAndNotAppliedAgain() {
         var cou = release(D1, D0, true);
-        when(landingReader.discover()).thenReturn(List.of(cou));
+        when(landingReader.discover(D0)).thenReturn(List.of(cou));
         journal.when(() -> ReleaseJournal.applied(eq(connection), any())).thenReturn(Set.of(cou.releaseId()));
 
         var result = service.run(context);
@@ -240,11 +241,29 @@ final class UploadServiceTest {
     }
 
     @Test
+    void aRejectedVersionThatLandedBeforeTheLastAppliedReleaseIsIgnored() {
+        var landed = Instant.parse("2026-12-01T06:00:00Z");
+        var last = release(D0, D0, false).withLandedAt(landed);
+        var older =
+                CouRelease.rejected(
+                        new KeyLayout.PackageVersion(KeyLayout.Feed.DAILY_COU, "26088", "v0"), "not a COU")
+                        .withLandedAt(landed.minusSeconds(60));
+        journal
+                .when(() -> ReleaseJournal.read(connection))
+                .thenReturn(new ReleaseJournal.State(D0, last.releaseId()));
+        when(landingReader.discover(D0)).thenReturn(List.of(older, last));
+
+        var result = service.run(context);
+
+        assertEquals(UploadResult.Status.NOTHING_TO_DO, result.status());
+    }
+
+    @Test
     void aRejectedReleaseNeedsAttentionWithItsDataset() {
         applyThrows =
                 new CouRejectedException(
                         ReasonCode.INVALID_COU, Dataset.ADD_GB_BUILTADDRESS, "row 3 unparsable");
-        when(landingReader.discover()).thenReturn(List.of(release(D1, D0, true)));
+        when(landingReader.discover(D0)).thenReturn(List.of(release(D1, D0, true)));
 
         var result = service.run(context);
 

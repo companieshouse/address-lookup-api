@@ -4,6 +4,7 @@ import com.amazonaws.services.lambda.runtime.Context;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -87,12 +88,14 @@ public class UploadService {
                 return Optional.of(
                         UploadResult.needsAttention(applied, precondition.get(), null, null, elapsed(start)));
             ReleaseJournal.State state = ReleaseJournal.read(connection);
-            List<CouRelease> candidates = ReleaseSelector.withoutStale(reader.discover(), state.lastAppliedAt());
+            List<CouRelease> candidates =
+                    ReleaseSelector.withoutStale(
+                            reader.discover(state.lastAppliedTarget()), state.lastAppliedReleaseId());
             Set<String> appliedIds =
                     ReleaseJournal.applied(
                             connection,
                             candidates.stream().filter(CouRelease::hasManifest).map(CouRelease::releaseId).toList());
-            var decision = ReleaseSelector.select(candidates, state.lastAppliedTarget(), appliedIds);
+            var decision = ReleaseSelector.select(candidates, state.lastAppliedTarget(), appliedIds, Instant.now());
             return switch (decision) {
                 case ReleaseSelector.Decision.NothingToDo() ->
                     Optional.of(

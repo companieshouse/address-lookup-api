@@ -135,7 +135,7 @@ class CouApplierTest {
 
     @Test
     void staleWhenTheChainMovedToANewerTarget() throws Exception {
-        stubLockedChain(new ReleaseJournal.State(TARGET.plusDays(1), "newer", null));
+        stubLockedChain(new ReleaseJournal.State(TARGET.plusDays(1), "newer"));
 
         var outcome = new CouApplier(connection, 500).apply(cou, List.of(), "previous", TARGET);
 
@@ -146,7 +146,7 @@ class CouApplierTest {
 
     @Test
     void staleWhenTheTailIsAnotherReleaseWithTheSameTarget() throws Exception {
-        stubLockedChain(new ReleaseJournal.State(TARGET, "another", null));
+        stubLockedChain(new ReleaseJournal.State(TARGET, "another"));
 
         var outcome = new CouApplier(connection, 500).apply(cou, List.of(), "previous", TARGET);
 
@@ -160,7 +160,7 @@ class CouApplierTest {
         var version = new KeyLayout.PackageVersion(KeyLayout.Feed.DAILY_COU, "26088", releaseId.toString());
         var release = CouRelease.ready(version, manifest, Map.of());
 
-        stubLockedChain(new ReleaseJournal.State(TARGET, "previous", null));
+        stubLockedChain(new ReleaseJournal.State(TARGET, "previous"));
         preconditions.when(() -> Preconditions.check(connection)).thenReturn(Optional.empty());
         when(connection.prepareStatement(contains("data_package_manifest")))
                 .thenReturn(mock(PreparedStatement.class));
@@ -195,7 +195,7 @@ class CouApplierTest {
     void preconditionFailingUnderTheLockIsRejectedAndRolledback() throws Exception {
         // A COU after TARGET, so only the precondition stops it under the lock.
         when(cou.manifest()).thenReturn(manifestAfterTarget(UUID.randomUUID()));
-        stubLockedChain(new ReleaseJournal.State(TARGET, "previous", null));
+        stubLockedChain(new ReleaseJournal.State(TARGET, "previous"));
         preconditions.when(() -> Preconditions.check(connection)).thenReturn(Optional.of(ReasonCode.NO_FULL_LOADED));
 
         var e = assertThrows(CouRejectedException.class, this::apply);

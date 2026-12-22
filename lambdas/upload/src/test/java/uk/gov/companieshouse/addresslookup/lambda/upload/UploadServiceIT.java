@@ -19,6 +19,8 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -110,6 +112,30 @@ class UploadServiceIT {
 
         assertEquals(UploadResult.Status.NEEDS_ATTENTION, result.status());
         assertEquals(ReasonCode.COU_CONTINUITY_GAP, result.reason());
+        assertNothingApplied(1);
+    }
+
+    /**
+     * NOT IN THE SPEC YET: the 24-hour limit was agreed on 2026-12-22, after the ALS-155 spec was
+     * written. The spec only says that a gap raises COU_CONTINUITY_GAP.
+     */
+    @Test
+    void anUnreadableVersionHidesAContinuityGapForNoMoreThan24Hours() throws Exception {
+        seedFull(List.of(1L));
+        putCou("v1", FULL_TARGET.plusDays(2), FULL_TARGET.plusDays(1), row(BUILT, 2L, "New"));
+        put(unpackKey("v0"), "{\"complete\": false}");
+
+        fake.lastModified.put(unpackKey("v0"), Instant.now().minus(Duration.ofHours(23)));
+        UploadResult waiting = service.run(context);
+
+        assertEquals(UploadResult.Status.WAITING, waiting.status());
+        assertNothingApplied(1);
+
+        fake.lastModified.put(unpackKey("v0"), Instant.now().minus(Duration.ofHours(25)));
+        UploadResult gap = service.run(context);
+
+        assertEquals(UploadResult.Status.NEEDS_ATTENTION, gap.status());
+        assertEquals(ReasonCode.COU_CONTINUITY_GAP, gap.reason());
         assertNothingApplied(1);
     }
 

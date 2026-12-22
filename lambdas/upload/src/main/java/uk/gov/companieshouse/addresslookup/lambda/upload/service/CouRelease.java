@@ -10,7 +10,8 @@ import uk.gov.companieshouse.release.model.Dataset;
  * its main CSVs. A release that is not ready (unpack incomplete, scan pending or tagged) carries no
  * pinned versions and says why, so the selector can wait instead of skipping ahead. Its manifest is
  * null when it could not be read yet, or when it was read but is invalid ({@code rejected}).
- * {@code lastModified} is the newest S3 LastModified in the directory, or null when unknown.
+ * {@code landedAt} is the oldest S3 LastModified in the directory, or null when unknown. It dates the
+ * download; the newest would date Extraction, which rewrites the unpack state later.
  */
 public record CouRelease(
         KeyLayout.PackageVersion version,
@@ -19,7 +20,7 @@ public record CouRelease(
         boolean rejected,
         String notReadyDetail,
         Map<Dataset, String> csvVersions,
-        Instant lastModified) {
+        Instant landedAt) {
 
     /** @param manifest null when the manifest is not readable yet */
     public static CouRelease notReady(
@@ -39,8 +40,8 @@ public record CouRelease(
         return new CouRelease(version, manifest, true, false, null, Map.copyOf(csvVersions), null);
     }
 
-    /** This release with the directory's newest S3 LastModified time. */
-    public CouRelease withLastModified(Instant time) {
+    /** This release with the directory's oldest S3 LastModified time. */
+    public CouRelease withLandedAt(Instant time) {
         return new CouRelease(version, manifest, ready, rejected, notReadyDetail, csvVersions, time);
     }
 

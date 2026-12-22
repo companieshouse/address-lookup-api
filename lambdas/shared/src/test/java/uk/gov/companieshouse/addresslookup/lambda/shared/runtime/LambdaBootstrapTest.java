@@ -47,6 +47,14 @@ final class LambdaBootstrapTest {
         assertEquals("scanned", scanned.ping());
     }
 
+    @Test
+    void servesEveryServiceFromOneStartedContext() {
+        var context = LambdaBootstrap.startContext(BootstrapApplication.class);
+
+        assertEquals("default-message", context.getBean(EntryService.class).message());
+        assertEquals("scanned", context.getBean(ScannedComponent.class).ping());
+    }
+
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(BootstrapProperties.class)
     @PropertySource("classpath:lambda-bootstrap-test.properties")

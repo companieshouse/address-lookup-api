@@ -4,9 +4,11 @@ import uk.gov.companieshouse.release.model.Dataset;
 
 /**
  * A COU failed validation, so nothing may be applied and an operator must look. Carries the reason
- * code for the structured log and the alarm metric filter.
+ * code for the structured log and the alarm metric filter. Checked, so every step between the
+ * reader or applier and {@code UploadService}, which turns it into a needs-attention result, must
+ * declare or handle it rather than let it surface as an unexpected error.
  */
-public class CouRejectedException extends RuntimeException {
+public class CouRejectedException extends Exception {
     private final ReasonCode reasonCode;
     private final Dataset dataset;
 

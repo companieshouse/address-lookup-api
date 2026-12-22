@@ -243,7 +243,7 @@ class CouApplierTest {
         journal.when(() -> ReleaseJournal.read(connection)).thenReturn(tail);
     }
 
-    private void apply() throws SQLException {
+    private void apply() throws SQLException, CouRejectedException {
         new CouApplier(connection, 500).apply(cou, List.of(), "previous", TARGET);
     }
 }

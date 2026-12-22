@@ -122,7 +122,8 @@ final class TableWriter {
         return deleted;
     }
 
-    UpsertCounts upsert(List<Map.Entry<Long, CollapsedRow>> rows, String releaseId) throws SQLException {
+    UpsertCounts upsert(List<Map.Entry<Long, CollapsedRow>> rows, String releaseId)
+            throws SQLException, CouRejectedException {
         UpsertCounts total = UpsertCounts.NONE;
         for (int start = 0; start < rows.size(); start += upsertChunkSize) {
             var chunk = rows.subList(start, Math.min(start + upsertChunkSize, rows.size()));
@@ -132,7 +133,7 @@ final class TableWriter {
     }
 
     private UpsertCounts upsertChunk(List<Map.Entry<Long, CollapsedRow>> chunk, String releaseId)
-            throws SQLException {
+            throws SQLException, CouRejectedException {
         String sql = chunk.size() == upsertChunkSize ? fullChunkUpsertSql : upsertSql(chunk.size());
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             int parameter = 1;
@@ -146,7 +147,7 @@ final class TableWriter {
 
     /** Binds one row's parameters from {@code first}; returns the next free parameter index. */
     private int bindRow(PreparedStatement statement, int first, long key, CollapsedRow row, String releaseId)
-            throws SQLException {
+            throws SQLException, CouRejectedException {
         String[] values = RowCodec.decode(row.encoded(), carriedCount);
         int parameter = first;
         for (Step step : steps) {
@@ -179,7 +180,7 @@ final class TableWriter {
     }
 
     /** The key is a UPRN or UDPRN, not personal data; the value is never included. */
-    private void bindOrReject(long key, String column, Binding binding) throws SQLException {
+    private void bindOrReject(long key, String column, Binding binding) throws SQLException, CouRejectedException {
         try {
             binding.bind();
         } catch (IllegalArgumentException e) {
@@ -219,7 +220,7 @@ final class TableWriter {
      * Turns a value the table refuses into a bad-COU rejection; returns any other failure unchanged
      * for the caller to rethrow as an infrastructure error.
      */
-    private SQLException rejectedIfDataError(SQLException e) {
+    private SQLException rejectedIfDataError(SQLException e) throws CouRejectedException {
         String state = e.getSQLState();
         if (state != null && (state.startsWith(DATA_EXCEPTION_CLASS) || state.equals(NOT_NULL_VIOLATION))) {
             // The driver message can quote the offending value, so only the SQLState is kept.

@@ -90,13 +90,13 @@ public final class CouApplier {
             List<DatasetLoad> loads,
             String previousReleaseId,
             LocalDate expectedLastTarget)
-            throws SQLException {
+            throws SQLException, CouRejectedException {
         boolean autoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
         Outcome outcome;
         try {
             outcome = applyInTransaction(cou, loads, previousReleaseId, expectedLastTarget);
-        } catch (SQLException | RuntimeException e) {
+        } catch (SQLException | RuntimeException | CouRejectedException e) {
             rollbackAfter(e);
             restoreAutoCommitAfter(autoCommit, e);
             throw e;
@@ -107,7 +107,7 @@ public final class CouApplier {
 
     private Outcome applyInTransaction(
             CouRelease cou, List<DatasetLoad> loads, String previousReleaseId, LocalDate expectedLastTarget)
-            throws SQLException {
+            throws SQLException, CouRejectedException {
         limitTransaction();
         // A FULL load commits unit by unit, so between its units the lock is free but the tables are its.
         if (!tryReleaseLock() || Preconditions.fullLoadInProgress(connection)) {
@@ -236,7 +236,7 @@ public final class CouApplier {
      * An incomplete release is a bad COU: the pinned CSV and manifest will not change on retry, so it
      * rolls back and needs an operator. The message names datasets, files and counts, never values.
      */
-    private void requireComplete(CouRelease cou) throws SQLException {
+    private void requireComplete(CouRelease cou) throws SQLException, CouRejectedException {
         var problems = new ArrayList<String>();
         try (PreparedStatement statement =
                 connection.prepareStatement(
@@ -257,7 +257,7 @@ public final class CouApplier {
     }
 
     /** @return the change in the table's row count: rows inserted less rows deleted */
-    private long applyDataset(DatasetLoad load, String releaseId) throws SQLException {
+    private long applyDataset(DatasetLoad load, String releaseId) throws SQLException, CouRejectedException {
         TableSchema schema = schema(load.dataset());
         var deletes = new ArrayList<Long>();
         var upserts = new ArrayList<Map.Entry<Long, CollapsedRow>>();

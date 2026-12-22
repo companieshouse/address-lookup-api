@@ -78,7 +78,8 @@ public final class CouCsvReader {
      *      invalid or the release is over the row limit
      * @throws IOException when the input cannot be read; {@link UncheckedIOException} part way through
      */
-    public DatasetLoad read(InputStream input, String manifestSchemaVersion) throws IOException {
+    public DatasetLoad read(InputStream input, String manifestSchemaVersion)
+            throws IOException, CouRejectedException {
         if (!table.version().equals(manifestSchemaVersion))
             throw new CouRejectedException(
                     ReasonCode.SCHEMA_UNSUPPORTED,
@@ -122,7 +123,7 @@ public final class CouCsvReader {
         }
     }
 
-    private CSVParser open(InputStream input, CSVFormat format) throws IOException {
+    private CSVParser open(InputStream input, CSVFormat format) throws IOException, CouRejectedException {
         // A new decoder reports bytes that are not UTF-8, as COPY does; passing the Charset itself
         // would silently replace them with U+FFFD.
         var reader = new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder());
@@ -171,7 +172,9 @@ public final class CouCsvReader {
      * @param superseded the other dates seen per key, so a duplicate is caught even when a later
      *      version of the key has replaced the first row with that date
      */
-    private void collapse(CSVRecord row, Columns columns, Map<Long, CollapsedRow> collapsed, Map<Long, Set<Instant>> superseded) {
+    private void collapse(
+            CSVRecord row, Columns columns, Map<Long, CollapsedRow> collapsed, Map<Long, Set<Instant>> superseded)
+            throws CouRejectedException {
         // COPY rejects a row with missing or extra fields; reading it would turn the gap into NULLs.
         if (row.size() != columns.width())
             throw invalid(
@@ -219,14 +222,14 @@ public final class CouCsvReader {
         }
     }
 
-    private void requireHeader(List<String> header) {
+    private void requireHeader(List<String> header) throws CouRejectedException {
         List<String> expected = table.columns().stream().map(DatasetCatalog.Column::name).toList();
         if (!expected.equals(header))
             throw new CouRejectedException(
                     ReasonCode.SCHEMA_UNSUPPORTED, dataset, "CSV header does not match the catalog");
     }
 
-    private Operation classify(String changetype, boolean hasToDate, CSVRecord row) {
+    private Operation classify(String changetype, boolean hasToDate, CSVRecord row) throws CouRejectedException {
         if (hasToDate) {
             if (!DELETE_CHANGETYPES.contains(changetype))
                 throw invalid(
@@ -247,7 +250,7 @@ public final class CouCsvReader {
         return Operation.UPSERT;
     }
 
-    private void checkLimit(int datasetCollapsed, long rawRows) {
+    private void checkLimit(int datasetCollapsed, long rawRows) throws CouRejectedException {
         if (collapsedTotal.get() + datasetCollapsed > maxRows)
             throw new CouRejectedException(
                     ReasonCode.COU_TOO_LARGE,
@@ -255,7 +258,7 @@ public final class CouCsvReader {
                     "more than " + maxRows + " collapsed rows after " + rawRows + " raw rows");
     }
 
-    private long parseKey(CSVRecord row, int index) {
+    private long parseKey(CSVRecord row, int index) throws CouRejectedException {
         String value = field(row, index, table.key(), true);
         try {
             return Long.parseLong(value);
@@ -264,16 +267,16 @@ public final class CouCsvReader {
         }
     }
 
-    private Instant parseTimestamp(CSVRecord row, int index, String column) {
+    private Instant parseTimestamp(CSVRecord row, int index, String column) throws CouRejectedException {
         return toInstant(row, column, field(row, index, column, true));
     }
 
-    private Instant parseOptionalTimestamp(CSVRecord row, int index, String column) {
+    private Instant parseOptionalTimestamp(CSVRecord row, int index, String column) throws CouRejectedException {
         String value = field(row, index, column, false);
         return value == null ? null : toInstant(row, column, value);
     }
 
-    private Instant toInstant(CSVRecord row, String column, String value) {
+    private Instant toInstant(CSVRecord row, String column, String value) throws CouRejectedException {
         try {
             return Timestamps.parse(value);
         } catch (DateTimeParseException e) {
@@ -281,7 +284,7 @@ public final class CouCsvReader {
         }
     }
 
-    private String field(CSVRecord row, int index, String column, boolean required) {
+    private String field(CSVRecord row, int index, String column, boolean required) throws CouRejectedException {
         if (index >= row.size() || !row.isSet(index)) {
             if (required)
                 throw invalid("row missing " + column);

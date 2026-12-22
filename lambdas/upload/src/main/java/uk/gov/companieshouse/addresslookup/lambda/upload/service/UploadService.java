@@ -78,7 +78,8 @@ public class UploadService {
     }
 
     /** One select-read-apply pass; empty when a release was applied and the loop should continue. */
-    private Optional<UploadResult> runOnce(UploadDatabase database, long start, int applied) throws SQLException {
+    private Optional<UploadResult> runOnce(UploadDatabase database, long start, int applied)
+            throws SQLException, CouRejectedException {
         try (Connection connection = database.connection()) {
             // Checked first: a FULL load drops the table keys, which must not raise ACTIVE_KEYS_MISSING.
             if (Preconditions.fullLoadInProgress(connection))
@@ -120,7 +121,7 @@ public class UploadService {
 
     private Optional<UploadResult> applyRelease(
             Connection connection, CouRelease release, ReleaseJournal.State state, long start, int applied)
-            throws SQLException {
+            throws SQLException, CouRejectedException {
         List<DatasetLoad> loads = readLoads(release);
         var applier = new CouApplier(connection, properties.jdbcBatchSize());
         CouApplier.Outcome outcome =
@@ -135,7 +136,7 @@ public class UploadService {
         };
     }
 
-    private List<DatasetLoad> readLoads(CouRelease release) {
+    private List<DatasetLoad> readLoads(CouRelease release) throws CouRejectedException {
         var collapsedTotal = new AtomicLong();
         var loads = new ArrayList<DatasetLoad>();
         for (Dataset dataset : Dataset.values()) {

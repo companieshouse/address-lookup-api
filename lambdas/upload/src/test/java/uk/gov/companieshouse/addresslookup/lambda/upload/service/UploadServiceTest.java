@@ -72,7 +72,7 @@ final class UploadServiceTest {
     private LandingReader landingReader;
     private UploadService service;
     private CouApplier.Outcome outcome = CouApplier.Outcome.APPLIED;
-    private RuntimeException applyThrows;
+    private Exception applyThrows;
 
     @BeforeEach
     void setUp() throws Exception {

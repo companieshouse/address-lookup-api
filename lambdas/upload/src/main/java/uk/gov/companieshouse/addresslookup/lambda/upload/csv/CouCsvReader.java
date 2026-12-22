@@ -114,8 +114,8 @@ public final class CouCsvReader {
         } catch (CharacterCodingException | CSVException e) {
             throw invalid(MALFORMED, e);
         } catch (UncheckedIOException e) {
-            // Iterating the parser wraps its IOExceptions. Only a malformed file rejects the release;
-            // an S3 read failure must stay an error, because the next run may succeed.
+            // Iterating the parser wraps its IOExceptions. Only a malformed file rejects the release.
+            // An S3 read failure must stay an error, because the next run may succeed.
             if (e.getCause() instanceof CharacterCodingException || e.getCause() instanceof CSVException)
                 throw invalid(MALFORMED, e);
             throw e;

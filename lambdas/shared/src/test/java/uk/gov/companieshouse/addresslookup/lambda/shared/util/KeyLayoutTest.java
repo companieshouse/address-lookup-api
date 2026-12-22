@@ -17,6 +17,10 @@ class KeyLayoutTest {
         assertEquals(
                 "landing/monthly_full/26094/158437/manifest/unpack_state.json",
                 KeyLayout.unpackStateKey(version));
+        var dataset = Dataset.ADD_GB_BUILTADDRESS;
+        assertEquals(
+                "landing/monthly_full/26094/158437/downloads/add_gb_builtaddress/add_gb_builtaddress.csv",
+                KeyLayout.extractedCsvKey(version, dataset, dataset.datasetName() + ".csv"));
     }
 
     @Test
@@ -46,10 +50,7 @@ class KeyLayoutTest {
                 String csv = KeyLayout.extractedCsvKey(version, dataset, name + ".csv");
                 assertEquals(prefix + "downloads/" + name + ".zip", zip);
                 assertEquals(prefix + "downloads/" + name + "_orderSummary.json", summary);
-                assertEquals(
-                        prefix + "downloads/" + (feed == KeyLayout.Feed.DAILY_COU ? name + "/" : "")
-                                + name + ".csv",
-                        csv);
+                assertEquals(prefix + "downloads/" + name + "/" + name + ".csv", csv);
                 assertEquals(
                         new KeyLayout.LandingObject(
                                 version, dataset, KeyLayout.LandingFileType.ZIP, null),

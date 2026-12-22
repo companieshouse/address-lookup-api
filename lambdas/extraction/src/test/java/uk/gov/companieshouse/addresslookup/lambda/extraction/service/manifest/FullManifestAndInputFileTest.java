@@ -174,7 +174,7 @@ final class FullManifestAndInputFileTest {
                 entry(
                         "ZIP",
                         "UNPACKED",
-                        "[\"" + DOWNLOADS + DATASET + ".csv\"]",
+                        "[\"" + DOWNLOADS + DATASET + "/" + DATASET + ".csv\"]",
                         ",\"skipped\":[],\"members\":{}");
         String unpackedSummary = entry("ORDER_SUMMARY", "UNPACKED", "[\"x\"]", "");
         assertEquals(
@@ -188,6 +188,7 @@ final class FullManifestAndInputFileTest {
         for (String zipEntry : List.of(
                 entry("ZIP", "UNPACKED", "[]", ""),
                 entry("ZIP", "UNPACKED", "[\"other.csv\"]", ""),
+                entry("ZIP", "UNPACKED", "[\"" + DOWNLOADS + DATASET + ".csv\"]", ""),
                 entry("ZIP", "WAT", "[]", ""),
                 entry("ZIP", "PENDING", "{}", ""),
                 entry("ZIP", "PENDING", "[]", ",\"skipped\":{}"),

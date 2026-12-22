@@ -28,6 +28,10 @@ class FullLoadServiceTest {
     private static final String TARGET = "2026-12-01";
     private static final long FRESH_RUN_MILLIS = 900_000;
 
+    private static String csv(String dataset) {
+        return PREFIX + "downloads/" + dataset + "/" + dataset + ".csv";
+    }
+
     private final FakeLanding landing = new FakeLanding();
     private final FakeDatabase db = new FakeDatabase();
     private long remainingMillis = FRESH_RUN_MILLIS;
@@ -51,7 +55,7 @@ class FullLoadServiceTest {
     private void landEverything() {
         landing.keys.add(MANIFEST);
         for (String dataset : DATASETS)
-            landing.keys.add(PREFIX + "downloads/" + dataset + ".csv");
+            landing.keys.add(csv(dataset));
         landing.keys.add(PREFIX + "downloads/add_gb_builtaddress/add_gb_builtaddress_altadd.csv");
         landing.keys.forEach(key -> landing.tags.put(key, LandingSource.CLEAN));
     }
@@ -82,10 +86,10 @@ class FullLoadServiceTest {
         assertEquals(
                 List.of(
                         "full_prepare(26094,158437,landing-bucket,eu-west-2," + MANIFEST + ")",
-                        "full_import_dataset(rel-1,add_gb_builtaddress,landing-bucket,eu-west-2," + PREFIX
-                                + "downloads/add_gb_builtaddress.csv)",
-                        "full_import_dataset(rel-1,add_isl_builtaddress,landing-bucket,eu-west-2," + PREFIX
-                                + "downloads/add_isl_builtaddress.csv)",
+                        "full_import_dataset(rel-1,add_gb_builtaddress,landing-bucket,eu-west-2,"
+                                + csv("add_gb_builtaddress") + ")",
+                        "full_import_dataset(rel-1,add_isl_builtaddress,landing-bucket,eu-west-2,"
+                                + csv("add_isl_builtaddress") + ")",
                         "full_check(rel-1)"),
                 db.calls);
     }
@@ -119,13 +123,13 @@ class FullLoadServiceTest {
     @Test
     void anUntaggedCsvReturnsInProgressAndImportsNothing() {
         landEverything();
-        landing.tags.remove(PREFIX + "downloads/add_isl_builtaddress.csv");
+        landing.tags.remove(csv("add_isl_builtaddress"));
 
         var result = invoke(FullLoadCommand.FULL_IMPORT);
 
         assertEquals("IN_PROGRESS", result.get("status"));
         assertEquals("SCAN_IN_PROGRESS", result.get("reason"));
-        assertEquals(List.of(PREFIX + "downloads/add_isl_builtaddress.csv"), result.get("keys"));
+        assertEquals(List.of(csv("add_isl_builtaddress")), result.get("keys"));
         assertNull(result.get("unit"));
         assertTrue(db.calls.isEmpty());
     }
@@ -134,7 +138,7 @@ class FullLoadServiceTest {
     void aCsvNotTaggedCleanNeedsAttentionAndImportsNothing() {
         landEverything();
         landing.tags.put(PREFIX + "downloads/add_gb_builtaddress/add_gb_builtaddress_altadd.csv", "THREATS_FOUND");
-        landing.tags.remove(PREFIX + "downloads/add_isl_builtaddress.csv");
+        landing.tags.remove(csv("add_isl_builtaddress"));
 
         var result = invoke(FullLoadCommand.FULL_IMPORT);
 
@@ -147,13 +151,13 @@ class FullLoadServiceTest {
     @Test
     void everyNotCleanKeyIsListedAndAnUntaggedOneDoesNotHideThem() {
         landing.keys.add(MANIFEST);
-        landing.keys.add(PREFIX + "downloads/add_gb_builtaddress.csv");
-        landing.keys.add(PREFIX + "downloads/add_isl_builtaddress.csv");
-        landing.keys.add(PREFIX + "downloads/add_gb_royalmailaddress.csv");
+        landing.keys.add(csv("add_gb_builtaddress"));
+        landing.keys.add(csv("add_isl_builtaddress"));
+        landing.keys.add(csv("add_gb_royalmailaddress"));
         landing.keys.forEach(key -> landing.tags.put(key, "NO_THREATS_FOUND"));
-        landing.tags.put(PREFIX + "downloads/add_gb_builtaddress.csv", "THREATS_FOUND");
-        landing.tags.put(PREFIX + "downloads/add_isl_builtaddress.csv", "UNSUPPORTED");
-        landing.tags.remove(PREFIX + "downloads/add_gb_royalmailaddress.csv");
+        landing.tags.put(csv("add_gb_builtaddress"), "THREATS_FOUND");
+        landing.tags.put(csv("add_isl_builtaddress"), "UNSUPPORTED");
+        landing.tags.remove(csv("add_gb_royalmailaddress"));
 
         var result = invoke(FullLoadCommand.FULL_IMPORT);
 
@@ -161,8 +165,8 @@ class FullLoadServiceTest {
         assertEquals("SCAN_NOT_CLEAN", result.get("reason"));
         assertEquals(
                 List.of(
-                        PREFIX + "downloads/add_gb_builtaddress.csv",
-                        PREFIX + "downloads/add_isl_builtaddress.csv"),
+                        csv("add_gb_builtaddress"),
+                        csv("add_isl_builtaddress")),
                 result.get("keys"));
         assertTrue(db.calls.isEmpty());
     }

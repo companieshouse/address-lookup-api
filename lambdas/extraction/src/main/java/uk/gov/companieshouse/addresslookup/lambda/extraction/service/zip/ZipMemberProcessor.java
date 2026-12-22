@@ -73,7 +73,7 @@ final class ZipMemberProcessor {
             StreamingS3.ChecksumMismatchException,
             StreamingS3.ExistingObjectVerificationException {
         String name = entry.getName();
-        String outputKey = prefix + (action == EntryAction.LOAD ? "" : dataset + "/") + name;
+        String outputKey = prefix + dataset + "/" + name;
         PriorMember prior = priorResolver.resolve(name, outputKey, action);
         if (prior.member() != null && (action == EntryAction.SKIP || prior.checkpointed())) {
             check(

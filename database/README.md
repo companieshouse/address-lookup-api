@@ -50,7 +50,7 @@ builds the Landing keys and checks the GuardDuty scan tags before calling the pr
 CALL os_ingest.full_prepare('<data package>', '<version>', '<landing bucket>', '<region>',
     'landing/monthly_full/<data package>/<version>/manifest/data_package_manifest.json');
 CALL os_ingest.full_import_dataset('<release id>', '<dataset>', '<landing bucket>', '<region>',
-    'landing/monthly_full/<data package>/<version>/downloads/<dataset>.csv');  -- once per dataset
+    'landing/monthly_full/<data package>/<version>/downloads/<dataset>/<dataset>.csv');  -- once per dataset
 CALL os_ingest.full_check('<release id>');
 CALL os_ingest.full_build_index('<release id>', '<index name>');  -- once per os_control.index_definition row, keys first
 CALL os_ingest.full_record_release('<release id>');
@@ -125,4 +125,3 @@ not in the `address_lookup` view and have no local seed data.
 - **Locks.** `os_ingest.release_lock_key()` is the advisory lock key for anything that changes the
   active tables: the Upload COU apply and every FULL load unit take it with `pg_try_advisory_xact_lock`.
   `os_ingest.import_lock_key()` is no longer used by the FULL load.
-

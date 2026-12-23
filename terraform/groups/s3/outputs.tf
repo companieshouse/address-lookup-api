@@ -1,5 +1,5 @@
 output "source_bucket" {
-  description = "SOURCE_BUCKET for acquisition Lambdas and the importer"
+  description = "SOURCE_BUCKET for the acquisition Lambdas and the Upload Lambda"
   value       = aws_s3_bucket.acquisition.id
 }
 

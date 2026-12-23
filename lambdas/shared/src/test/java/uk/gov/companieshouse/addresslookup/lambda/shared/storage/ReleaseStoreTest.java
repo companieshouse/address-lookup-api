@@ -15,7 +15,9 @@ import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeS
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -139,6 +141,15 @@ final class ReleaseStoreTest {
         s3.objects.put("other/c.json", new byte[0]);
 
         assertEquals(List.of("control/a.json", "control/b.json"), store.keys(BUCKET, "control/"));
+    }
+
+    @Test
+    void keysWithLastModifiedCarriesEachObjectsTime() {
+        var time = Instant.parse("2026-12-01T06:00:00Z");
+        s3.objects.put("control/a.json", new byte[0]);
+        s3.lastModified.put("control/a.json", time);
+
+        assertEquals(Map.of("control/a.json", time), store.keysWithLastModified(BUCKET, "control/"));
     }
 
     @Test

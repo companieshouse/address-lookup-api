@@ -19,6 +19,7 @@
         <module>lambdas/shared</module>
         <module>lambdas/download</module>
         <module>lambdas/extraction</module>
+        <module>lambdas/upload</module>
         <module>lambdas/db-bootstrap</module>
         <module>lambdas/db-operation</module>
     </modules>

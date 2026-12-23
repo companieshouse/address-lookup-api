@@ -255,7 +255,7 @@ public postcode lookup service (same status codes; for 200 responses, the same s
 Configure only the settings for the component you run. The database-backed
 API does not require `OS_API_KEY`; its lookups read only the database.
 `make db-reset` does require it (environment or `../.env`) because it
-downloads the Royal Mail CSVs for the local seed. Acquisition settings
+downloads the Royal Mail CSVs for the local seed. Acquisition and Upload settings
 below apply to the separate upstream pipeline.
 
 Supply secrets through the approved environment or secret store. Do not put
@@ -336,6 +336,40 @@ succeed (S3 5xx or 429 responses, AWS SDK client errors, other I/O errors) and
 and missing primary CSVs.
 This repository does not define the Step Function that invokes extraction, so nothing
 here acts on the split yet; its retry policy must be agreed against these names.
+
+### Upload Lambda
+
+The Upload Lambda (`lambdas/upload`) applies daily COU packages to the six active
+`os_data` tables. It reads only `landing/daily_cou/<packageId>/<versionId>/`, selects
+the earliest target after the last applied release, validates and collapses
+each dataset CSV (latest change per key wins; End Of Life and Moved-To delete), and
+applies the release inside one JDBC transaction under
+`pg_try_advisory_xact_lock(os_ingest.release_lock_key())`; it never queues for the lock, and
+ends as `WAITING` when the lock is busy. Every apply records the
+manifest, per-dataset ledger rows and a `release_history` chain entry (`previous`
+points at the preceding FULL or COU release). The completeness check compares the
+ledger with each dataset's OS manifest `recordCount` before any table changes. A
+mismatch, or a value an active table rejects, rolls the release back as
+`NEEDS_ATTENTION` with `INVALID_COU`. Re-running after a
+release is applied ends as `NOTHING_TO_DO`; a release whose predecessor has not been applied waits.
+
+These settings are declared in `lambdas/upload/src/main/resources/upload.properties`
+and injected by `terraform/groups/acquisition`; they are not API startup requirements.
+
+| Variable | Purpose | Default or requirement |
+| --- | --- | --- |
+| `LANDING_BUCKET` | Acquisition bucket holding scanned COU packages. | Required. |
+| `OS_PACKAGE_ID` | The single OS data package Upload applies (one safe path component). | Required; `26088` in production. |
+| `AWS_REGION` | AWS region used by S3 and Parameter Store clients. | Required; normally supplied by Lambda. |
+| `DB_CREDENTIALS_PARAMETER` | Parameter Store path holding the `als_upload` JSON credentials. | Required. |
+| `UPLOAD_MAX_ROWS` | Maximum collapsed rows held in memory per invocation. | `500000` |
+| `UPLOAD_TIME_MARGIN_SECONDS` | Seconds of timeout margin reserved before the Lambda deadline. | `120` |
+| `UPLOAD_JDBC_BATCH_SIZE` | Rows per upsert statement, capped further so one statement stays within PostgreSQL's 65,535 bind parameters (about 1,100 rows). Deletes always use chunks of 10,000 keys. | `500` |
+
+An invocation ends as `APPLIED` or `NOTHING_TO_DO` (healthy), `WAITING` (a later run
+should retry), or `NEEDS_ATTENTION` with a `reason_code` for a CloudWatch metric filter
+to alarm on (delivered with the Upload Terraform): `COU_TOO_LARGE`, `COU_CONTINUITY_GAP`, `NO_FULL_LOADED`,
+`ACTIVE_KEYS_MISSING`, `SCHEMA_UNSUPPORTED` or `INVALID_COU`.
 
 ### Landing key layout
 

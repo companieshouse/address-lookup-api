@@ -27,7 +27,10 @@ import org.testcontainers.utility.DockerImageName;
 @SpringBootTest(
         classes = Application.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "spring.docker.compose.enabled=false")
+        properties = {
+                "spring.docker.compose.enabled=false",
+                "spring.main.banner-mode=off"
+        })
 @Testcontainers
 class AddressLookupApplicationIT {
 

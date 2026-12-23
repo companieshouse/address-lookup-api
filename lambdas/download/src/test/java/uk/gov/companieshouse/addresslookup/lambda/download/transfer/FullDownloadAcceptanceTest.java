@@ -49,6 +49,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationContext;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
@@ -140,9 +141,11 @@ class FullDownloadAcceptanceTest {
                 MONTHLY, PACKAGE_ID);
         discovery = new DiscoveryService(s3, os, properties, JSON);
         downloader = new DownloadService(s3, os, properties, _ -> fail("Unexpected retry wait"));
+        ApplicationContext spring = mock(ApplicationContext.class);
+        when(spring.getBean(DiscoveryService.class)).thenReturn(discovery);
+        when(spring.getBean(DownloadService.class)).thenReturn(downloader);
         try (var application = mockStatic(AcquisitionApplication.class)) {
-            application.when(() -> AcquisitionApplication.start(DiscoveryService.class)).thenReturn(discovery);
-            application.when(() -> AcquisitionApplication.start(DownloadService.class)).thenReturn(downloader);
+            application.when(AcquisitionApplication::startContext).thenReturn(spring);
             handler = new Handler();
         }
     }

@@ -316,11 +316,10 @@ for `NEEDS_ATTENTION`; file-level failures contain `file`, `needsAttention`
 (`true`) and `lastError` (the rejection code). A feed mismatch has
 `reason: FEED_MISMATCH` and an empty `failed` list. Before any files are
 discovered, `filesDone` and `filesRemaining` are both `0`.
-The Scan Lambda is retained as a buildable, non-deployable historical module, but its
-handler rejects invocations and its `uk.gov.companieshouse.address-lookup.ingest`
-notifications are retired by design. FULL extraction checks Landing scan tags directly
-instead of consuming `ExtractRequested` or publishing `DatasetReady`, `ManifestReady`
-and `StepRejected`.
+The retired Scan Lambda has been removed from the repository; its
+`uk.gov.companieshouse.address-lookup.ingest` notifications stay retired. FULL
+extraction checks Landing scan tags directly instead of consuming `ExtractRequested`
+or publishing `DatasetReady`, `ManifestReady` and `StepRejected`.
 COU extraction and dispatch are out of scope and require a separate implementation.
 Check deployed EventBridge rules and Step Functions for consumers of the retired source
 before rollout; this repository does not define those integrations.

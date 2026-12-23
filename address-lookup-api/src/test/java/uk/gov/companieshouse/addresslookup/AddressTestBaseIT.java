@@ -21,6 +21,7 @@ import org.testcontainers.utility.DockerImageName;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
                 "spring.docker.compose.enabled=false",
+                "spring.main.banner-mode=off",
                 "FLYWAY_ENABLED=false",
                 "spring.flyway.enabled=true",
                 "spring.flyway.locations=classpath:db/migrations,classpath:db/local,classpath:db/local/java"

@@ -27,6 +27,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationContext;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import uk.gov.companieshouse.addresslookup.lambda.download.discovery.DiscoveryService;
 import uk.gov.companieshouse.addresslookup.lambda.download.discovery.DownloadPlan;
@@ -80,12 +81,12 @@ class HandlerTest {
     void setup() throws Exception {
         String testManifestJson = TestUtils.readFileFromClasspath("output/output-manifest-Full.json");
         testManifest = ReleaseManifest.read(RuntimeSupport.JSON.readTree(testManifestJson));
+        ApplicationContext spring = Mockito.mock(ApplicationContext.class);
+        when(spring.getBean(DiscoveryService.class)).thenReturn(discoveryService);
+        when(spring.getBean(DownloadService.class)).thenReturn(downloadService);
         try (MockedStatic<AcquisitionApplication> mockApp =
                 Mockito.mockStatic(AcquisitionApplication.class)) {
-            mockApp.when(() -> AcquisitionApplication.start(DownloadService.class))
-                    .thenReturn(downloadService);
-            mockApp.when(() -> AcquisitionApplication.start(DiscoveryService.class))
-                    .thenReturn(discoveryService);
+            mockApp.when(AcquisitionApplication::startContext).thenReturn(spring);
             handler = new Handler();
         }
     }

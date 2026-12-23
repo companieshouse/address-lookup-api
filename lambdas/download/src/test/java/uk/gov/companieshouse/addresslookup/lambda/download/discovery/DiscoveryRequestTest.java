@@ -5,7 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport.JSON;
 
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import uk.gov.companieshouse.release.model.SupplyType;
 
 class DiscoveryRequestTest {
@@ -26,31 +30,21 @@ class DiscoveryRequestTest {
         assertEquals(new DiscoveryRequest(SupplyType.FULL, "20780", "130989"), request);
     }
 
-    @Test
-    void unknownModeIsRejected() throws Exception {
-        var detail = JSON.readTree("{\"mode\":\"WEEKLY\"}");
+    @ParameterizedTest
+    @MethodSource("invalidDetailsAndExpectedMessages")
+    void invalidDetailIsRejectedWithItsSpecificMessage(String detail, String expectedMessage) throws Exception {
+        var request = JSON.readTree(detail);
+        var failure =
+                assertThrows(IllegalArgumentException.class, () -> DiscoveryRequest.from(request));
 
-        var failure = assertThrows(IllegalArgumentException.class, () -> DiscoveryRequest.from(detail));
-
-        assertEquals("Unknown mode", failure.getMessage());
+        assertEquals(expectedMessage, failure.getMessage());
     }
 
-    @Test
-    void fullRequestWithoutVersionsIsRejected() throws Exception {
-        var detail = JSON.readTree("{\"mode\":\"FULL\"}");
-
-        var failure = assertThrows(IllegalArgumentException.class, () -> DiscoveryRequest.from(detail));
-
-        assertEquals("versions node missing from request for FULL mode", failure.getMessage());
-    }
-
-    @Test
-    void fullRequestReportsAMissingVersionIdBeforeAMissingPackage() throws Exception {
-        var detail = JSON.readTree("{\"mode\":\"FULL\",\"versions\":{}}");
-
-        var failure = assertThrows(IllegalArgumentException.class, () -> DiscoveryRequest.from(detail));
-
-        assertEquals("Missing version_id", failure.getMessage());
+    private static Stream<Arguments> invalidDetailsAndExpectedMessages() {
+        return Stream.of(
+                Arguments.of("{\"mode\":\"WEEKLY\"}", "Unknown mode"),
+                Arguments.of("{\"mode\":\"FULL\"}", "versions node missing from request for FULL mode"),
+                Arguments.of("{\"mode\":\"FULL\",\"versions\":{}}", "Missing version_id"));
     }
 
     @Test

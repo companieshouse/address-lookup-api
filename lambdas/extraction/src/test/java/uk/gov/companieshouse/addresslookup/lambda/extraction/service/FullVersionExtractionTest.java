@@ -42,6 +42,8 @@ import uk.gov.companieshouse.addresslookup.lambda.shared.runtime.RuntimeSupport;
 import uk.gov.companieshouse.addresslookup.lambda.shared.storage.StreamingS3;
 import uk.gov.companieshouse.addresslookup.lambda.shared.testsupport.FakeS3;
 import uk.gov.companieshouse.addresslookup.lambda.shared.testsupport.TestContext;
+import uk.gov.companieshouse.addresslookup.lambda.shared.util.KeyLayout;
+import uk.gov.companieshouse.release.model.Dataset;
 import uk.gov.companieshouse.release.model.DatasetCatalog;
 
 final class FullVersionExtractionTest {
@@ -161,6 +163,45 @@ final class FullVersionExtractionTest {
                 fake.objects.get(PREFIX + "downloads/" + dataset + "/" + dataset + ".csv"));
         assertFalse(fake.objects.containsKey(PREFIX + "downloads/" + dataset + ".csv"));
         assertTrue(state().path("complete").asBoolean());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                    "add_gb_royalmailaddress",
+                    "add_isl_royalmailaddress",
+                    "add_gb_builtaddress",
+                    "add_gb_prebuildaddress",
+                    "add_isl_builtaddress",
+                    "add_isl_prebuildaddress"
+            })
+    void extractedPrimaryCsvAgreesWithCanonicalKeyLayout(String dataset) throws Exception {
+        String key = PREFIX + "downloads/" + dataset + ".zip";
+        String summary = PREFIX + "downloads/" + dataset + "_orderSummary.json";
+        fake.objects.remove(ZIP);
+        fake.objects.remove(SUMMARY);
+        fake.objects.put(
+                key, zip(Map.of(dataset + ".csv", DatasetCatalog.extractionHeader(dataset) + "\n")));
+        fake.objects.put(summary, "{}".getBytes(StandardCharsets.UTF_8));
+        fake.versions.put(key, "built-v1");
+        fake.versions.put(summary, "summary-v1");
+        fake.scanStatus.put(key, "NO_THREATS_FOUND");
+        fake.scanStatus.put(summary, "NO_THREATS_FOUND");
+        fake.objects.put(MANIFEST, manifest(dataset));
+        service = component(List.of(policy(dataset, 1024 * 1024)));
+
+        assertEquals(ExtractionResult.Status.COMPLETE, service.extract(REQUEST, fullContext).status());
+
+        var packageVersion =
+                new KeyLayout.PackageVersion(KeyLayout.Feed.MONTHLY_FULL, "26094", "150450");
+        String canonical =
+                KeyLayout.extractedCsvKey(packageVersion, Dataset.named(dataset), dataset + ".csv");
+        assertTrue(
+                fake.objects.containsKey(canonical),
+                "Extracted CSV was not written at the canonical key " + canonical);
+        JsonNode outputKeys = state().path("files").path(key).path("outputKeys");
+        assertEquals(1, outputKeys.size());
+        assertEquals(canonical, outputKeys.get(0).asText());
     }
 
     @Test

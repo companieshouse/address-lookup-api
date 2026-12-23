@@ -70,7 +70,7 @@ class FlywayConfigurationTest {
         Properties flywayProperties =
                 loadProperties("/META-INF/maven/org.flywaydb/flyway-core/pom.properties");
 
-        assertEquals("13.14.0", flywayProperties.getProperty("version"));
+        assertEquals("13.15.0", flywayProperties.getProperty("version"));
         assertTrue(
                 ClassUtils.isPresent(
                         "org.flywaydb.database.postgresql.PostgreSQLDatabaseType",

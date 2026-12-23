@@ -10,7 +10,6 @@ import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -645,10 +644,8 @@ final class DownloadServiceTest {
                                 any(InputStream.class),
                                 anyString(),
                                 anyString(),
-                                anyString(),
-                                isNull(),
                                 anyLong(),
-                                anyString(),
+                                any(StreamingS3.OverwriteOptions.class),
                                 any()))
                                 .thenThrow(
                                         new StreamingS3.ExistingObjectVerificationException(
@@ -732,9 +729,9 @@ final class DownloadServiceTest {
                                 any(InputStream.class),
                                 anyString(),
                                 anyString(),
-                                anyString(),
-                                isNull(),
-                                anyLong(), anyString(), any()))
+                                anyLong(),
+                                any(StreamingS3.OverwriteOptions.class),
+                                any()))
                                 .thenThrow(digestFailure))) {
             var service = new DownloadService(s3.client(), os, properties());
 

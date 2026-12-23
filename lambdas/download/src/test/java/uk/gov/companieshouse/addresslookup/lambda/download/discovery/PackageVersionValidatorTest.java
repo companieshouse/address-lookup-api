@@ -34,19 +34,19 @@ class PackageVersionValidatorTest {
 
     @Test
     void aMissingFeatureNameIsRejected() {
+        var orderSummary = summary("", "2.0", FROM, TO, 5);
+
         var failure =
-                assertThrows(
-                        IllegalArgumentException.class,
-                        () -> validator.verify(summary("", "2.0", FROM, TO, 5), ROYAL_MAIL));
+                assertThrows(IllegalArgumentException.class, () -> validator.verify(orderSummary, ROYAL_MAIL));
 
         assertEquals("featureName missing from Order Summary for [add_gb_royalmailaddress]", failure.getMessage());
     }
 
     @Test
     void anotherDatasetsFeatureNameIsRejected() {
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> validator.verify(summary("add_gb_builtaddress", "2.0", FROM, TO, 5), ROYAL_MAIL));
+        var orderSummary = summary("add_gb_builtaddress", "2.0", FROM, TO, 5);
+
+        assertThrows(IllegalArgumentException.class, () -> validator.verify(orderSummary, ROYAL_MAIL));
     }
 
     @Test
@@ -62,16 +62,16 @@ class PackageVersionValidatorTest {
 
     @Test
     void aNegativeRecordCountIsRejected() {
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> validator.verify(summary("add_gb_royalmailaddress", "2.0", FROM, TO, -1), ROYAL_MAIL));
+        var orderSummary = summary("add_gb_royalmailaddress", "2.0", FROM, TO, -1);
+
+        assertThrows(IllegalArgumentException.class, () -> validator.verify(orderSummary, ROYAL_MAIL));
     }
 
     @Test
     void anEndDateNotAfterTheStartIsRejected() {
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> validator.verify(summary("add_gb_royalmailaddress", "2.0", TO, TO, 5), ROYAL_MAIL));
+        var orderSummary = summary("add_gb_royalmailaddress", "2.0", TO, TO, 5);
+
+        assertThrows(IllegalArgumentException.class, () -> validator.verify(orderSummary, ROYAL_MAIL));
     }
 
     @Test

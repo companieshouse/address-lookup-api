@@ -13,7 +13,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.s3.S3Client;
 import uk.gov.companieshouse.addresslookup.lambda.download.failure.NeedsAttentionException;
@@ -49,7 +48,6 @@ public final class DiscoveryService {
     private final PackageVersionValidator validator;
     private final ReleaseManifestFactory manifests;
 
-    @Autowired
     public DiscoveryService(
             S3Client s3Client, OsClient osClient, AcquisitionProperties properties, ObjectMapper objectMapper) {
         check(!properties.datasets().isEmpty(), "No datasets defined");

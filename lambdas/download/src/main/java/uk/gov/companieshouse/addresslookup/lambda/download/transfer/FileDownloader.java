@@ -174,10 +174,8 @@ final class FileDownloader {
                         inputStream,
                         run.landingBucket(),
                         file.s3Key(),
-                        file.md5(),
-                        file.sizeBytes(),
                         maxZipBytes,
-                        RETENTION_TAGGING,
+                        new StreamingS3.OverwriteOptions(file.md5(), file.sizeBytes(), RETENTION_TAGGING),
                         progress -> logProgress(file.s3Key(), timeGuard, progress));
     }
 

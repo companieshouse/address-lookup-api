@@ -65,6 +65,9 @@ public final class StreamingS3 {
 
     public record Recovery(String previousVersion, String sha256, long bytes, boolean allowExisting) {}
 
+    /** Inputs specific to an overwrite upload; every member is optional. */
+    public record OverwriteOptions(String expectedMd5, Long expectedSizeBytes, String tagging) {}
+
     private final S3Client s3;
     private final LongSupplier remaining;
     private final UploadSettings settings;
@@ -152,19 +155,13 @@ public final class StreamingS3 {
      * path: reading, hashing and part uploads overlap, with parts uploaded in parallel.
      */
     public Uploaded putOverwriteWithProgress(
-            InputStream in,
-            String bucket,
-            String key,
-            String expectedMd5,
-            Long expectedSizeBytes,
-            long limit,
-            String tagging,
+            InputStream in, String bucket, String key, long limit, OverwriteOptions options,
             ProgressListener progress)
             throws IOException,
             NoSuchAlgorithmException,
             ChecksumMismatchException,
             ExistingObjectVerificationException {
-        check(expectedSizeBytes == null || expectedSizeBytes > 0, "Invalid expected ZIP size");
+        check(options.expectedSizeBytes() == null || options.expectedSizeBytes() > 0, "Invalid expected ZIP size");
         return upload(
                 in,
                 bucket,
@@ -173,11 +170,15 @@ public final class StreamingS3 {
                 progress,
                 ExistingObjectPolicy.overwrite(),
                 new UploadOptions(
-                        expectedMd5 == null ? ChecksumVerifier.none() : ChecksumVerifier.md5(expectedMd5),
+                        options.expectedMd5() == null
+                                ? ChecksumVerifier.none()
+                                : ChecksumVerifier.md5(options.expectedMd5()),
                         null,
-                        tagging,
-                        expectedSizeBytes,
-                        expectedMd5 == null ? null : Map.of(MD5_METADATA_KEY, expectedMd5)));
+                        options.tagging(),
+                        options.expectedSizeBytes(),
+                        options.expectedMd5() == null
+                                ? null
+                                : Map.of(MD5_METADATA_KEY, options.expectedMd5())));
     }
 
     public static String checksumKey(String key) {

@@ -289,13 +289,13 @@ class DatabaseFeedIT {
         long islRows =
                 Files.readAllLines(fixtures.resolve("add_isl_royalmailaddress.csv")).size() - 1;
         for (String dataset : LANDING_DATASETS) {
-            copyToLanding(fixtures.resolve(dataset + ".csv"), dataset + ".csv");
+            copyToLanding(fixtures.resolve(dataset + ".csv"), dataset, dataset + ".csv");
         }
         // Supplier zips also hold side files; only <dataset>.csv may be read.
         Path sideFile = landing.resolve("side-file.csv");
         Files.writeString(sideFile, "not,a,valid,csv\n\"unterminated\n");
         for (String suffix : List.of("_altadd", "_rltenty", "_otrclass")) {
-            copyToLanding(sideFile, "add_gb_builtaddress" + suffix + ".csv");
+            copyToLanding(sideFile, "add_gb_builtaddress", "add_gb_builtaddress" + suffix + ".csv");
         }
         // Geometry is built from the coordinates, so the CSV's geometry value is never parsed.
         String builtCsv = Files.readString(fixtures.resolve("add_gb_builtaddress.csv"));
@@ -303,7 +303,7 @@ class DatabaseFeedIT {
         assertNotEquals(builtCsv, unparsedCsv, "fixture no longer contains the replaced geometry");
         Path unparsedGeometry = landing.resolve("unparsed-geometry.csv");
         Files.writeString(unparsedGeometry, unparsedCsv);
-        copyToLanding(unparsedGeometry, "add_gb_builtaddress.csv");
+        copyToLanding(unparsedGeometry, "add_gb_builtaddress", "add_gb_builtaddress.csv");
 
         try (Connection connection = connection();
                 Statement statement = connection.createStatement()) {
@@ -343,12 +343,13 @@ class DatabaseFeedIT {
                     badHeader,
                     Files.readString(fixtures.resolve("add_gb_royalmailaddress.csv"))
                             .replaceFirst("^[^,]+", "not_a_column"));
-            copyToLanding(badHeader, "add_gb_royalmailaddress.csv");
+            copyToLanding(badHeader, "add_gb_royalmailaddress", "add_gb_royalmailaddress.csv");
             assertImportFails(
                     landing, statement, "rel-1", gbRows, islRows, "27700", "2.0", "header",
                     "2026-05-01");
             copyToLanding(
                     fixtures.resolve("add_gb_royalmailaddress.csv"),
+                    "add_gb_royalmailaddress",
                     "add_gb_royalmailaddress.csv");
 
             // A GB row without coordinates cannot get a geometry; the first dataset fails, so no
@@ -357,7 +358,7 @@ class DatabaseFeedIT {
             assertNotEquals(builtCsv, nullEastingCsv);
             Path nullEasting = landing.resolve("null-easting.csv");
             Files.writeString(nullEasting, nullEastingCsv);
-            copyToLanding(nullEasting, "add_gb_builtaddress.csv");
+            copyToLanding(nullEasting, "add_gb_builtaddress", "add_gb_builtaddress.csv");
             assertImportFails(
                     landing, statement, "rel-1", gbRows, islRows, "27700", "2.0", "easting",
                     "2026-05-01");
@@ -376,7 +377,7 @@ class DatabaseFeedIT {
                                             + "'os_data.add_gb_builtaddress', 3857)"))
                             .getMessage()
                             .contains("No coordinate columns"));
-            copyToLanding(unparsedGeometry, "add_gb_builtaddress.csv");
+            copyToLanding(unparsedGeometry, "add_gb_builtaddress", "add_gb_builtaddress.csv");
 
             writeAndCopyManifest(landing, "rel-1", gbRows, islRows, "27700", "2.0", "2026-05-01");
             assertTrue(
@@ -439,7 +440,7 @@ class DatabaseFeedIT {
                                             + " 'add_gb_royalmailaddress', 'bucket',"
                                             + " 'eu-west-2', '"
                                             + LANDING_VERSION_PREFIX
-                                            + "downloads/add_gb_royalmailaddress.csv')"))
+                                            + "downloads/add_gb_royalmailaddress/add_gb_royalmailaddress.csv')"))
                             .getMessage();
             assertTrue(delayedImport.contains("has not been prepared"), delayedImport);
             assertImportFails(
@@ -560,6 +561,8 @@ class DatabaseFeedIT {
                             + LANDING_VERSION_PREFIX
                             + "downloads/"
                             + dataset
+                            + "/"
+                            + dataset
                             + ".csv')");
         }
         statement.execute("CALL os_ingest.full_check('" + releaseId + "')");
@@ -608,9 +611,10 @@ class DatabaseFeedIT {
         return failure;
     }
 
-    private static void copyToLanding(Path file, String name) {
+    private static void copyToLanding(Path file, String dataset, String name) {
         POSTGRES.copyFileToContainer(
-                MountableFile.forHostPath(file, 0644), LANDING_DIRECTORY + "downloads/" + name);
+                MountableFile.forHostPath(file, 0644),
+                LANDING_DIRECTORY + "downloads/" + dataset + "/" + name);
     }
 
     private static void writeAndCopyManifest(

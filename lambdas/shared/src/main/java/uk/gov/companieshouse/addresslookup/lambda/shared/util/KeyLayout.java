@@ -130,10 +130,6 @@ public class KeyLayout {
 
     public static String extractedCsvKey(PackageVersion version, Dataset dataset, String fileName) {
         requireCsvName(fileName);
-        if (version.feed() != Feed.DAILY_COU
-                && (dataset.datasetName() + ".csv").equals(fileName)) {
-            return versionPrefix(version) + DOWNLOADS_PREFIX + fileName;
-        }
         return versionPrefix(version) + DOWNLOADS_PREFIX + dataset.datasetName() + "/" + fileName;
     }
 

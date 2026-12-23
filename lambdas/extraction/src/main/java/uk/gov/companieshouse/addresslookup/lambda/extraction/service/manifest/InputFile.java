@@ -118,7 +118,8 @@ public record InputFile(String key, String versionId, String featureType, String
         if (UNPACKED.equals(status)) {
             check(!entry.path(OUTPUT_KEYS).isEmpty(), "Unpacked file has no output keys");
             if (ZIP.equals(type)) {
-                String expected = versionPrefix + DOWNLOADS_PREFIX + featureType + ".csv";
+                String expected =
+                        versionPrefix + DOWNLOADS_PREFIX + featureType + "/" + featureType + ".csv";
                 check(
                         entry.path(OUTPUT_KEYS).valueStream()
                                 .anyMatch(output -> expected.equals(output.asText())),

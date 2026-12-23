@@ -51,7 +51,7 @@ final class FullVersionExtractionTest {
     private static final String SUMMARY = PREFIX + "downloads/" + DATASET + "_orderSummary.json";
     private static final String MANIFEST = PREFIX + "manifest/data_package_manifest.json";
     private static final String STATE = PREFIX + "manifest/unpack_state.json";
-    private static final String CSV = PREFIX + "downloads/" + DATASET + ".csv";
+    private static final String CSV = PREFIX + "downloads/" + DATASET + "/" + DATASET + ".csv";
     private static final String OUTPUT_SUMMARY =
             PREFIX + "downloads/" + DATASET + "/" + DATASET + "_orderSummary.json";
     private static final Map<String, Object> REQUEST =
@@ -140,7 +140,7 @@ final class FullVersionExtractionTest {
                     "add_isl_builtaddress",
                     "add_isl_prebuildaddress"
             })
-    void extractsPrimaryCsvAtFlatImportKey(String dataset) throws Exception {
+    void extractsPrimaryCsvUnderDatasetFolder(String dataset) throws Exception {
         String key = PREFIX + "downloads/" + dataset + ".zip";
         String summary = PREFIX + "downloads/" + dataset + "_orderSummary.json";
         fake.objects.remove(ZIP);
@@ -158,7 +158,8 @@ final class FullVersionExtractionTest {
         assertEquals(ExtractionResult.Status.COMPLETE, service.extract(REQUEST, fullContext).status());
         assertArrayEquals(
                 (DatasetCatalog.extractionHeader(dataset) + "\n").getBytes(StandardCharsets.UTF_8),
-                fake.objects.get(PREFIX + "downloads/" + dataset + ".csv"));
+                fake.objects.get(PREFIX + "downloads/" + dataset + "/" + dataset + ".csv"));
+        assertFalse(fake.objects.containsKey(PREFIX + "downloads/" + dataset + ".csv"));
         assertTrue(state().path("complete").asBoolean());
     }
 
@@ -350,7 +351,7 @@ final class FullVersionExtractionTest {
                 .set(
                         0,
                         RuntimeSupport.JSON.valueToTree(
-                                PREFIX + "downloads/" + DATASET + "/" + DATASET + ".csv"));
+                                PREFIX + "downloads/" + DATASET + ".csv"));
         fake.objects.put(STATE, RuntimeSupport.JSON.writeValueAsBytes(oldState));
 
         var failure =
@@ -1163,7 +1164,7 @@ final class FullVersionExtractionTest {
         assertEquals(4, complete.filesDone());
         assertEquals(0, complete.filesRemaining());
         assertEquals(4, state().path("files").size());
-        assertTrue(fake.objects.containsKey(PREFIX + "downloads/" + second + ".csv"));
+        assertTrue(fake.objects.containsKey(PREFIX + "downloads/" + second + "/" + second + ".csv"));
     }
 
     @Test
